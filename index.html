@@ -34,8 +34,20 @@
   .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
   .btn.small { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
   .btn.on { background: var(--chip); color: var(--text); }
-  #opts { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
-          display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 16px; }
+  #opts { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .osec { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .osec h4 { margin: 0 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .orow { display: grid; grid-template-columns: 1fr 132px; align-items: center; gap: 10px; font-size: 12.5px; }
+  .orow select { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); }
+  .unit { display: flex; align-items: center; height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); overflow: hidden; }
+  .unit:focus-within { border-color: var(--accent); }
+  .unit input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; padding: 0 8px; text-align: right; }
+  .unit em { font-style: normal; color: var(--muted); font-size: 11px; padding: 0 9px; border-left: 1px solid var(--line); height: 100%; display: flex; align-items: center; min-width: 44px; justify-content: center; }
+  .ohint { margin: 2px 0 0; color: var(--muted); font-size: 11px; }
+  .sw span { display: flex; flex-direction: column; }
+  .sw small { color: var(--muted); font-size: 11px; }
+  .osec .sw { align-items: flex-start; font-size: 12.5px; }
+  .osec .sw input { margin-top: 1px; }
   .opt { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
   .opt > span { color: var(--muted); font-weight: 500; }
   .opt input[type=number], .opt select, .inline input, .inline select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); }
@@ -116,16 +128,25 @@
     <button class="btn" id="cancel" disabled hidden>Cancel</button>
   </div>
   <div id="opts" hidden>
-    <label class="opt"><span>Min video size (MB)</span><input id="minvid" type="number" value="1" step="0.1" min="0"><small>Skip smaller videos</small></label>
-    <label class="opt"><span>Min image size (KB)</span><input id="minimg" type="number" value="100" step="10" min="0"><small>Skip smaller images</small></label>
-    <label class="opt"><span>Min size, other files (MB)</span><input id="minsize" type="number" value="1" step="0.1" min="0"><small>0 includes empty files</small></label>
-    <label class="opt"><span>Video strictness</span><input id="vd" type="number" value="12" min="0" max="32"><small>Max frame difference, 0–32 (lower = stricter)</small></label>
-    <label class="opt"><span>Image strictness</span><input id="id" type="number" value="6" min="0" max="7"><small>Max picture difference, 0–7</small></label>
-    <label class="opt"><span>Same-folder copies</span><select id="sf"><option value="e">Keep best name</option><option value="n">Keep shortest name</option><option value="o">Keep oldest</option></select><small>Which to keep when copies share a folder</small></label>
-    <div class="opt" style="gap:8px">
-      <label class="sw"><input id="clips" type="checkbox"> Find clips cut from longer videos</label>
-      <label class="sw"><input id="all" type="checkbox"> Include hidden files</label>
-    </div>
+    <section class="osec">
+      <h4>Skip small files</h4>
+      <label class="orow"><span>Videos</span><span class="unit"><input id="minvid" type="number" value="1" step="0.1" min="0"><em>MB</em></span></label>
+      <label class="orow"><span>Images</span><span class="unit"><input id="minimg" type="number" value="100" step="10" min="0"><em>KB</em></span></label>
+      <label class="orow"><span>Other files</span><span class="unit"><input id="minsize" type="number" value="1" step="0.1" min="0"><em>MB</em></span></label>
+      <p class="ohint">Files below these sizes are not scanned. 0 includes everything.</p>
+    </section>
+    <section class="osec">
+      <h4>Matching</h4>
+      <label class="orow"><span>Video strictness</span><span class="unit"><input id="vd" type="number" value="12" min="0" max="32"><em>0–32</em></span></label>
+      <label class="orow"><span>Image strictness</span><span class="unit"><input id="id" type="number" value="6" min="0" max="7"><em>0–7</em></span></label>
+      <label class="orow"><span>Same-folder copies</span><select id="sf"><option value="e">Best name</option><option value="n">Shortest name</option><option value="o">Oldest</option></select></label>
+      <p class="ohint">Lower strictness numbers match only closer copies.</p>
+    </section>
+    <section class="osec">
+      <h4>Scan</h4>
+      <label class="sw"><input id="clips" type="checkbox"><span>Find clips in longer videos<small>Slower: reads each video's keyframes</small></span></label>
+      <label class="sw"><input id="all" type="checkbox"><span>Include hidden files<small>Dotfiles, .git, node_modules</small></span></label>
+    </section>
   </div>
   <div id="results" hidden>
     <span class="chip" id="groups"></span>
