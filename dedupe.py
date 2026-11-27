@@ -1317,7 +1317,8 @@ def group_similar(vids, maxd):
     durs = [v["dur"] for v in vids]
     claimed = [False] * len(vids)
     groups = []
-    for i in sorted(range(len(vids)), key=lambda i: quality(vids[i])):
+    for n, i in enumerate(sorted(range(len(vids)), key=lambda i: quality(vids[i])), 1):
+        progress("Matching similar videos", n, len(vids), vids[i]["path"])
         if claimed[i]:
             continue
         a = vids[i]
@@ -1381,7 +1382,8 @@ def group_images(imgs, maxd):
     keys = lambda h: [(n, band(h, n) ^ m) for n in range(4) for m in probes[n]]
     claimed = [False] * len(imgs)
     groups = []
-    for i in sorted(range(len(imgs)), key=lambda i: quality(imgs[i])):
+    for n, i in enumerate(sorted(range(len(imgs)), key=lambda i: quality(imgs[i])), 1):
+        progress("Matching similar images", n, len(imgs), imgs[i]["path"])
         if claimed[i]:
             continue
         a = imgs[i]
@@ -1437,6 +1439,7 @@ def find_clips(vids, maxd, tol):
 
     contained = {}          # clip index -> [(container index, offset s, dist, mirrored)]
     for ai, a in enumerate(vids):
+        progress("Finding clips inside longer videos", ai + 1, len(vids), a["path"])
         x = tl[ai]
         if a["dur"] < CLIP_MIN or len(x) < 3:
             continue
@@ -1717,8 +1720,9 @@ def exact_groups(plan):
     so that applying the plan later can prove the files are still the ones that
     were compared."""
     groups = []
-    for size, keep, remove in plan:
+    for i, (size, keep, remove) in enumerate(plan, 1):
         h = (FULL_HASH.get(keep[0]) or digest(keep[0], size, partial=False)) if size else b""
+        progress("Saving the plan", i, len(plan), keep[0])
         groups.append({"kind": "exact", "size": size, "hash": h.hex() if h else "",
                        "keep": [os.path.abspath(p) for p in keep],
                        "remove": [os.path.abspath(p) for p in remove]})
@@ -2045,7 +2049,6 @@ def main():
             plan.append((size, [keep], [p for p in paths if p != keep]))
 
     vplan, vfound = [], 0
-    progress("Matching similar videos and images", 0, 0)
     if video_on and not quit_:
         vplan, vfound, quit_ = video_select(vids, args, note)
     if video_on and not quit_:
