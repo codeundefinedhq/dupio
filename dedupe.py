@@ -1860,13 +1860,18 @@ def apply_plan(path, ask_first, note):
     doomed, freed_of = [], {}
     skipped = missing = 0
     for g in groups:
+        if not g["remove"]:
+            continue                      # nothing chosen for the Trash here
+        # a group may keep nothing (the app's "Trash all"): then there is no
+        # keeper to check against, and each file is still verified on its own
+        wipe = not g["keep"]
         if g.get("kind") == "similar":
             # different bytes by design, so no shared hash: each file must still
             # be exactly the one that was looked at (size, mtime, inode)
             sig = g["sig"]
             keeper = next((k for k in g["keep"]
                            if sig.get(k) and signature(k) == sig[k]), None)
-            if keeper is None:
+            if keeper is None and not wipe:
                 note(f"skip group: the copy to keep is missing or changed "
                      f"({g['keep'][:1]})")
                 skipped += len(g["remove"])
@@ -1875,7 +1880,7 @@ def apply_plan(path, ask_first, note):
                 if not os.path.exists(p):
                     missing += 1
                     continue
-                if os.path.samefile(p, keeper):
+                if keeper and os.path.samefile(p, keeper):
                     continue
                 if not sig.get(p) or signature(p) != sig[p]:
                     note(f"skip {p}: changed since the plan was made")
@@ -1886,7 +1891,7 @@ def apply_plan(path, ask_first, note):
             continue
         size, want = g["size"], g["hash"]
         keeper = next((k for k in g["keep"] if matches(k, size, want)), None)
-        if keeper is None:
+        if keeper is None and not wipe:
             note(f"skip group: no surviving copy matches the plan ({g['keep'][:1]})")
             skipped += len(g["remove"])
             continue
@@ -1894,7 +1899,7 @@ def apply_plan(path, ask_first, note):
             if not os.path.exists(p):
                 missing += 1
                 continue
-            if os.path.samefile(p, keeper):
+            if keeper and os.path.samefile(p, keeper):
                 continue                  # same inode already -- nothing to free
             if not matches(p, size, want):
                 note(f"skip {p}: changed since the plan was made")

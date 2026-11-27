@@ -86,7 +86,7 @@
   #pfile { font-size: 11px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, Menlo, monospace; }
   main { padding: 16px 18px 40px; }
   .g { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; padding: 14px; box-shadow: var(--shadow); }
-  .g h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .g h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .g h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
   .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
   .f { border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; transition: border-color .15s, opacity .15s; }
@@ -106,6 +106,7 @@
   .acts { display: flex; gap: 4px; padding: 6px 10px 10px; align-items: center; }
   .acts button { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; cursor: pointer; }
   .acts button:hover { background: var(--chip); }
+  .acts .only { margin-left: auto; }
   .acts label { margin-left: auto; font-weight: 600; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; color: var(--danger); }
   .acts label input { accent-color: var(--danger); width: 15px; height: 15px; margin: 0; }
   main { padding-bottom: 90px; }
@@ -124,6 +125,17 @@
   .b-gone { background: #444; color: #fff; }
   .g.off > h3, .g.off .files { opacity: .45; }
   .g.off .acts label { display: none; }
+  .g.wipe { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; background: color-mix(in srgb, var(--danger) 7%, var(--panel)); }
+  .wipetag { display: none; margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--danger); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .g.wipe .wipetag { display: inline-block; }
+  .g.wipe .gacts { margin-left: 0; }
+  .wipesum { color: var(--danger); }
+  .gacts { margin-left: auto; display: flex; gap: 4px; }
+  .gacts button { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; cursor: pointer; color: var(--text); }
+  .gacts button:hover { background: var(--chip); }
+  .gacts button.danger { color: var(--danger); border-color: var(--danger); }
+  .gacts button.danger:hover { background: var(--danger); color: #fff; }
+  .acts { flex-wrap: wrap; }
   .offnote { font-size: 12px; color: var(--muted); margin: -2px 0 8px; padding: 6px 10px; border-radius: 7px; background: var(--chip); }
   .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
 </style>
@@ -157,7 +169,7 @@
       <h4>Matching</h4>
       <label class="orow"><span>Video strictness</span><span class="unit"><input id="vd" type="number" value="12" min="0" max="32"><em>0–32</em></span></label>
       <label class="orow"><span>Image strictness</span><span class="unit"><input id="id" type="number" value="6" min="0" max="7"><em>0–7</em></span></label>
-      <label class="orow"><span>Same-folder copies</span><select id="sf"><option value="e">Best name</option><option value="n">Shortest name</option><option value="o">Oldest</option></select></label>
+      <label class="orow"><span>Same-folder copies</span><select id="sf"><option value="e">Most readable name</option><option value="n">Shortest name</option><option value="o">Oldest</option></select></label>
       <p class="ohint">Lower strictness numbers match only closer copies.</p>
     </section>
     <section class="osec">
@@ -346,41 +358,57 @@ const groupConf = (g) => Math.min(...g.remove.map((r) => conf(g, r)));
 
 const rel = (p) => { const r = report.root.replace(/\/$/, '') + '/'; return p.startsWith(r) ? p.slice(r.length) : p; };
 
-function tile(p, opts) {
-  const { keep, gi, ri, info, size, sound, extra, c, off } = opts;
-  const gone = isGone(p);
+// Every file in a group has a Trash box, the suggested best one included.
+// Trashing every copy of a group is allowed; the confirm step warns about it.
+function tile(gi, fi) {
+  const g = report.groups[gi], f = fileOf(g, fi);
+  const exact = g.kind === 'exact', r = f.r, p = f.path;
+  const gone = isGone(p), off = groupOff(gi);
+  const extra = [];
+  if (r && !exact) extra.push(`diff ${r.distance.toFixed(1)}`);
+  if (r && r.mirrored) extra.push('mirrored');
+  if (r && r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
+  const info = exact ? human(g.size) : r ? r.info : g.keep_info;
+  const sound = r ? r.sound : null;
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
+  const c = r ? conf(g, r) : null;
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
-  return `<div class="f ${keep ? 'keep' : ''} ${gone ? 'gone' : ''}" data-path="${esc(p)}">
+  return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}">
     <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" data-a="open" title="Open"`}>${gone ? 'Missing' : ICON(p)}</div>
     <div class="meta">
-      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${keep ? '<span class="badge b-keep">KEEP · best</span> ' : ''}${cb}${snd}
+      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
-      <div class="info">${esc([info, ...(extra || [])].filter(Boolean).join(' · '))}</div>
+      <div class="info">${esc([info, ...extra].filter(Boolean).join(' · '))}</div>
     </div>
     <div class="acts">
-      ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy">Copy path</button>
-      ${keep ? '' : `<label><input type="checkbox" class="rm" data-g="${gi}" data-r="${ri}" data-sound="${sound ?? ''}" data-size="${size}" ${off || gone ? 'disabled' : ''}> Trash</label>`}
+      ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
+      ${gone || off ? '' : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
+      <label><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off || gone ? 'disabled' : ''}> Trash</label>
     </div></div>`;
 }
 
-// Which copies are ticked lives here, not in the checkboxes: results are drawn
-// PAGE groups at a time as you scroll, so most checkboxes may not exist yet.
+// Ticks live here, not in the checkboxes: results are drawn PAGE groups at a
+// time as you scroll, so most checkboxes may not exist yet.
 let ticks = new Map(), order = [], drawn = 0, missing = new Set();
+const PAGE = 30;
 const keepOf = (g) => [].concat(g.keep);
 const isGone = (p) => missing.has(p);
-// a group is off when its kept copy is gone (nothing safe to keep) or every
-// duplicate is already gone (nothing left to clean up)
-const groupOff = (gi) => {
-  const g = report.groups[gi];
-  return keepOf(g).every(isGone) || g.remove.every((r, ri) => isGone(rmPath(g, ri)));
-};
-const usable = (gi, ri) => !groupOff(gi) && !isGone(rmPath(report.groups[gi], ri));
-const PAGE = 30;
-const key = (gi, ri) => gi + ':' + ri;
-const rmPath = (g, ri) => (g.kind === 'exact' ? g.remove[ri] : g.remove[ri].path);
-const rmSize = (g, ri) => (g.kind === 'exact' ? g.size : g.remove[ri].size || 0);
-function eachCopy(fn) { report.groups.forEach((g, gi) => g.remove.forEach((r, ri) => fn(g, gi, ri, r))); }
+const key = (gi, fi) => gi + ':' + fi;
+// a group's files: the suggested keeper(s) first, then the suggested removals
+const nFiles = (g) => keepOf(g).length + g.remove.length;
+function fileOf(g, fi) {
+  const k = keepOf(g);
+  if (fi < k.length) return { path: k[fi], size: g.kind === 'exact' ? g.size : g.keep_size || 0, best: true, r: null };
+  const r = g.remove[fi - k.length];
+  return typeof r === 'string' ? { path: r, size: g.size, best: false, r: null }
+    : { path: r.path, size: r.size || 0, best: false, r };
+}
+function eachFile(fn) { report.groups.forEach((g, gi) => { for (let fi = 0; fi < nFiles(g); fi++) fn(g, gi, fi, fileOf(g, fi)); }); }
+const present = (g, gi) => [...Array(nFiles(g)).keys()].filter((fi) => !isGone(fileOf(g, fi).path));
+// nothing to clean up when fewer than two copies are still there
+const groupOff = (gi) => present(report.groups[gi], gi).length < 2;
+const usable = (gi, fi) => !groupOff(gi) && !isGone(fileOf(report.groups[gi], fi).path);
+const keepsOne = (gi) => present(report.groups[gi], gi).some((fi) => !ticks.get(key(gi, fi)));
 
 function render(retick) {
   if (retick || !ticks.size) autoTick(false);
@@ -389,8 +417,8 @@ function render(retick) {
   const k = {
     conf: (g) => [-groupConf(g), -g.reclaimable],
     bytes: (g) => [-g.reclaimable, 0],
-    count: (g) => [-(g.remove.length + (g.kind === 'exact' ? g.keep.length : 1)), -g.reclaimable],
-    name: (g) => [rel(g.kind === 'exact' ? g.keep[0] : g.keep).toLowerCase(), 0],
+    count: (g) => [-nFiles(g), -g.reclaimable],
+    name: (g) => [rel(keepOf(g)[0]).toLowerCase(), 0],
   }[by];
   const keys = order.map((gi) => k(report.groups[gi]));
   order.sort((a, b) => {
@@ -406,21 +434,14 @@ function render(retick) {
 function groupHTML(gi, pos) {
   const g = report.groups[gi];
   const exact = g.kind === 'exact';
-  const rms = exact ? g.remove.map((p) => ({ path: p, size: g.size })) : g.remove;
-  const keeps = exact ? g.keep : [g.keep];
-  const title = exact ? 'Identical files' : rms.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
+  const title = exact ? 'Identical files' : g.remove.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
   const off = groupOff(gi);
-  const why = !off ? '' : keeps.every(isGone) ? 'The kept copy is gone since this scan, so nothing here will be trashed.'
-    : 'Already cleaned up: the duplicates are gone.';
-  const files = keeps.map((p) => tile(p, { keep: true, info: exact ? human(g.size) : g.keep_info }))
-    .concat(rms.map((r, ri) => {
-      const extra = [];
-      if (!exact) extra.push(`diff ${r.distance.toFixed(1)}`);
-      if (r.mirrored) extra.push('mirrored');
-      if (r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
-      return tile(r.path, { gi, ri, size: r.size || 0, sound: r.sound, info: exact ? human(g.size) : r.info, extra, c: conf(g, r), off });
-    }));
-  return `<section class="g ${off ? 'off' : ''}">${off ? `<div class="offnote">${why}</div>` : ''}<h3>#${pos + 1} ${title} <small>· ${keeps.length + rms.length} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small></h3>
+  const why = 'Nothing to clean up: fewer than two of these copies still exist.';
+  const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi));
+  return `<section class="g ${off ? 'off' : ''}" data-g="${gi}">${off ? `<div class="offnote">${why}</div>` : ''}
+    <h3>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
+      <span class="wipetag">Whole group goes to Trash</span>
+      ${off ? '' : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
     <div class="files">${files.join('')}</div></section>`;
 }
 
@@ -439,14 +460,27 @@ const moreIO = new IntersectionObserver((es) => es.forEach((e) => {
   if (e.isIntersecting) { moreIO.unobserve(e.target); setTimeout(drawMore, 0); }
 }), { rootMargin: '600px' });
 
-// the best copy is always kept; the rest are ticked unless their sound disagrees
+// automatic choice for one group: keep the best copy, trash the rest unless their
+// sound disagrees; if the best copy is gone, keep the best one still there
+function autoGroup(gi) {
+  const g = report.groups[gi], thr = +$('thr').value;
+  for (let fi = 0; fi < nFiles(g); fi++) {
+    const f = fileOf(g, fi);
+    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && !(f.r && f.r.sound != null && f.r.sound < thr));
+  }
+  if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false);
+}
 function autoTick(sync = true) {
-  const thr = +$('thr').value;
   ticks = new Map();
-  eachCopy((g, gi, ri, r) => ticks.set(key(gi, ri), usable(gi, ri) && !(r && r.sound != null && r.sound < thr)));
+  report.groups.forEach((g, gi) => autoGroup(gi));
   if (sync) syncTiles();
 }
-function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v && usable(gi, ri))); syncTiles(); saveTicks(); }
+// "Tick all" ticks every suggested removal; the suggested keeper stays
+function setAll(v) {
+  eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && usable(gi, fi)));
+  report.groups.forEach((g, gi) => { if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false); });
+  syncTiles(); saveTicks();
+}
 
 // ticks are saved with the results (by path) shortly after each change, and
 // put back when the results are loaded again
@@ -456,23 +490,31 @@ function saveTicks() {
   saveT = setTimeout(() => {
     if (!report) return;
     const o = {};
-    eachCopy((g, gi, ri) => (o[rmPath(g, ri)] = !!ticks.get(key(gi, ri))));
+    eachFile((g, gi, fi, f) => (o[f.path] = !!ticks.get(key(gi, fi))));
     api.saveTicks(o);
   }, 400);
 }
 function restoreTicks(saved) {
-  eachCopy((g, gi, ri) => {
-    const v = saved[rmPath(g, ri)];
-    if (v !== undefined) ticks.set(key(gi, ri), v && usable(gi, ri));
+  eachFile((g, gi, fi, f) => {
+    const v = saved[f.path];
+    if (v !== undefined) ticks.set(key(gi, fi), v && usable(gi, fi));
   });
+  report.groups.forEach((g, gi) => { if (!groupOff(gi) && !keepsOne(gi)) autoGroup(gi); });
   syncTiles();
 }
 
-// make the drawn checkboxes match the model
+// make the drawn tiles match the model: red = goes to the Trash, green = stays
 function syncTiles() {
+  // a group with no copy left to keep turns red
+  document.querySelectorAll('.g[data-g]').forEach((sec) => {
+    const gi = +sec.dataset.g;
+    sec.classList.toggle('wipe', !groupOff(gi) && !keepsOne(gi));
+  });
   document.querySelectorAll('.rm').forEach((c) => {
-    c.checked = !!ticks.get(key(c.dataset.g, c.dataset.r));
-    c.closest('.f').classList.toggle('trash', c.checked);
+    c.checked = !!ticks.get(key(c.dataset.g, c.dataset.f));
+    const t = c.closest('.f');
+    t.classList.toggle('trash', c.checked);
+    t.classList.toggle('keep', !c.checked && !t.classList.contains('gone') && !groupOff(+c.dataset.g));
   });
   updateSum();
 }
@@ -492,13 +534,20 @@ function updateSum() {
   $('foot').classList.toggle('busy', busy);
   if (!report) { $('del').disabled = true; return; }
   let all = 0, n = 0, bytes = 0;
-  eachCopy((g, gi, ri) => { all++; if (ticks.get(key(gi, ri))) { n++; bytes += rmSize(g, ri); } });
+  eachFile((g, gi, fi, f) => { all++; if (ticks.get(key(gi, fi))) { n++; bytes += f.size; } });
   const groups = report.groups.length;
   $('groups').innerHTML = `<b>${groups}</b> group${groups === 1 ? '' : 's'}`;
   $('freed').textContent = human(bytes);
-  $('sum').textContent = `${n} of ${all} copies ticked`;
+  const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length;
+  $('sum').innerHTML = `${n} of ${all} files ticked` + (wiped ? ` · <b class="wipesum">${wiped} group${wiped === 1 ? '' : 's'} fully trashed</b>` : '');
   $('del').textContent = n ? `Move ${n} file${n === 1 ? '' : 's'} to Trash` : 'Move to Trash';
   $('del').disabled = busy || !n;
+}
+
+function changed(gi) {
+  const sec = document.querySelector(`.g[data-g="${gi}"]`);
+  if (sec) sec.querySelectorAll('.rm').forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f))));
+  syncTiles(); saveTicks();
 }
 
 $('thr').onchange = () => { if (report) { render(true); saveTicks(); } };
@@ -509,29 +558,47 @@ $('untick').onclick = () => report && setAll(false);
 $('out').addEventListener('change', (e) => {
   const c = e.target;
   if (!c.classList.contains('rm')) return;
-  ticks.set(key(c.dataset.g, c.dataset.r), c.checked);
-  c.closest('.f').classList.toggle('trash', c.checked);
-  updateSum();
-  saveTicks();
+  const gi = +c.dataset.g;
+  ticks.set(key(gi, c.dataset.f), c.checked);
+  changed(gi);
 });
 $('out').addEventListener('click', (e) => {
+  const ga = e.target.closest('[data-ga]')?.dataset.ga;
+  if (ga) {
+    const gi = +e.target.closest('.g').dataset.g, g = report.groups[gi];
+    if (ga === 'auto') autoGroup(gi);
+    if (ga === 'none' || ga === 'all') for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), ga === 'all' && usable(gi, fi));
+    return changed(gi);
+  }
   const a = e.target.closest('[data-a]')?.dataset.a;
-  const p = e.target.closest('.f')?.dataset.path;
+  const t = e.target.closest('.f'), p = t?.dataset.path;
   if (!a || !p) return;
+  if (a === 'only') {
+    const gi = +t.dataset.g, g = report.groups[gi];
+    for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), fi !== +t.dataset.f && usable(gi, fi));
+    return changed(gi);
+  }
   if (a === 'open') api.open(p);
   if (a === 'reveal') api.reveal(p);
   if (a === 'copy') { api.copy(p); toast('Copied: ' + p); }
 });
 
 $('del').onclick = async () => {
-  let n = 0; const keepExtra = {};   // unticked copies are kept
-  eachCopy((g, gi, ri) => {
-    if (ticks.get(key(gi, ri))) n++;
-    else (keepExtra[gi] ||= []).push(rmPath(g, ri));
+  // send every group's final split: what stays and what goes to the Trash
+  let n = 0; const choice = {};
+  report.groups.forEach((g, gi) => {
+    const c = (choice[gi] = { keep: [], remove: [] });
+    for (let fi = 0; fi < nFiles(g); fi++) {
+      const t = !!ticks.get(key(gi, fi));
+      (t ? c.remove : c.keep).push(fileOf(g, fi).path);
+      if (t) n++;
+    }
   });
-  if (!confirm(`Move ${n} files to the Trash?`)) return;
+  const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length;
+  if (!confirm(`Move ${n} files to the Trash?` + (wiped
+    ? `\n\n${wiped} group${wiped === 1 ? '' : 's'} will keep no copy at all: every file in ${wiped === 1 ? 'it' : 'them'} goes to the Trash.` : ''))) return;
   setBusy(true); $('del').disabled = true;
-  const res = await api.del(keepExtra);
+  const res = await api.del(choice);
   setBusy(false);
   report = null; ticks = new Map(); $('out').innerHTML = '';
   toast(res.error ? res.error : 'Moved to Trash. Scan again to refresh.');
