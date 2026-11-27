@@ -9,6 +9,6 @@ contextBridge.exposeInMainWorld('api', {
   open: (p) => ipcRenderer.invoke('open', p),
   copy: (t) => ipcRenderer.invoke('copy', t),
   thumb: (p) => ipcRenderer.invoke('thumb', p),
-  onLog: (f) => ipcRenderer.on('log', (_e, l) => f(l)),
+  onLog: (f) => ipcRenderer.on('log', (_e, lines) => f(lines)),
   onProgress: (f) => ipcRenderer.on('progress', (_e, p) => f(p)),
 });

@@ -118,6 +118,7 @@
   .hint { color: var(--muted); font-size: 11px; }
   .trashbtn { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; padding: 0 18px; }
   .trashbtn:hover:not(:disabled) { background: #cf3a3f !important; }
+  #more { color: var(--muted); text-align: center; padding: 12px; font-size: 12px; }
   .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
 </style>
 </head>
@@ -199,10 +200,20 @@ function toast(msg) {
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500);
 }
 
-api.onLog((l) => {
-  const el = $('log'); el.textContent += l + '\n'; el.scrollTop = el.scrollHeight;
+// log lines arrive in batches; keep the last LOG_MAX and redraw once per frame
+const LOG_MAX = 2000; let logLines = [], logDirty = false;
+api.onLog((lines) => {
+  logLines.push(...lines);
+  if (logLines.length > LOG_MAX) logLines = logLines.slice(-LOG_MAX);
+  if (!logDirty) { logDirty = true; requestAnimationFrame(drawLog); }
 });
-$('logbtn').onclick = () => { $('log').hidden = !$('log').hidden; $('logbtn').classList.toggle('on', !$('log').hidden); };
+function drawLog() {
+  logDirty = false;
+  if ($('log').hidden) return;
+  const el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
+}
+function clearLog() { logLines = []; $('log').textContent = ''; }
+$('logbtn').onclick = () => { $('log').hidden = !$('log').hidden; $('logbtn').classList.toggle('on', !$('log').hidden); drawLog(); };
 $('types').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || busy) return;
   $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
@@ -251,7 +262,7 @@ async function chose(root) {
   if (!root || busy) return;
   const r = await api.saved(root);
   if (r.error) { toast(r.error); return; }
-  if (r.report) { $('log').textContent = ''; show(r.report, 'Loaded saved results.'); }
+  if (r.report) { clearLog(); show(r.report, 'Loaded saved results.'); }
   else if (r.scan) scan();
 }
 $('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
@@ -261,7 +272,8 @@ $('cancel').onclick = () => api.cancel();
 function show(rep, msg) {
   report = rep;
   if (!report) { $('out').innerHTML = '<div class="empty">No duplicates found.</div>'; updateSum(); return; }
-  render();
+  ticks = new Map();
+  render(true);
 }
 
 $('scan').onclick = () => scan();
@@ -277,7 +289,7 @@ async function scan() {
   if ($('clips').checked && !$('clips').disabled) flags.push('--clips');
   if (!$('perf').checked) flags.push('--gentle');
   if ($('all').checked) flags.push('--all');
-  $('log').textContent = ''; $('out').innerHTML = ''; report = null;
+  clearLog(); $('out').innerHTML = ''; report = null; ticks = new Map();
   setBusy(true);
   const r = await api.scan(root, flags);
   setBusy(false);
@@ -315,49 +327,84 @@ function tile(p, opts) {
     </div></div>`;
 }
 
-function render() {
-  const order = report.groups.map((g, gi) => gi);
+// Which copies are ticked lives here, not in the checkboxes: results are drawn
+// PAGE groups at a time as you scroll, so most checkboxes may not exist yet.
+let ticks = new Map(), order = [], drawn = 0;
+const PAGE = 30;
+const key = (gi, ri) => gi + ':' + ri;
+const rmPath = (g, ri) => (g.kind === 'exact' ? g.remove[ri] : g.remove[ri].path);
+const rmSize = (g, ri) => (g.kind === 'exact' ? g.size : g.remove[ri].size || 0);
+function eachCopy(fn) { report.groups.forEach((g, gi) => g.remove.forEach((r, ri) => fn(g, gi, ri, r))); }
+
+function render(retick) {
+  if (retick || !ticks.size) autoTick(false);
+  order = report.groups.map((g, gi) => gi);
   const by = $('sort').value;
-  const key = {
+  const k = {
     conf: (g) => [-groupConf(g), -g.reclaimable],
     bytes: (g) => [-g.reclaimable, 0],
     count: (g) => [-(g.remove.length + (g.kind === 'exact' ? g.keep.length : 1)), -g.reclaimable],
     name: (g) => [rel(g.kind === 'exact' ? g.keep[0] : g.keep).toLowerCase(), 0],
   }[by];
+  const keys = order.map((gi) => k(report.groups[gi]));
   order.sort((a, b) => {
-    const ka = key(report.groups[a]), kb = key(report.groups[b]);
+    const ka = keys[a], kb = keys[b];
     return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1];
   });
-  $('out').innerHTML = order.map((gi, pos) => {
-    const g = report.groups[gi];
-    const exact = g.kind === 'exact';
-    const rms = exact ? g.remove.map((p) => ({ path: p, size: g.size })) : g.remove;
-    const keeps = exact ? g.keep : [g.keep];
-    const title = exact ? 'Identical files' : rms.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
-    const files = keeps.map((p) => tile(p, { keep: true, info: exact ? human(g.size) : g.keep_info }))
-      .concat(rms.map((r, ri) => {
-        const extra = [];
-        if (!exact) extra.push(`diff ${r.distance.toFixed(1)}`);
-        if (r.mirrored) extra.push('mirrored');
-        if (r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
-        return tile(r.path, { gi, ri, size: r.size || 0, sound: r.sound, info: exact ? human(g.size) : r.info, extra, c: conf(g, r) });
-      }));
-    return `<section class="g"><h3>#${pos + 1} ${title} <small>· ${keeps.length + rms.length} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small></h3>
-      <div class="files">${files.join('')}</div></section>`;
-  }).join('');
-  autoTick();
-  loadThumbs();
+  $('out').innerHTML = '<div id="more"></div>';
+  drawn = 0;
+  drawMore();
+  updateSum();
 }
+
+function groupHTML(gi, pos) {
+  const g = report.groups[gi];
+  const exact = g.kind === 'exact';
+  const rms = exact ? g.remove.map((p) => ({ path: p, size: g.size })) : g.remove;
+  const keeps = exact ? g.keep : [g.keep];
+  const title = exact ? 'Identical files' : rms.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
+  const files = keeps.map((p) => tile(p, { keep: true, info: exact ? human(g.size) : g.keep_info }))
+    .concat(rms.map((r, ri) => {
+      const extra = [];
+      if (!exact) extra.push(`diff ${r.distance.toFixed(1)}`);
+      if (r.mirrored) extra.push('mirrored');
+      if (r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
+      return tile(r.path, { gi, ri, size: r.size || 0, sound: r.sound, info: exact ? human(g.size) : r.info, extra, c: conf(g, r) });
+    }));
+  return `<section class="g"><h3>#${pos + 1} ${title} <small>· ${keeps.length + rms.length} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small></h3>
+    <div class="files">${files.join('')}</div></section>`;
+}
+
+// draw the next PAGE groups; the #more sentinel asks for more near the bottom
+function drawMore() {
+  const more = $('more'); if (!more || !report) return;
+  const html = order.slice(drawn, drawn + PAGE).map((gi, i) => groupHTML(gi, drawn + i)).join('');
+  more.insertAdjacentHTML('beforebegin', html);
+  drawn = Math.min(order.length, drawn + PAGE);
+  more.textContent = drawn < order.length ? `Showing ${drawn} of ${order.length} groups…` : '';
+  syncTiles();
+  loadThumbs();
+  if (drawn < order.length) moreIO.observe(more); else moreIO.unobserve(more);
+}
+const moreIO = new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) { moreIO.unobserve(e.target); setTimeout(drawMore, 0); }
+}), { rootMargin: '600px' });
 
 // the best copy is always kept; the rest are ticked unless their sound disagrees
-function autoTick() {
+function autoTick(sync = true) {
   const thr = +$('thr').value;
-  document.querySelectorAll('.rm').forEach((c) => { c.checked = c.dataset.sound === '' || +c.dataset.sound >= thr; });
-  syncTiles();
+  ticks = new Map();
+  eachCopy((g, gi, ri, r) => ticks.set(key(gi, ri), !(r && r.sound != null && r.sound < thr)));
+  if (sync) syncTiles();
 }
+function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v)); syncTiles(); }
 
+// make the drawn checkboxes match the model
 function syncTiles() {
-  document.querySelectorAll('.rm').forEach((c) => c.closest('.f').classList.toggle('trash', c.checked));
+  document.querySelectorAll('.rm').forEach((c) => {
+    c.checked = !!ticks.get(key(c.dataset.g, c.dataset.r));
+    c.closest('.f').classList.toggle('trash', c.checked);
+  });
   updateSum();
 }
 
@@ -368,30 +415,35 @@ const io = new IntersectionObserver((entries) => entries.forEach(async (e) => {
   const t = await api.thumb(e.target.dataset.thumb);
   if (t) { e.target.style.backgroundImage = `url("file://${encodeURI(t)}")`; e.target.textContent = ''; }
 }), { rootMargin: '300px' });
-function loadThumbs() { document.querySelectorAll('.thumb').forEach((t) => io.observe(t)); }
+function loadThumbs() { document.querySelectorAll('.thumb:not([data-seen])').forEach((t) => { t.dataset.seen = 1; io.observe(t); }); }
 
 function updateSum() {
   $('results').hidden = !report;
   $('foot').hidden = !report && !busy;
   $('foot').classList.toggle('busy', busy);
   if (!report) { $('del').disabled = true; return; }
-  const all = document.querySelectorAll('.rm').length;
-  const ticked = [...document.querySelectorAll('.rm:checked')];
-  const bytes = ticked.reduce((s, c) => s + +c.dataset.size, 0);
-  const n = report.groups.length;
-  $('groups').innerHTML = `<b>${n}</b> group${n === 1 ? '' : 's'}`;
+  let all = 0, n = 0, bytes = 0;
+  eachCopy((g, gi, ri) => { all++; if (ticks.get(key(gi, ri))) { n++; bytes += rmSize(g, ri); } });
+  const groups = report.groups.length;
+  $('groups').innerHTML = `<b>${groups}</b> group${groups === 1 ? '' : 's'}`;
   $('freed').textContent = human(bytes);
-  $('sum').textContent = `${ticked.length} of ${all} copies ticked`;
-  $('del').textContent = ticked.length ? `Move ${ticked.length} file${ticked.length === 1 ? '' : 's'} to Trash` : 'Move to Trash';
-  $('del').disabled = busy || !ticked.length;
+  $('sum').textContent = `${n} of ${all} copies ticked`;
+  $('del').textContent = n ? `Move ${n} file${n === 1 ? '' : 's'} to Trash` : 'Move to Trash';
+  $('del').disabled = busy || !n;
 }
 
-$('thr').onchange = () => report && render();
-$('sort').onchange = () => report && render();
-$('autotick').onclick = () => autoTick();
-$('tickall').onclick = () => { document.querySelectorAll('.rm').forEach((c) => (c.checked = true)); syncTiles(); };
-$('untick').onclick = () => { document.querySelectorAll('.rm').forEach((c) => (c.checked = false)); syncTiles(); };
-$('out').addEventListener('change', (e) => { if (e.target.classList.contains('rm')) syncTiles(); });
+$('thr').onchange = () => report && render(true);
+$('sort').onchange = () => report && render(false);
+$('autotick').onclick = () => report && autoTick();
+$('tickall').onclick = () => report && setAll(true);
+$('untick').onclick = () => report && setAll(false);
+$('out').addEventListener('change', (e) => {
+  const c = e.target;
+  if (!c.classList.contains('rm')) return;
+  ticks.set(key(c.dataset.g, c.dataset.r), c.checked);
+  c.closest('.f').classList.toggle('trash', c.checked);
+  updateSum();
+});
 $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-a]')?.dataset.a;
   const p = e.target.closest('.f')?.dataset.path;
@@ -402,17 +454,16 @@ $('out').addEventListener('click', (e) => {
 });
 
 $('del').onclick = async () => {
-  const ticked = document.querySelectorAll('.rm:checked').length;
-  if (!confirm(`Move ${ticked} files to the Trash?`)) return;
-  const keepExtra = {};   // unticked copies are kept
-  document.querySelectorAll('.rm:not(:checked)').forEach((c) => {
-    const r = report.groups[c.dataset.g].remove[c.dataset.r];
-    (keepExtra[c.dataset.g] ||= []).push(typeof r === 'string' ? r : r.path);
+  let n = 0; const keepExtra = {};   // unticked copies are kept
+  eachCopy((g, gi, ri) => {
+    if (ticks.get(key(gi, ri))) n++;
+    else (keepExtra[gi] ||= []).push(rmPath(g, ri));
   });
+  if (!confirm(`Move ${n} files to the Trash?`)) return;
   setBusy(true); $('del').disabled = true;
   const res = await api.del(keepExtra);
   setBusy(false);
-  report = null; $('out').innerHTML = '';
+  report = null; ticks = new Map(); $('out').innerHTML = '';
   toast(res.error ? res.error : 'Moved to Trash. Scan again to refresh.');
   updateSum();
 };

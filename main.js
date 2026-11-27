@@ -29,19 +29,29 @@ function run(args, onLog, nice = 0) {
     proc.on('error', (e) => { onLog('cannot start python3: ' + e.message); });
     proc.on('close', (code, signal) => {
       if (buf) onLog(buf);
+      flush();
       proc = null;
       resolve({ code, signal, out });
     });
   });
 }
 
-// '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar
+// '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar. A
+// scan can print thousands of lines a second, so the window gets the latest
+// progress and the new log lines at most every 80 ms, not one message per line.
+let lastProgress = null, logBatch = [], flushT = null;
+function flush() {
+  flushT = null;
+  if (!win || win.isDestroyed()) return;
+  if (lastProgress) { win.webContents.send('progress', lastProgress); lastProgress = null; }
+  if (logBatch.length) { win.webContents.send('log', logBatch); logBatch = []; }
+}
 const log = (l) => {
-  if (!win) return;
   if (l.startsWith('@progress\t')) {
     const [, phase, n, total, file] = l.split('\t');
-    win.webContents.send('progress', { phase, n: +n, total: +total, file });
-  } else win.webContents.send('log', l);
+    lastProgress = { phase, n: +n, total: +total, file };
+  } else logBatch.push(l);
+  if (!flushT) flushT = setTimeout(flush, 80);
 };
 
 ipcMain.handle('pick', async () => {
