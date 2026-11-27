@@ -1122,29 +1122,41 @@ def load_cache():
     return {}
 
 
-def save_cache(entries):
+def save_cache(entries, changed=(), removed=()):
+    """Write only this scan's changes into the cache file. The file is re-read
+    under a lock first, so scans running at the same time (or of different
+    folders) add to one cache instead of overwriting each other's entries."""
     try:
+        import fcntl
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        tmp = CACHE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"version": CACHE_VERSION, "frames": FRAMES, "entries": entries},
-                      f, separators=(",", ":"))
-        os.replace(tmp, CACHE)
+        with open(CACHE + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            disk = load_cache()
+            for k in changed:
+                if k in entries:
+                    disk[k] = entries[k]
+            for k in removed:
+                disk.pop(k, None)
+            tmp = CACHE + f".{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"version": CACHE_VERSION, "frames": FRAMES, "entries": disk},
+                          f, separators=(",", ":"))
+            os.replace(tmp, CACHE)
     except OSError as e:
         print(f"cannot write cache {CACHE}: {e}", file=sys.stderr)
 
 
-def prune_cache(cache, root, seen):
-    """Forget files that are gone: anything under the scanned folder that this
-    scan didn't see, and anywhere else whose folder exists but the file doesn't
-    (a missing folder may just be an unplugged drive, so that is kept)."""
+def prune_cache(cache, root):
+    """Forget files that no longer exist: under the scanned folder, or anywhere
+    else whose folder is still there (a missing folder may just be an unplugged
+    drive, so that is kept). Files a scan merely skipped (another tab, a size
+    limit) keep their entries. Returns the paths forgotten."""
     base = os.path.abspath(root) + os.sep
-    gone = [p for p in cache
-            if (p.startswith(base) and p not in seen)
-            or (not os.path.exists(p) and os.path.isdir(os.path.dirname(p)))]
+    gone = [p for p in cache if not os.path.exists(p)
+            and (p.startswith(base) or os.path.isdir(os.path.dirname(p)))]
     for p in gone:
         del cache[p]
-    return len(gone)
+    return gone
 
 
 def signature(path):
@@ -1274,7 +1286,7 @@ def fingerprint_all(root, args, note):
          + ("  (--clips reads keyframes only)" if want_dense and todo
             else ""))
 
-    unreadable = []
+    unreadable, changed = [], set()
     if todo:
         from concurrent.futures import ProcessPoolExecutor
         cpus = args.jobs                         # --jobs: cores to use
@@ -1308,19 +1320,21 @@ def fingerprint_all(root, args, note):
                     entry.pop("dense", None)
                     entry.pop("dense_iv", None)
                 cache[ap] = entry
+                changed.add(ap)
                 ready.append((size, p, ap, sig))
                 if n % 50 == 0:
-                    save_cache(cache)           # a killed scan resumes from here
+                    save_cache(cache, changed)  # a killed scan resumes from here
         except KeyboardInterrupt:
             pool.shutdown(wait=False, cancel_futures=True)
-            save_cache(cache)
+            save_cache(cache, changed)
             sys.stderr.write("\ninterrupted -- fingerprints so far are cached\n")
             raise
         pool.shutdown()
         sys.stderr.write("\n")
-    pruned = prune_cache(cache, root, seen)
+    gone = prune_cache(cache, root)
+    pruned = len(gone)
     if todo or pruned:
-        save_cache(cache)
+        save_cache(cache, changed, gone)
     if pruned:
         note(f"media    forgot {pruned} cached file{'' if pruned == 1 else 's'} "
              f"that no longer exist")
