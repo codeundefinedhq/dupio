@@ -1751,7 +1751,7 @@ def video_doc(plan):
 def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
              "hold": bool(k.get("hold")),
-             "keep": k["path"], "keep_info": describe(k),
+             "keep": k["path"], "keep_info": describe(k), "keep_size": k["size"],
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
                          "sharper": bool(v.get("sharper")),
