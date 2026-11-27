@@ -1,0 +1,148 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
+const crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, 'dedupe.py');
+// an app opened from Finder gets a bare PATH: add where python3 and ffmpeg live
+process.env.PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin',
+  '/Library/Frameworks/Python.framework/Versions/Current/bin'].join(':');
+const PLAN_FILE = 'dedupe-plan.json';
+let win, proc = null, scanned = null; // scanned = {root, report}
+
+function run(args, onLog) {
+  return new Promise((resolve) => {
+    let out = '', buf = '';
+    proc = spawn('python3', ['-u', DEDUPE, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEDUPE_PROGRESS: '1' } });
+    proc.stdout.on('data', (d) => (out += d));
+    proc.stderr.on('data', (d) => {
+      // progress uses \r; split on both so the log stays readable
+      buf += d.toString();
+      const parts = buf.split(/\r|\n/);
+      buf = parts.pop();
+      parts.filter(Boolean).forEach(onLog);
+    });
+    proc.on('error', (e) => { onLog('cannot start python3: ' + e.message); });
+    proc.on('close', (code, signal) => {
+      if (buf) onLog(buf);
+      proc = null;
+      resolve({ code, signal, out });
+    });
+  });
+}
+
+// '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar
+const log = (l) => {
+  if (!win) return;
+  if (l.startsWith('@progress\t')) {
+    const [, phase, n, total, file] = l.split('\t');
+    win.webContents.send('progress', { phase, n: +n, total: +total, file });
+  } else win.webContents.send('log', l);
+};
+
+ipcMain.handle('pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+// A folder scanned before has dedupe-report.json + dedupe-plan.json: offer to load them.
+// Returns {report} when loaded, {scan: true} to scan, {} when cancelled or nothing saved.
+ipcMain.handle('saved', async (_e, root) => {
+  const rp = path.join(root, 'dedupe-report.json'), pp = path.join(root, PLAN_FILE);
+  if (!fs.existsSync(rp) || !fs.existsSync(pp)) return { none: true };
+  const when = fs.statSync(rp).mtime.toLocaleString();
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Load saved results', 'Scan again', 'Cancel'], defaultId: 0, cancelId: 2,
+    message: 'This folder has saved results', detail: `From ${when}. Files are re-checked before anything is trashed.`,
+  });
+  if (response === 1) return { scan: true };
+  if (response !== 0) return {};
+  try {
+    const report = JSON.parse(fs.readFileSync(rp, 'utf8'));
+    const plan = JSON.parse(fs.readFileSync(pp, 'utf8'));
+    if (plan.groups.length !== report.groups.length) return { error: 'saved report and plan do not match; scan again' };
+    scanned = { root, report };
+    return { report };
+  } catch (e) { return { error: 'cannot read saved results: ' + e.message }; }
+});
+
+ipcMain.handle('reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('open', (_e, p) => shell.openPath(p));
+ipcMain.handle('copy', (_e, t) => clipboard.writeText(t));
+
+// Thumbnails from Quick Look (qlmanage): covers videos, HEIC, PDFs, text, anything
+// Finder can preview. Cached by path+size+mtime; at most 4 run at once.
+const THUMBS = path.join(app.getPath('temp'), 'dedupe-thumbs');
+let running = 0; const waiting = [];
+function slot() {
+  return new Promise((r) => { if (running < 4) { running++; r(); } else waiting.push(r); });
+}
+function release() { const n = waiting.shift(); if (n) n(); else running--; }
+ipcMain.handle('thumb', async (_e, p) => {
+  let st;
+  try { st = fs.statSync(p); } catch { return null; }
+  const key = crypto.createHash('sha1').update(`${p}|${st.size}|${st.mtimeMs}`).digest('hex');
+  const out = path.join(THUMBS, key + '.png');
+  if (fs.existsSync(out)) return out;
+  await slot();
+  try {
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ql-'));
+    await new Promise((r) => {
+      const q = spawn('qlmanage', ['-t', '-s', '360', '-o', dir, p], { stdio: 'ignore' });
+      const t = setTimeout(() => q.kill(), 20000);
+      q.on('close', () => { clearTimeout(t); r(); });
+      q.on('error', () => { clearTimeout(t); r(); });
+    });
+    const made = fs.readdirSync(dir).find((f) => f.endsWith('.png'));
+    if (made) { fs.mkdirSync(THUMBS, { recursive: true }); fs.renameSync(path.join(dir, made), out); }
+    fs.rmSync(dir, { recursive: true, force: true });
+    return made ? out : null;
+  } finally { release(); }
+});
+
+ipcMain.handle('cancel', () => { if (proc) proc.kill('SIGINT'); });
+
+ipcMain.handle('scan', async (_e, root, flags) => {
+  if (proc) return { error: 'already running' };
+  if (!fs.existsSync(DEDUPE)) return { error: 'dedupe.py not found at ' + DEDUPE };
+  if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory())
+    return { error: 'not a folder: ' + root };
+  scanned = null;
+  const r = await run([root, '-l', ...flags], log);
+  if (r.signal || r.code) return { error: `scan stopped (${r.signal || 'exit ' + r.code})` };
+  if (!r.out.trim()) return { report: null };          // "no duplicates": no JSON, no plan
+  try {
+    const report = JSON.parse(r.out);
+    scanned = { root, report };
+    return { report };
+  } catch (e) {
+    return { error: 'bad JSON from dedupe.py: ' + e.message };
+  }
+});
+
+// keepExtra: { groupIndex: [paths the user unticked, i.e. keep] }
+ipcMain.handle('delete', async (_e, keepExtra) => {
+  if (proc) return { error: 'already running' };
+  if (!scanned) return { error: 'scan first' };
+  const planPath = path.join(path.resolve(scanned.root), PLAN_FILE);
+  // edited in Python: the plan's nanosecond mtimes don't survive JS numbers
+  const ed = spawnSync('python3', [path.join(__dirname, 'edit_plan.py'), planPath,
+    String(scanned.report.groups.length)], { input: JSON.stringify(keepExtra), encoding: 'utf8' });
+  if (ed.status !== 0) return { error: (ed.stderr || 'cannot edit plan').trim() };
+  if (ed.stdout.trim() === '0') return { error: 'nothing ticked' };
+
+  const r = await run(['--delete', planPath], log);
+  scanned = null;                                    // files moved: the report is stale
+  return r.code ? { error: 'delete exited ' + r.code } : { ok: true };
+});
+
+app.whenReady().then(() => {
+  win = new BrowserWindow({
+    width: 1200, height: 850, title: 'dedupe',
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  win.loadFile('index.html');
+});
+app.on('window-all-closed', () => { if (proc) proc.kill('SIGINT'); app.quit(); });

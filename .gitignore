@@ -1,0 +1,9 @@
+node_modules/
+dist/
+samples/
+__pycache__/
+*.pyc
+.DS_Store
+dedupe-plan.json
+dedupe-report.json
+*.tmp
