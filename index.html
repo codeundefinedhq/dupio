@@ -302,17 +302,20 @@ function applySettings(o) {
 }
 const DEFAULTS = getSettings(); // as the page first loads: what "Start fresh" goes back to
 
-// choosing a folder that was scanned before offers its saved results
+// choosing a folder that was scanned before offers its saved results.
+// Returns 'new' (never scanned), 'loaded', 'fresh', or nothing (cancelled/failed).
 async function chose(root) {
   if (!root || busy) return;
   const r = await api.saved(root);
   if (r.error) { toast(r.error); return; }
+  if (r.none) return 'new';
   if (r.report) {
     clearLog(); applySettings(r.report.ui);
     missing = new Set(r.missing || []);
     show(r.report, 'Loaded saved results.');
     const gone = report.groups.filter((g, gi) => groupOff(gi)).length;
     toast(`Loaded saved results${r.report.ui ? ' and their settings' : ''}` + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
+    return 'loaded';
   }
   else if (r.fresh) {
     clearLog(); report = null; ticks = new Map(); missing = new Set();
@@ -320,6 +323,7 @@ async function chose(root) {
     $('out').innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>';
     updateSum();
     toast('Folder ready · default settings');
+    return 'fresh';
   }
 }
 $('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
@@ -336,8 +340,16 @@ function show(rep, msg) {
 
 $('scan').onclick = () => scan();
 async function scan() {
-  const root = $('root').value.trim();
-  if (!root) return alert('Choose a folder first');
+  let root = $('root').value.trim();
+  // no folder yet: Scan asks for one, then scans it (unless its saved results
+  // were loaded instead, or the picker / saved-results prompt was cancelled)
+  if (!root) {
+    const p = await api.pick();
+    if (!p) return;
+    $('root').value = root = p;
+    const r = await chose(p);
+    if (r !== 'new' && r !== 'fresh') return;
+  }
   scanRoot = root;
   const flags = ['--min-size', $('minsize').value || '0', '--min-video-size', $('minvid').value || '0',
                  '--min-image-size', $('minimg').value || '0', '--video-distance', $('vd').value,
