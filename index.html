@@ -221,7 +221,8 @@
     <label class="inline">Sort <select id="sort">
       <option value="conf">Confidence</option><option value="bytes">Space freed</option>
       <option value="count">Number of files</option><option value="name">Name</option></select></label>
-    <label class="inline" title="Similar copies whose soundtrack matches at least this much are ticked automatically">Auto-tick sound ≥ <input id="thr" type="number" value="0.8" step="0.05" min="0" max="1"></label>
+    <label class="inline" title="A similar copy is ticked automatically only when its match is at least this high (identical files always are)">Auto-tick match ≥ <input id="sure" type="number" value="90" step="5" min="50" max="100">%</label>
+    <label class="inline" title="…and its soundtrack matches at least this much">sound ≥ <input id="thr" type="number" value="0.8" step="0.05" min="0" max="1"></label>
     <button class="btn small" id="autotick" title="Reset ticks to the automatic choice">Auto-tick</button>
     <button class="btn small" id="tickall">Tick all</button>
     <button class="btn small" id="untick">Untick all</button>
@@ -315,7 +316,7 @@ function setBusy(b) {
 }
 
 // the settings a scan used are saved with its results and restored on load
-const SETTINGS = ['minvid', 'minimg', 'minsize', 'vd', 'id', 'sf', 'other', 'clips', 'perf', 'all', 'thr', 'sort'];
+const SETTINGS = ['minvid', 'minimg', 'minsize', 'vd', 'id', 'sf', 'other', 'clips', 'perf', 'all', 'thr', 'sure', 'sort'];
 function getSettings() {
   const o = { types: $('types').querySelector('.on').dataset.t };
   SETTINGS.forEach((id) => (o[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value));
@@ -523,13 +524,22 @@ const moreIO = new IntersectionObserver((es) => es.forEach((e) => {
   if (e.isIntersecting) { moreIO.unobserve(e.target); setTimeout(drawMore, 0); }
 }), { rootMargin: '600px' });
 
-// automatic choice for one group: keep the best copy, trash the rest unless their
-// sound disagrees; if the best copy is gone, keep the best one still there
+// sure enough to tick without asking: identical bytes always; a similar copy
+// only with a match at the "Auto-tick match" level, sound that agrees (when there
+// is sound), not mirrored, and not a sharper clip of a longer video
+function sure(g, f) {
+  if (g.kind === 'exact' || !f.r) return true;
+  const r = f.r;
+  return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$('sure').value
+    && !(r.sound != null && r.sound < +$('thr').value);
+}
+// automatic choice for one group: keep the best copy, trash the others we are
+// sure of; if the best copy is gone, keep the best one still there
 function autoGroup(gi) {
-  const g = report.groups[gi], thr = +$('thr').value;
+  const g = report.groups[gi];
   for (let fi = 0; fi < nFiles(g); fi++) {
     const f = fileOf(g, fi);
-    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && !f.r?.sharper && !(f.r && f.r.sound != null && f.r.sound < thr));
+    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && sure(g, f));
   }
   if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false);
 }
@@ -614,7 +624,7 @@ function changed(gi) {
   syncTiles(); saveTicks();
 }
 
-$('thr').onchange = () => { if (report) { render(true); saveTicks(); } };
+$('thr').onchange = $('sure').onchange = () => { if (report) { render(true); saveTicks(); } };
 $('sort').onchange = () => report && render(false);
 $('autotick').onclick = () => { if (report) { autoTick(); saveTicks(); } };
 $('tickall').onclick = () => report && setAll(true);
