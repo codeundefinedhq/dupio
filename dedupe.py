@@ -1904,6 +1904,11 @@ def apply_plan(path, ask_first, note):
             freed_of[p] = size
 
     trashed = trash(doomed)
+    # a trashed file's fingerprint is no longer needed; files still on disk
+    # (skipped or failed) keep theirs
+    gone = [os.path.abspath(p) for p in trashed if not os.path.exists(p)]
+    if gone and os.path.exists(CACHE):
+        save_cache({}, (), gone)
     freed = sum(freed_of[p] for p in trashed)
     skipped += len(doomed) - len(trashed)
     sys.stderr.write(f"\nmoved {len(trashed)} files to the Trash, "
