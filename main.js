@@ -87,6 +87,13 @@ ipcMain.handle('saved', async (_e, root) => {
   } catch (e) { return { error: 'cannot read saved results: ' + e.message }; }
 });
 
+// ticks the user set, saved into dedupe-report.json as {path: ticked}
+ipcMain.handle('saveTicks', (_e, ticks) => {
+  if (!scanned) return;
+  scanned.report.ticks = ticks;
+  try { fs.writeFileSync(path.join(scanned.root, 'dedupe-report.json'), JSON.stringify(scanned.report, null, 2) + '\n'); } catch {}
+});
+
 ipcMain.handle('reveal', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('open', (_e, p) => shell.openPath(p));
 ipcMain.handle('copy', (_e, t) => clipboard.writeText(t));

@@ -301,6 +301,7 @@ function show(rep, msg) {
   if (!report) { $('out').innerHTML = '<div class="empty">No duplicates found.</div>'; updateSum(); return; }
   ticks = new Map();
   render(true);
+  if (report.ticks) restoreTicks(report.ticks);
 }
 
 $('scan').onclick = () => scan();
@@ -438,7 +439,27 @@ function autoTick(sync = true) {
   eachCopy((g, gi, ri, r) => ticks.set(key(gi, ri), usable(gi, ri) && !(r && r.sound != null && r.sound < thr)));
   if (sync) syncTiles();
 }
-function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v && usable(gi, ri))); syncTiles(); }
+function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v && usable(gi, ri))); syncTiles(); saveTicks(); }
+
+// ticks are saved with the results (by path) shortly after each change, and
+// put back when the results are loaded again
+let saveT;
+function saveTicks() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    if (!report) return;
+    const o = {};
+    eachCopy((g, gi, ri) => (o[rmPath(g, ri)] = !!ticks.get(key(gi, ri))));
+    api.saveTicks(o);
+  }, 400);
+}
+function restoreTicks(saved) {
+  eachCopy((g, gi, ri) => {
+    const v = saved[rmPath(g, ri)];
+    if (v !== undefined) ticks.set(key(gi, ri), v && usable(gi, ri));
+  });
+  syncTiles();
+}
 
 // make the drawn checkboxes match the model
 function syncTiles() {
@@ -473,9 +494,9 @@ function updateSum() {
   $('del').disabled = busy || !n;
 }
 
-$('thr').onchange = () => report && render(true);
+$('thr').onchange = () => { if (report) { render(true); saveTicks(); } };
 $('sort').onchange = () => report && render(false);
-$('autotick').onclick = () => report && autoTick();
+$('autotick').onclick = () => { if (report) { autoTick(); saveTicks(); } };
 $('tickall').onclick = () => report && setAll(true);
 $('untick').onclick = () => report && setAll(false);
 $('out').addEventListener('change', (e) => {
@@ -484,6 +505,7 @@ $('out').addEventListener('change', (e) => {
   ticks.set(key(c.dataset.g, c.dataset.r), c.checked);
   c.closest('.f').classList.toggle('trash', c.checked);
   updateSum();
+  saveTicks();
 });
 $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-a]')?.dataset.a;

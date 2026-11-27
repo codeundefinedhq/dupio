@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
   cancel: () => ipcRenderer.invoke('cancel'),
   del: (keepExtra) => ipcRenderer.invoke('delete', keepExtra),
   reveal: (p) => ipcRenderer.invoke('reveal', p),
+  saveTicks: (t) => ipcRenderer.invoke('saveTicks', t),
   saved: (root) => ipcRenderer.invoke('saved', root),
   open: (p) => ipcRenderer.invoke('open', p),
   copy: (t) => ipcRenderer.invoke('copy', t),
