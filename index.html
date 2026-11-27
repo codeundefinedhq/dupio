@@ -385,7 +385,7 @@ function tile(gi, fi) {
   const c = r ? conf(g, r) : null;
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
   return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
-    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to toggle · double-click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
+    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
       ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}</div>
     <div class="meta">
       ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${cb}${snd}
@@ -586,7 +586,7 @@ $('out').addEventListener('keydown', (e) => {
 });
 $('out').addEventListener('dblclick', (e) => {
   const t = e.target.closest('.f');
-  if (t && !t.classList.contains('gone') && !e.target.closest('button')) api.open(t.dataset.path);
+  if (t && !t.classList.contains('gone') && !e.target.closest('button, .thumb')) api.open(t.dataset.path);   // the thumbnail opened on the first click
 });
 $('out').addEventListener('click', (e) => {
   const ga = e.target.closest('[data-ga]')?.dataset.ga;
@@ -598,10 +598,11 @@ $('out').addEventListener('click', (e) => {
   }
   const a = e.target.closest('[data-a]')?.dataset.a;
   const t = e.target.closest('.f'), p = t?.dataset.path;
-  // a click anywhere else on a tile toggles its Trash box; the thumbnail and
-  // the buttons keep their own actions
+  // a click on the thumbnail opens the file in its default app; anywhere else on a tile
+  // toggles its Trash box; the buttons keep their own actions
   if (!a && t && !e.target.closest('button, input')) {
     if (e.target.closest('label.pick')) return;   // the label toggles its own box
+    if (e.target.closest('.thumb[data-thumb]')) { if (e.detail === 1) api.open(p); return; }
     const c = t.querySelector('.rm');
     if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }
     return;
