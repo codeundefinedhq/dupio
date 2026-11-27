@@ -117,6 +117,11 @@
   .acts button:hover { background: var(--chip); }
   .thumb { position: relative; }
   .acts .only { margin-left: auto; }
+  /* badges sit on the thumbnail's top-right, so the details line below shows
+     only the file's own facts and what differs stands out */
+  .tags { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 60%; }
+  .tags .badge { box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: default; }
+  #out.compact .tags { top: 5px; right: 5px; gap: 2px; }
   .pick { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; cursor: pointer; }
   .pick input { position: absolute; opacity: 0; pointer-events: none; }
   .pick span { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
@@ -497,9 +502,9 @@ function tile(gi, fi) {
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
   return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
     <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
-      ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}</div>
+      ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${f.best && !g.hold ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div></div>
     <div class="meta">
-      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best && !g.hold ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span> ' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : '', ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(' · ')}</div>
     </div>
@@ -770,9 +775,10 @@ $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-a]')?.dataset.a;
   const t = e.target.closest('.f'), p = t?.dataset.path;
   // a click on the thumbnail opens the file in its default app; anywhere else on a tile
-  // toggles its Trash box; the buttons keep their own actions
+  // toggles its Trash box; the badge and the buttons keep their own actions
   if (!a && t && !e.target.closest('button, input')) {
     if (e.target.closest('label.pick')) return;   // the label toggles its own box
+    if (e.target.closest('.tags')) return;        // badges only explain, they do nothing
     if (e.target.closest('.thumb[data-thumb]')) { if (e.detail === 1) api.open(p); return; }
     const c = t.querySelector('.rm');
     if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }
