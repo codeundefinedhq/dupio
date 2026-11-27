@@ -123,6 +123,9 @@ def human(n):
         n /= 1024
 
 
+FULL_HASH = {}       # path -> full digest from stage 3, reused when the plan is written
+
+
 def digest(path, size, partial):
     """Hash a file, or just its head and tail. Returns None if unreadable."""
     h = hashlib.blake2b(digest_size=16)
@@ -139,6 +142,8 @@ def digest(path, size, partial):
     except OSError as e:
         print(f"skip: {path}: {e}", file=sys.stderr)
         return None
+    if not partial:
+        FULL_HASH[path] = h.digest()
     return h.digest()
 
 
@@ -1713,7 +1718,7 @@ def exact_groups(plan):
     were compared."""
     groups = []
     for size, keep, remove in plan:
-        h = digest(keep[0], size, partial=False) if size else b""
+        h = (FULL_HASH.get(keep[0]) or digest(keep[0], size, partial=False)) if size else b""
         groups.append({"kind": "exact", "size": size, "hash": h.hex() if h else "",
                        "keep": [os.path.abspath(p) for p in keep],
                        "remove": [os.path.abspath(p) for p in remove]})
