@@ -17,6 +17,10 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  /* header and footer stay put; only the results scroll, between them */
+  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header, footer { flex: none; }
+  main#out { flex: 1; min-height: 0; overflow-y: auto; }
   button, input, select { font: inherit; color: inherit; }
   header { position: sticky; top: 0; z-index: 3; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 18px 10px; box-shadow: var(--shadow); }
   .bar { display: flex; gap: 8px; align-items: center; }
@@ -130,8 +134,7 @@
   .pick input:checked ~ .pk-keep { display: none; }
   .pick input:checked ~ .pk-trash { display: inline; }
   .pick input:disabled ~ span { opacity: .6; }
-  main { padding-bottom: 90px; }
-  footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 16px;
+  footer { position: relative; z-index: 3; display: flex; align-items: center; gap: 16px;
            padding: 12px 18px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(16,24,40,.06); }
   .free { display: flex; align-items: baseline; gap: 6px; }
   #freed { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
@@ -140,7 +143,7 @@
   .hint { color: var(--muted); font-size: 11px; }
   .trashbtn { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; padding: 0 18px; }
   .trashbtn:hover:not(:disabled) { background: #cf3a3f !important; }
-  #more { color: var(--muted); text-align: center; padding: 12px; font-size: 12px; }
+  #out .g { content-visibility: auto; contain-intrinsic-size: auto 400px; }
   .f.gone { opacity: .45; border-style: dashed; }
   .f.gone .thumb { font-size: 13px; }
   .b-gone { background: #444; color: #fff; }
@@ -515,9 +518,8 @@ function tile(gi, fi) {
     </div></div>`;
 }
 
-// Ticks live here, not in the checkboxes: results are drawn PAGE groups at a
-// time as you scroll, so most checkboxes may not exist yet.
-let ticks = new Map(), order = [], drawn = 0, missing = new Set();
+// Ticks live here, not in the checkboxes, which are redrawn on every re-sort.
+let ticks = new Map(), order = [], missing = new Set();
 // folded groups: foldAll is the default (set by Collapse/Expand all), folds holds
 // the groups toggled one by one away from it; kept across re-sorts, reset per report
 let foldAll = false, folds = new Set();
@@ -526,8 +528,8 @@ function setFold(sec, gi) {
   const f = isFolded(gi);
   sec.classList.toggle('collapsed', f);
   sec.querySelector('.fold')?.setAttribute('aria-expanded', String(!f));
+  if (report) guessStyle(sec, sizeGuess());
 }
-const PAGE = 30;
 const keepOf = (g) => [].concat(g.keep);
 const isGone = (p) => missing.has(p);
 const key = (gi, fi) => gi + ':' + fi;
@@ -572,13 +574,65 @@ function render(retick) {
     const ka = keys[a], kb = keys[b];
     return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1];
   });
-  $('out').innerHTML = '<div id="more"></div>';
-  drawn = 0;
-  drawMore();
-  updateSum();
+  // every group is in the page at once, so the scrollbar is the real length;
+  // content-visibility skips laying out groups off screen, and each one's
+  // estimated height stands in until it is first drawn
+  const est = sizeGuess();
+  $('out').innerHTML = order.map((gi, pos) => groupHTML(gi, pos, est)).join('');
+  syncTiles();
+  loadThumbs();
+  requestAnimationFrame(calibrate);
+  setTimeout(calibrate, 300);                  // again once the first groups are fully laid out
+}
+// height of a group before it is drawn (contain-intrinsic-size: the content box,
+// so no padding or border): the header plus rows of tiles. A first guess from
+// the zoom and window width, then measured from a drawn group (calibrate), so
+// the scrollbar barely moves as groups come into view.
+let meas = null;
+function firstGuess(tile, width) {
+  const compact = tile < 210, gap = compact ? 8 : 12;
+  return { tile, width, cols: Math.max(1, Math.floor((width + gap) / (tile + gap))),
+    tileH: tile * 0.625 + (compact ? 60 : 105), gap, head: 34 + (compact ? 8 : 12), folded: 34 };
+}
+function sizeGuess() {
+  const tile = +$('zoom').value || 240, compact = tile < 210, gap = compact ? 8 : 12;
+  const width = Math.max(200, $('out').clientWidth - 36 - 2 * (compact ? 10 : 14) - 2);
+  const m = meas && meas.tile === tile && meas.width === width ? meas : firstGuess(tile, width);
+  return (n, folded) => {
+    const rows = Math.ceil(n / m.cols);
+    return folded ? m.folded : m.head + rows * m.tileH + (rows - 1) * m.gap;
+  };
+}
+function guessStyle(sec, est) {
+  const g = report.groups[+sec.dataset.g];
+  sec.style.containIntrinsicSize = `auto ${est(nFiles(g), sec.classList.contains('collapsed')).toFixed(2)}px`;
+}
+// measure one drawn open group (and a folded one, if any), then re-guess all
+const hOf = (el) => el.getBoundingClientRect().height;   // fractional, unlike offsetHeight
+const contentH = (el) => { const c = getComputedStyle(el); return hOf(el) - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - parseFloat(c.borderTopWidth) - parseFloat(c.borderBottomWidth); };
+function calibrate() {
+  if (!report) return;
+  const tile = +$('zoom').value || 240;
+  const width = Math.max(200, $('out').clientWidth - 36 - 2 * (tile < 210 ? 10 : 14) - 2);
+  const open = [...document.querySelectorAll('#out .g:not(.collapsed):not(.off)')].find((s) => s.querySelector('.f')?.offsetHeight);
+  const shut = [...document.querySelectorAll('#out .g.collapsed:not(.off)')].find((s) => s.offsetHeight);
+  if (!open && !shut) return;
+  const prev = meas && meas.tile === tile && meas.width === width ? meas : null;
+  const m = { ...(prev || firstGuess(tile, width)) };
+  if (open) {
+    const files = open.querySelector('.files'), cs = getComputedStyle(files);
+    m.cols = cs.gridTemplateColumns.split(' ').length;
+    m.tileH = hOf(files.querySelector('.f'));
+    m.gap = parseFloat(cs.rowGap) || 0;
+    m.head = contentH(open) - hOf(files);
+  }
+  if (shut) m.folded = contentH(shut);
+  meas = m;
+  const est = sizeGuess();
+  document.querySelectorAll('#out .g').forEach((s) => guessStyle(s, est));
 }
 
-function groupHTML(gi, pos) {
+function groupHTML(gi, pos, est) {
   const g = report.groups[gi];
   const exact = g.kind === 'exact';
   const title = exact ? 'Identical files' : g.hold ? 'Sharper clip of a longer video · both kept' : g.remove.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
@@ -586,27 +640,14 @@ function groupHTML(gi, pos) {
   const why = 'Nothing to clean up: fewer than two of these copies still exist.';
   const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi));
   const fold = isFolded(gi);
-  return `<section class="g ${off ? 'off' : ''} ${fold ? 'collapsed' : ''}" data-g="${gi}">${off ? `<div class="offnote">${why}</div>` : ''}
+  const guess = est ? ` style="contain-intrinsic-size: auto ${Math.round(est(nFiles(g), fold))}px"` : '';
+  return `<section class="g ${off ? 'off' : ''} ${fold ? 'collapsed' : ''}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ''}
     <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
       <span class="wipetag">Whole group goes to Trash</span>
       ${off ? '' : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
     <div class="files">${files.join('')}</div></section>`;
 }
 
-// draw the next PAGE groups; the #more sentinel asks for more near the bottom
-function drawMore() {
-  const more = $('more'); if (!more || !report) return;
-  const html = order.slice(drawn, drawn + PAGE).map((gi, i) => groupHTML(gi, drawn + i)).join('');
-  more.insertAdjacentHTML('beforebegin', html);
-  drawn = Math.min(order.length, drawn + PAGE);
-  more.textContent = drawn < order.length ? `Showing ${drawn} of ${order.length} groups…` : '';
-  syncTiles();
-  loadThumbs();
-  if (drawn < order.length) moreIO.observe(more); else moreIO.unobserve(more);
-}
-const moreIO = new IntersectionObserver((es) => es.forEach((e) => {
-  if (e.isIntersecting) { moreIO.unobserve(e.target); setTimeout(drawMore, 0); }
-}), { rootMargin: '600px' });
 
 // sure enough to tick without asking: identical bytes always; a similar copy
 // only with a match at the "Auto-tick match" level, sound that agrees (when there
@@ -715,8 +756,9 @@ $('untick').onclick = () => report && setAll(false);
 function foldEvery(v) {
   if (!report) return;
   foldAll = v; folds = new Set();
-  document.querySelectorAll('#out .g').forEach((sec) => setFold(sec, +sec.dataset.g));
-  loadThumbs();
+  // redrawn rather than toggled: groups off screen remember their old height,
+  // which would leave the scrollbar the wrong length
+  render(false);
 }
 // tile size from the zoom slider; once moved it is remembered, otherwise
 // results with more than SMALL_AT files start at the smallest size
@@ -733,6 +775,10 @@ $('zoom').oninput = () => {
   zoomSet = +$('zoom').value; setZoom(zoomSet);
   try { localStorage.setItem('zoom', zoomSet); } catch {}
 };
+// on release, redraw so groups off screen get heights for the new size
+$('zoom').onchange = () => { if (report) render(false); };
+let resizeT;
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(calibrate, 200); });
 // one button: collapses everything, then offers to expand everything again
 const foldLabel = () => { $('foldall').textContent = foldAll ? 'Expand all' : 'Collapse all'; };
 $('foldall').onclick = () => { foldEvery(!foldAll); foldLabel(); };
