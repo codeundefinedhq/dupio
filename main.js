@@ -11,11 +11,13 @@ process.env.PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin',
 const PLAN_FILE = 'dedupe-plan.json';
 let win, proc = null, scanned = null; // scanned = {root, report}
 
-function run(args, onLog) {
+function run(args, onLog, nice = 0) {
   return new Promise((resolve) => {
     let out = '', buf = '';
     proc = spawn('python3', ['-u', DEDUPE, ...args], {
       stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEDUPE_PROGRESS: '1' } });
+    // gentle mode: lower priority; the worker processes it starts inherit it
+    if (nice) try { require('os').setPriority(proc.pid, nice); } catch {}
     proc.stdout.on('data', (d) => (out += d));
     proc.stderr.on('data', (d) => {
       // progress uses \r; split on both so the log stays readable
@@ -110,7 +112,11 @@ ipcMain.handle('scan', async (_e, root, flags) => {
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory())
     return { error: 'not a folder: ' + root };
   scanned = null;
-  const r = await run([root, '-l', ...flags], log);
+  // "--gentle" is the app's own flag: a quarter of the cores, 2 file readers, low priority
+  const gentle = flags.includes('--gentle');
+  flags = flags.filter((f) => f !== '--gentle');
+  if (gentle) flags.push('--jobs', String(Math.max(2, Math.floor(require('os').cpus().length / 4))), '--io-threads', '2');
+  const r = await run([root, '-l', ...flags], log, gentle ? 10 : 0);
   if (r.signal || r.code) return { error: `scan stopped (${r.signal || 'exit ' + r.code})` };
   if (!r.out.trim()) return { report: null };          // "no duplicates": no JSON, no plan
   try {

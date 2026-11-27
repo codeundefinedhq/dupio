@@ -144,6 +144,7 @@
     </section>
     <section class="osec">
       <h4>Scan</h4>
+      <label class="sw"><input id="perf" type="checkbox" checked><span>High performance<small>Use every core. Off keeps the Mac responsive.</small></span></label>
       <label class="sw"><input id="clips" type="checkbox"><span>Find clips in longer videos<small>Slower: reads each video's keyframes</small></span></label>
       <label class="sw"><input id="all" type="checkbox"><span>Include hidden files<small>Dotfiles, .git, node_modules</small></span></label>
     </section>
@@ -246,6 +247,7 @@ async function scan() {
                  '--min-image-size', $('minimg').value || '0', '--video-distance', $('vd').value,
                  '--image-distance', $('id').value, '--same-folder', $('sf').value];
   if ($('clips').checked) flags.push('--clips');
+  if (!$('perf').checked) flags.push('--gentle');
   if ($('all').checked) flags.push('--all');
   $('log').textContent = ''; $('out').innerHTML = ''; report = null;
   setBusy(true);

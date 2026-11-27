@@ -1269,7 +1269,7 @@ def fingerprint_all(root, args, note):
     unreadable = []
     if todo:
         from concurrent.futures import ProcessPoolExecutor
-        cpus = os.cpu_count() or 4
+        cpus = args.jobs                         # --jobs: cores to use
         workers = min(cpus, len(todo))
         threads = max(1, cpus // workers)       # few files: let each decode wider
         from concurrent.futures import as_completed
@@ -1901,6 +1901,9 @@ def main():
                     help="ignore files (other than videos and images) smaller than this "
                          "many megabytes; fractions are fine (0.5 = 512 KB). Default 1; "
                          "0 includes empty files.")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4, metavar="N",
+                    help="videos and images read at once (default: every core, "
+                         f"{os.cpu_count() or 4} here); lower it to keep the machine responsive")
     ap.add_argument("--io-threads", type=int, default=IO_THREADS, metavar="N",
                     help=f"files read at once while hashing and comparing (default "
                          f"{IO_THREADS}); use 1 for a spinning hard disk")
@@ -1971,6 +1974,7 @@ def main():
     # interactive by default, but only where there's a terminal to ask on
     args.interactive = not args.list and sys.stdin.isatty()
     IO_THREADS = max(1, args.io_threads)
+    args.jobs = max(1, args.jobs)
     args.min_bytes = int(args.min_size * 1024 * 1024)
     args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
     args.min_image_bytes = int(args.min_image_size * 1024)
