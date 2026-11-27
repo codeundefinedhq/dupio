@@ -34,6 +34,13 @@
   .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
   .btn.small { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
   .btn.on { background: var(--chip); color: var(--text); }
+  .seg { display: flex; height: 36px; padding: 3px; gap: 2px; background: var(--chip); border-radius: 9px; flex: none; }
+  .seg button { border: 0; background: transparent; padding: 0 12px; border-radius: 7px; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; }
+  .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .seg button:disabled { cursor: default; }
+  .orow:has(input:disabled), .sw:has(input:disabled) { opacity: .4; cursor: default; }
+  .sw input:disabled { cursor: default; }
+  .sw.other { font-size: 12.5px; white-space: nowrap; margin: 0 4px; }
   #opts { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
   .osec { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
   .osec h4 { margin: 0 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
@@ -122,6 +129,10 @@
       <input id="root" placeholder="Choose a folder to scan…" spellcheck="false">
     </label>
     <button class="btn" id="pick">Choose…</button>
+    <div class="seg" id="types" role="tablist" title="Which files to scan">
+      <button data-t="video,image" class="on">Videos + Images</button><button data-t="video">Videos</button><button data-t="image">Images</button>
+    </div>
+    <label class="sw other" title="Also scan documents, archives and every other file type"><input id="other" type="checkbox" checked><span>Other files</span></label>
     <button class="btn ghost" id="optbtn" title="Scan options">Options</button>
     <button class="btn ghost" id="logbtn" title="Show the scan log">Log</button>
     <button class="btn primary" id="scan">Scan</button>
@@ -192,6 +203,21 @@ api.onLog((l) => {
   const el = $('log'); el.textContent += l + '\n'; el.scrollTop = el.scrollHeight;
 });
 $('logbtn').onclick = () => { $('log').hidden = !$('log').hidden; $('logbtn').classList.toggle('on', !$('log').hidden); };
+$('types').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || busy) return;
+  $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  applyTypes();
+});
+// options that only apply to videos (or only to images) are greyed out on the other tab
+function applyTypes() {
+  const t = $('types').querySelector('.on').dataset.t;
+  const vid = t.includes('video'), img = t.includes('image');
+  ['clips', 'minvid', 'vd'].forEach((id) => ($(id).disabled = !vid));
+  ['minimg', 'id'].forEach((id) => ($(id).disabled = !img));
+  $('minsize').disabled = !$('other').checked;
+}
+$('other').addEventListener('change', applyTypes);
+applyTypes();
 $('optbtn').onclick = () => { $('opts').hidden = !$('opts').hidden; $('optbtn').classList.toggle('on', !$('opts').hidden); };
 
 // progress: the latest update is drawn once per frame, however fast lines arrive
@@ -246,7 +272,9 @@ async function scan() {
   const flags = ['--min-size', $('minsize').value || '0', '--min-video-size', $('minvid').value || '0',
                  '--min-image-size', $('minimg').value || '0', '--video-distance', $('vd').value,
                  '--image-distance', $('id').value, '--same-folder', $('sf').value];
-  if ($('clips').checked) flags.push('--clips');
+  const types = $('types').querySelector('.on').dataset.t + ($('other').checked ? ',other' : '');
+  flags.push('--types', types);
+  if ($('clips').checked && !$('clips').disabled) flags.push('--clips');
   if (!$('perf').checked) flags.push('--gentle');
   if ($('all').checked) flags.push('--all');
   $('log').textContent = ''; $('out').innerHTML = ''; report = null;

@@ -168,8 +168,16 @@ def digest(path, size, partial):
     return h.digest()
 
 
+def kind_of(name):
+    ext = os.path.splitext(name)[1].lower()
+    return "video" if ext in VIDEO_EXT else "image" if ext in IMAGE_EXT else "other"
+
+
 def min_bytes_for(name, args):
-    """Smallest size worth scanning: videos and images have their own limits."""
+    """Smallest size worth scanning: videos and images have their own limits.
+    A file type left out of --types is never scanned."""
+    if kind_of(name) not in args.types:
+        return float("inf")
     ext = os.path.splitext(name)[1].lower()
     if ext in VIDEO_EXT:
         return args.min_video_bytes
@@ -1907,6 +1915,9 @@ def main():
     ap.add_argument("--io-threads", type=int, default=IO_THREADS, metavar="N",
                     help=f"files read at once while hashing and comparing (default "
                          f"{IO_THREADS}); use 1 for a spinning hard disk")
+    ap.add_argument("--types", default="video,image,other", metavar="LIST",
+                    help="which files to scan, comma-separated: video, image, other "
+                         "(default: all three)")
     ap.add_argument("--min-video-size", type=float, default=1, metavar="MB",
                     help="ignore videos smaller than this many megabytes (default 1)")
     ap.add_argument("--min-image-size", type=float, default=100, metavar="KB",
@@ -1975,6 +1986,9 @@ def main():
     args.interactive = not args.list and sys.stdin.isatty()
     IO_THREADS = max(1, args.io_threads)
     args.jobs = max(1, args.jobs)
+    args.types = {t.strip() for t in args.types.split(",") if t.strip()}
+    if not args.types or args.types - {"video", "image", "other"}:
+        sys.exit("--types takes video, image and/or other, e.g. --types video,image")
     args.min_bytes = int(args.min_size * 1024 * 1024)
     args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
     args.min_image_bytes = int(args.min_image_size * 1024)
