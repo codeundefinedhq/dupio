@@ -142,6 +142,16 @@ def digest(path, size, partial):
     return h.digest()
 
 
+def min_bytes_for(name, args):
+    """Smallest size worth scanning: videos and images have their own limits."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext in VIDEO_EXT:
+        return args.min_video_bytes
+    if ext in IMAGE_EXT:
+        return args.min_image_bytes
+    return args.min_bytes
+
+
 def walk(root, args):
     """Yield (size, path) for every regular file, one entry per inode."""
     seen_inodes = set()
@@ -166,7 +176,7 @@ def walk(root, args):
             seen_inodes.add(key)
             if len(seen_inodes) % 500 == 0:
                 progress("Listing files", len(seen_inodes), 0, path)
-            if st.st_size >= args.min_bytes:
+            if st.st_size >= min_bytes_for(name, args):
                 yield st.st_size, path
 
 
@@ -1842,10 +1852,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", nargs="?", default=".", help="directory to scan (default: .)")
-    ap.add_argument("--min-size", type=float, default=0, metavar="MB",
-                    help="ignore files smaller than this many megabytes; fractions are "
-                         "fine (--min-size 0.5 = 512 KB). Default 0, which includes "
-                         "empty files.")
+    ap.add_argument("--min-size", type=float, default=1, metavar="MB",
+                    help="ignore files (other than videos and images) smaller than this "
+                         "many megabytes; fractions are fine (0.5 = 512 KB). Default 1; "
+                         "0 includes empty files.")
+    ap.add_argument("--min-video-size", type=float, default=1, metavar="MB",
+                    help="ignore videos smaller than this many megabytes (default 1)")
+    ap.add_argument("--min-image-size", type=float, default=100, metavar="KB",
+                    help="ignore images smaller than this many kilobytes (default 100)")
     ap.add_argument("--all", action="store_true",
                     help="scan everything: dotfiles, dot-directories, and "
                          f"{', '.join(sorted(SKIP_DIRS))} (all skipped by default, "
@@ -1909,6 +1923,8 @@ def main():
     # interactive by default, but only where there's a terminal to ask on
     args.interactive = not args.list and sys.stdin.isatty()
     args.min_bytes = int(args.min_size * 1024 * 1024)
+    args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
+    args.min_image_bytes = int(args.min_image_size * 1024)
     args.json = not args.text           # JSON is the default output
 
     def note(msg):
