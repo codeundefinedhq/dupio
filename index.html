@@ -119,6 +119,12 @@
   .trashbtn { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; padding: 0 18px; }
   .trashbtn:hover:not(:disabled) { background: #cf3a3f !important; }
   #more { color: var(--muted); text-align: center; padding: 12px; font-size: 12px; }
+  .f.gone { opacity: .45; border-style: dashed; }
+  .f.gone .thumb { font-size: 13px; }
+  .b-gone { background: #444; color: #fff; }
+  .g.off > h3, .g.off .files { opacity: .45; }
+  .g.off .acts label { display: none; }
+  .offnote { font-size: 12px; color: var(--muted); margin: -2px 0 8px; padding: 6px 10px; border-radius: 7px; background: var(--chip); }
   .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
 </style>
 </head>
@@ -262,7 +268,13 @@ async function chose(root) {
   if (!root || busy) return;
   const r = await api.saved(root);
   if (r.error) { toast(r.error); return; }
-  if (r.report) { clearLog(); show(r.report, 'Loaded saved results.'); }
+  if (r.report) {
+    clearLog();
+    missing = new Set(r.missing || []);
+    show(r.report, 'Loaded saved results.');
+    const gone = report.groups.filter((g, gi) => groupOff(gi)).length;
+    toast('Loaded saved results' + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
+  }
   else if (r.scan) scan();
 }
 $('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
@@ -291,6 +303,7 @@ async function scan() {
   if ($('all').checked) flags.push('--all');
   clearLog(); $('out').innerHTML = ''; report = null; ticks = new Map();
   setBusy(true);
+  missing = new Set();
   const r = await api.scan(root, flags);
   setBusy(false);
   if (r.error) { toast(r.error); return; }
@@ -311,25 +324,35 @@ const groupConf = (g) => Math.min(...g.remove.map((r) => conf(g, r)));
 const rel = (p) => { const r = report.root.replace(/\/$/, '') + '/'; return p.startsWith(r) ? p.slice(r.length) : p; };
 
 function tile(p, opts) {
-  const { keep, gi, ri, info, size, sound, extra, c } = opts;
+  const { keep, gi, ri, info, size, sound, extra, c, off } = opts;
+  const gone = isGone(p);
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
-  return `<div class="f ${keep ? 'keep' : ''}" data-path="${esc(p)}">
-    <div class="thumb" data-thumb="${esc(p)}" data-a="open" title="Open">${ICON(p)}</div>
+  return `<div class="f ${keep ? 'keep' : ''} ${gone ? 'gone' : ''}" data-path="${esc(p)}">
+    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" data-a="open" title="Open"`}>${gone ? 'Missing' : ICON(p)}</div>
     <div class="meta">
-      ${keep ? '<span class="badge b-keep">KEEP · best</span> ' : ''}${cb}${snd}
+      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${keep ? '<span class="badge b-keep">KEEP · best</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${esc([info, ...(extra || [])].filter(Boolean).join(' · '))}</div>
     </div>
     <div class="acts">
-      <button data-a="open">Open</button><button data-a="reveal">Finder</button><button data-a="copy">Copy path</button>
-      ${keep ? '' : `<label><input type="checkbox" class="rm" data-g="${gi}" data-r="${ri}" data-sound="${sound ?? ''}" data-size="${size}"> Trash</label>`}
+      ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy">Copy path</button>
+      ${keep ? '' : `<label><input type="checkbox" class="rm" data-g="${gi}" data-r="${ri}" data-sound="${sound ?? ''}" data-size="${size}" ${off || gone ? 'disabled' : ''}> Trash</label>`}
     </div></div>`;
 }
 
 // Which copies are ticked lives here, not in the checkboxes: results are drawn
 // PAGE groups at a time as you scroll, so most checkboxes may not exist yet.
-let ticks = new Map(), order = [], drawn = 0;
+let ticks = new Map(), order = [], drawn = 0, missing = new Set();
+const keepOf = (g) => [].concat(g.keep);
+const isGone = (p) => missing.has(p);
+// a group is off when its kept copy is gone (nothing safe to keep) or every
+// duplicate is already gone (nothing left to clean up)
+const groupOff = (gi) => {
+  const g = report.groups[gi];
+  return keepOf(g).every(isGone) || g.remove.every((r, ri) => isGone(rmPath(g, ri)));
+};
+const usable = (gi, ri) => !groupOff(gi) && !isGone(rmPath(report.groups[gi], ri));
 const PAGE = 30;
 const key = (gi, ri) => gi + ':' + ri;
 const rmPath = (g, ri) => (g.kind === 'exact' ? g.remove[ri] : g.remove[ri].path);
@@ -363,15 +386,18 @@ function groupHTML(gi, pos) {
   const rms = exact ? g.remove.map((p) => ({ path: p, size: g.size })) : g.remove;
   const keeps = exact ? g.keep : [g.keep];
   const title = exact ? 'Identical files' : rms.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
+  const off = groupOff(gi);
+  const why = !off ? '' : keeps.every(isGone) ? 'The kept copy is gone since this scan, so nothing here will be trashed.'
+    : 'Already cleaned up: the duplicates are gone.';
   const files = keeps.map((p) => tile(p, { keep: true, info: exact ? human(g.size) : g.keep_info }))
     .concat(rms.map((r, ri) => {
       const extra = [];
       if (!exact) extra.push(`diff ${r.distance.toFixed(1)}`);
       if (r.mirrored) extra.push('mirrored');
       if (r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
-      return tile(r.path, { gi, ri, size: r.size || 0, sound: r.sound, info: exact ? human(g.size) : r.info, extra, c: conf(g, r) });
+      return tile(r.path, { gi, ri, size: r.size || 0, sound: r.sound, info: exact ? human(g.size) : r.info, extra, c: conf(g, r), off });
     }));
-  return `<section class="g"><h3>#${pos + 1} ${title} <small>· ${keeps.length + rms.length} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small></h3>
+  return `<section class="g ${off ? 'off' : ''}">${off ? `<div class="offnote">${why}</div>` : ''}<h3>#${pos + 1} ${title} <small>· ${keeps.length + rms.length} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small></h3>
     <div class="files">${files.join('')}</div></section>`;
 }
 
@@ -394,10 +420,10 @@ const moreIO = new IntersectionObserver((es) => es.forEach((e) => {
 function autoTick(sync = true) {
   const thr = +$('thr').value;
   ticks = new Map();
-  eachCopy((g, gi, ri, r) => ticks.set(key(gi, ri), !(r && r.sound != null && r.sound < thr)));
+  eachCopy((g, gi, ri, r) => ticks.set(key(gi, ri), usable(gi, ri) && !(r && r.sound != null && r.sound < thr)));
   if (sync) syncTiles();
 }
-function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v)); syncTiles(); }
+function setAll(v) { eachCopy((g, gi, ri) => ticks.set(key(gi, ri), v && usable(gi, ri))); syncTiles(); }
 
 // make the drawn checkboxes match the model
 function syncTiles() {

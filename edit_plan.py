@@ -12,14 +12,13 @@ with open(path, encoding="utf-8") as f:
 if len(doc["groups"]) != expected:
     sys.exit("plan file does not match this scan; scan again")
 
-groups = []
+# every group stays (an emptied one just removes nothing), so the plan keeps
+# lining up with the saved report group for group
 for i, g in enumerate(doc["groups"]):
     keep = {os.path.abspath(p) for p in keep_extra.get(str(i), [])}
     g["keep"] += [p for p in g["remove"] if p in keep]
     g["remove"] = [p for p in g["remove"] if p not in keep]
-    if g["remove"]:
-        groups.append(g)
-doc["groups"] = groups
+groups = doc["groups"]
 doc["reclaimable_bytes"] = sum(
     g["size"] if g["kind"] == "exact" else g["sig"][p][0]
     for g in groups for p in g["remove"])

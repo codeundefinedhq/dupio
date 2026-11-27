@@ -75,8 +75,15 @@ ipcMain.handle('saved', async (_e, root) => {
     const report = JSON.parse(fs.readFileSync(rp, 'utf8'));
     const plan = JSON.parse(fs.readFileSync(pp, 'utf8'));
     if (plan.groups.length !== report.groups.length) return { error: 'saved report and plan do not match; scan again' };
+    // files deleted or moved since the scan: their groups are shown but disabled
+    const paths = new Set();
+    for (const g of report.groups) {
+      [].concat(g.keep).forEach((p) => paths.add(p));
+      g.remove.forEach((r) => paths.add(typeof r === 'string' ? r : r.path));
+    }
+    const missing = [...paths].filter((p) => !fs.existsSync(path.resolve(root, p)));
     scanned = { root, report };
-    return { report };
+    return { report, missing };
   } catch (e) { return { error: 'cannot read saved results: ' + e.message }; }
 });
 
