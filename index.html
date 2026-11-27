@@ -147,6 +147,12 @@
   .gacts button.danger { color: var(--danger); border-color: var(--danger); }
   .gacts button.danger:hover { background: var(--danger); color: #fff; }
   .acts { flex-wrap: wrap; }
+  .fold { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 5px; font-size: 12px; transition: transform .15s; }
+  .fold:hover { background: var(--chip); color: var(--text); }
+  .g h3 { cursor: pointer; user-select: none; }
+  .g.collapsed .fold { transform: rotate(-90deg); }
+  .g.collapsed > h3 { margin-bottom: 0; }
+  .g.collapsed .files, .g.collapsed .offnote { display: none; }
   .offnote { font-size: 12px; color: var(--muted); margin: -2px 0 8px; padding: 6px 10px; border-radius: 7px; background: var(--chip); }
   .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
 </style>
@@ -199,6 +205,7 @@
     <button class="btn small" id="autotick" title="Reset ticks to the automatic choice">Auto-tick</button>
     <button class="btn small" id="tickall">Tick all</button>
     <button class="btn small" id="untick">Untick all</button>
+    <button class="btn small" id="foldall" title="Fold every group down to its header, or open them all again">Collapse all</button>
   </div>
   <pre id="log" hidden></pre>
 </header>
@@ -331,7 +338,7 @@ $('root').addEventListener('change', () => chose($('root').value.trim()));
 $('cancel').onclick = () => api.cancel();
 
 function show(rep, msg) {
-  report = rep;
+  report = rep; foldAll = false; folds = new Set(); foldLabel();
   if (!report) { $('out').innerHTML = '<div class="empty">No duplicates found.</div>'; updateSum(); return; }
   ticks = new Map();
   render(true);
@@ -414,6 +421,15 @@ function tile(gi, fi) {
 // Ticks live here, not in the checkboxes: results are drawn PAGE groups at a
 // time as you scroll, so most checkboxes may not exist yet.
 let ticks = new Map(), order = [], drawn = 0, missing = new Set();
+// folded groups: foldAll is the default (set by Collapse/Expand all), folds holds
+// the groups toggled one by one away from it; kept across re-sorts, reset per report
+let foldAll = false, folds = new Set();
+const isFolded = (gi) => foldAll !== folds.has(gi);
+function setFold(sec, gi) {
+  const f = isFolded(gi);
+  sec.classList.toggle('collapsed', f);
+  sec.querySelector('.fold')?.setAttribute('aria-expanded', String(!f));
+}
 const PAGE = 30;
 const keepOf = (g) => [].concat(g.keep);
 const isGone = (p) => missing.has(p);
@@ -462,8 +478,9 @@ function groupHTML(gi, pos) {
   const off = groupOff(gi);
   const why = 'Nothing to clean up: fewer than two of these copies still exist.';
   const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi));
-  return `<section class="g ${off ? 'off' : ''}" data-g="${gi}">${off ? `<div class="offnote">${why}</div>` : ''}
-    <h3>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
+  const fold = isFolded(gi);
+  return `<section class="g ${off ? 'off' : ''} ${fold ? 'collapsed' : ''}" data-g="${gi}">${off ? `<div class="offnote">${why}</div>` : ''}
+    <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
       <span class="wipetag">Whole group goes to Trash</span>
       ${off ? '' : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
     <div class="files">${files.join('')}</div></section>`;
@@ -579,6 +596,15 @@ $('sort').onchange = () => report && render(false);
 $('autotick').onclick = () => { if (report) { autoTick(); saveTicks(); } };
 $('tickall').onclick = () => report && setAll(true);
 $('untick').onclick = () => report && setAll(false);
+function foldEvery(v) {
+  if (!report) return;
+  foldAll = v; folds = new Set();
+  document.querySelectorAll('#out .g').forEach((sec) => setFold(sec, +sec.dataset.g));
+  loadThumbs();
+}
+// one button: collapses everything, then offers to expand everything again
+const foldLabel = () => { $('foldall').textContent = foldAll ? 'Expand all' : 'Collapse all'; };
+$('foldall').onclick = () => { foldEvery(!foldAll); foldLabel(); };
 $('out').addEventListener('change', (e) => {
   const c = e.target;
   if (!c.classList.contains('rm')) return;
@@ -592,7 +618,7 @@ $('out').addEventListener('keydown', (e) => {
   if (e.key === ' ') { e.preventDefault(); const c = t.querySelector('.rm'); if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); } }
   if (e.key === 'Enter') api.open(t.dataset.path);
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {   // move between tiles
-    const all = [...document.querySelectorAll('.f[tabindex]')], i = all.indexOf(t);
+    const all = [...document.querySelectorAll('.g:not(.collapsed) .f[tabindex]')], i = all.indexOf(t);
     all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]?.focus();
   }
 });
@@ -601,7 +627,14 @@ $('out').addEventListener('dblclick', (e) => {
   if (t && !t.classList.contains('gone') && !e.target.closest('button, .thumb')) api.open(t.dataset.path);   // the thumbnail opened on the first click
 });
 $('out').addEventListener('click', (e) => {
-  const ga = e.target.closest('[data-ga]')?.dataset.ga;
+  let ga = e.target.closest('[data-ga]')?.dataset.ga;
+  // a click on a group's header (not its buttons) folds it too
+  if (!ga && e.target.closest('.g > h3') && !e.target.closest('button')) ga = 'fold';
+  if (ga === 'fold') {
+    const sec = e.target.closest('.g'), gi = +sec.dataset.g;
+    folds.has(gi) ? folds.delete(gi) : folds.add(gi);
+    return setFold(sec, gi);
+  }
   if (ga) {
     const gi = +e.target.closest('.g').dataset.g, g = report.groups[gi];
     if (ga === 'auto') autoGroup(gi);
