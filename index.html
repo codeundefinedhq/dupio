@@ -88,12 +88,12 @@
   .g { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; padding: 14px; box-shadow: var(--shadow); }
   .g h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .g h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
-  .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 240px), 1fr)); gap: 12px; }
   .f { border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; transition: border-color .15s, opacity .15s; }
   .f.keep { border-color: var(--ok); }
   .f.trash { border-color: var(--danger); }
   .f:not(.keep):not(.trash) { opacity: .9; }
-  .thumb { height: 150px; background: var(--chip) center/contain no-repeat; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 26px; cursor: pointer; }
+  .thumb { height: calc(var(--tile, 240px) * .625); background: var(--chip) center/contain no-repeat; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 26px; cursor: pointer; }
   .meta { padding: 8px 10px 4px; font-size: 11px; flex: 1; }
   .f:not(.gone) { cursor: pointer; user-select: none; }
   .f:not(.gone):hover { filter: brightness(1.06); }
@@ -153,6 +153,26 @@
   .g.collapsed .fold { transform: rotate(-90deg); }
   .g.collapsed > h3 { margin-bottom: 0; }
   .g.collapsed .files, .g.collapsed .offnote { display: none; }
+  /* small zoom: tighter text and padding so more fit on screen */
+  #out.compact .g { padding: 10px; margin-bottom: 10px; }
+  #out.compact .g h3 { margin-bottom: 8px; font-size: 13px; }
+  #out.compact .g.collapsed > h3 { margin-bottom: 0; }
+  #out.compact .files { gap: 8px; }
+  #out.compact .thumb { font-size: 20px; }
+  #out.compact .pick { top: 5px; left: 5px; }
+  #out.compact .pick span { padding: 2px 7px; font-size: 10.5px; }
+  #out.compact .meta { padding: 5px 7px 2px; font-size: 10px; }
+  #out.compact .badge { font-size: 9.5px; padding: 0 5px; }
+  #out.compact .name { font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
+  #out.compact .info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* buttons float over the thumbnail's bottom edge on hover, so tiles stay short */
+  #out.compact .f { position: relative; }
+  #out.compact .acts { position: absolute; left: 0; right: 0; top: calc(var(--tile) * .625 - 30px); padding: 3px 5px; gap: 3px; flex-wrap: nowrap; background: color-mix(in srgb, var(--panel) 88%, transparent); opacity: 0; pointer-events: none; transition: opacity .12s; }
+  #out.compact .f:hover .acts, #out.compact .f:focus-within .acts { opacity: 1; pointer-events: auto; }
+  #out.compact .acts button { height: 22px; padding: 0 4px; font-size: 9.5px; flex: none; }
+  #out.compact .meta { padding-bottom: 7px; }
+  .zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .zoom input { width: 110px; accent-color: var(--accent); }
   .offnote { font-size: 12px; color: var(--muted); margin: -2px 0 8px; padding: 6px 10px; border-radius: 7px; background: var(--chip); }
   .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
 </style>
@@ -219,6 +239,7 @@
   </div>
   <div class="free"><span id="freed">0 B</span><span class="lbl">will be freed</span></div>
   <div id="sum"></div>
+  <label class="zoom" title="Tile size. Starts small past 500 files unless you set it">Zoom <input id="zoom" type="range" min="170" max="360" step="10" value="240"></label>
   <span class="spacer"></span>
   <span class="hint">Files go to the Trash and can be put back.</span>
   <button class="btn trashbtn" id="del" disabled>Move to Trash</button>
@@ -339,6 +360,7 @@ $('cancel').onclick = () => api.cancel();
 
 function show(rep, msg) {
   report = rep; foldAll = false; folds = new Set(); foldLabel();
+  if (report) autoZoom(report.groups.reduce((n, g) => n + nFiles(g), 0));
   if (!report) { $('out').innerHTML = '<div class="empty">No duplicates found.</div>'; updateSum(); return; }
   ticks = new Map();
   render(true);
@@ -602,6 +624,21 @@ function foldEvery(v) {
   document.querySelectorAll('#out .g').forEach((sec) => setFold(sec, +sec.dataset.g));
   loadThumbs();
 }
+// tile size from the zoom slider; once moved it is remembered, otherwise
+// results with more than SMALL_AT files start at the smallest size
+const SMALL_AT = 500, ZOOM_DEF = 240;
+let zoomSet = null;
+try { zoomSet = +localStorage.getItem('zoom') || null; } catch {}
+function setZoom(px) {
+  $('zoom').value = px;
+  $('out').style.setProperty('--tile', px + 'px');
+  $('out').classList.toggle('compact', px < 210);
+}
+function autoZoom(files) { setZoom(zoomSet || (files > SMALL_AT ? +$('zoom').min : ZOOM_DEF)); }
+$('zoom').oninput = () => {
+  zoomSet = +$('zoom').value; setZoom(zoomSet);
+  try { localStorage.setItem('zoom', zoomSet); } catch {}
+};
 // one button: collapses everything, then offers to expand everything again
 const foldLabel = () => { $('foldall').textContent = foldAll ? 'Expand all' : 'Collapse all'; };
 $('foldall').onclick = () => { foldEvery(!foldAll); foldLabel(); };
