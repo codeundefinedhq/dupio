@@ -123,7 +123,7 @@ ipcMain.handle('thumb', async (_e, p) => {
 
 ipcMain.handle('cancel', () => { if (proc) proc.kill('SIGINT'); });
 
-ipcMain.handle('scan', async (_e, root, flags) => {
+ipcMain.handle('scan', async (_e, root, flags, settings) => {
   if (proc) return { error: 'already running' };
   if (!fs.existsSync(DEDUPE)) return { error: 'dedupe.py not found at ' + DEDUPE };
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory())
@@ -138,6 +138,12 @@ ipcMain.handle('scan', async (_e, root, flags) => {
   if (!r.out.trim()) return { report: null };          // "no duplicates": no JSON, no plan
   try {
     const report = JSON.parse(r.out);
+    // keep the settings this scan used beside its results, so loading the
+    // saved results later restores them too
+    if (settings) {
+      report.ui = settings;
+      try { fs.writeFileSync(path.join(root, 'dedupe-report.json'), JSON.stringify(report, null, 2) + '\n'); } catch {}
+    }
     scanned = { root, report };
     return { report };
   } catch (e) {

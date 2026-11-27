@@ -263,17 +263,32 @@ function setBusy(b) {
   updateSum();
 }
 
+// the settings a scan used are saved with its results and restored on load
+const SETTINGS = ['minvid', 'minimg', 'minsize', 'vd', 'id', 'sf', 'other', 'clips', 'perf', 'all', 'thr', 'sort'];
+function getSettings() {
+  const o = { types: $('types').querySelector('.on').dataset.t };
+  SETTINGS.forEach((id) => (o[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value));
+  return o;
+}
+function applySettings(o) {
+  if (!o) return;
+  SETTINGS.forEach((id) => { if (id in o) $(id).type === 'checkbox' ? ($(id).checked = !!o[id]) : ($(id).value = o[id]); });
+  const tab = [...$('types').children].find((b) => b.dataset.t === o.types);
+  if (tab) $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === tab));
+  applyTypes();
+}
+
 // choosing a folder that was scanned before offers its saved results
 async function chose(root) {
   if (!root || busy) return;
   const r = await api.saved(root);
   if (r.error) { toast(r.error); return; }
   if (r.report) {
-    clearLog();
+    clearLog(); applySettings(r.report.ui);
     missing = new Set(r.missing || []);
     show(r.report, 'Loaded saved results.');
     const gone = report.groups.filter((g, gi) => groupOff(gi)).length;
-    toast('Loaded saved results' + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
+    toast(`Loaded saved results${r.report.ui ? ' and their settings' : ''}` + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
   }
   else if (r.scan) scan();
 }
@@ -304,7 +319,7 @@ async function scan() {
   clearLog(); $('out').innerHTML = ''; report = null; ticks = new Map();
   setBusy(true);
   missing = new Set();
-  const r = await api.scan(root, flags);
+  const r = await api.scan(root, flags, getSettings());
   setBusy(false);
   if (r.error) { toast(r.error); return; }
   show(r.report, 'Scan finished.');

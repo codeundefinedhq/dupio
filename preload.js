@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   pick: () => ipcRenderer.invoke('pick'),
-  scan: (root, flags) => ipcRenderer.invoke('scan', root, flags),
+  scan: (root, flags, settings) => ipcRenderer.invoke('scan', root, flags, settings),
   cancel: () => ipcRenderer.invoke('cancel'),
   del: (keepExtra) => ipcRenderer.invoke('delete', keepExtra),
   reveal: (p) => ipcRenderer.invoke('reveal', p),
