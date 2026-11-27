@@ -103,6 +103,9 @@
   .f:focus-visible { box-shadow: 0 0 0 3px rgba(47,111,237,.45); }
   .name { font-weight: 600; word-break: break-all; font-size: 12.5px; margin-top: 4px; }
   .info { color: var(--muted); margin-top: 2px; }
+  .info span { white-space: nowrap; }
+  .info .dif { color: #b25e00; background: #fff1d6; font-weight: 600; border-radius: 4px; padding: 0 3px; }
+  @media (prefers-color-scheme: dark) { .info .dif { color: #ffc66b; background: rgba(255,170,40,.16); } }
   .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
   .b-keep { background: var(--ok); color: #fff; }
   .b-low { background: #fde2e2; color: #b42318; }
@@ -414,15 +417,79 @@ const groupConf = (g) => Math.min(...g.remove.map((r) => conf(g, r)));
 const rel = (p) => { const r = report.root.replace(/\/$/, '') + '/'; return p.startsWith(r) ? p.slice(r.length) : p; };
 
 // Every file in a group has a Trash box, the suggested best one included.
+// The details line of a similar file is "1280x720  h264  0:20  4.1 MiB  1.6 Mb/s"
+// (an image: "4000x3000  jpg  2.1 MiB"). Fields that are not the same across a
+// group's copies are highlighted on every tile of it; bitrate only when it is the
+// one thing that differs.
+const FIELDS = { 6: ['Resolution', 'Codec', 'Length', 'Size', 'Bitrate', 'Format'], 3: ['Resolution', 'Format', 'Size'] };
+const OBVIOUS = ['Length', 'Resolution', 'Size', 'Format', 'Codec', 'Bitrate'];   // most noticeable difference first
+const extOf = (p) => (/\.([^./]+)$/.exec(p) || [, '?'])[1].toLowerCase();
+// a video's line gets its container (mp4, mkv, mov) added, so copies that differ
+// only there still show what differs
+function parts(info, path, video) {
+  const a = (info || '').trim().split(/\s{2,}/);
+  if (video && a.length === 5) a.push(extOf(path));
+  return a;
+}
+// exact size, for when two copies round to the same "1.7 MiB": the coarsest
+// format that still tells the group's different sizes apart
+const SIZE_FMT = [
+  (b) => (b / 1048576).toFixed(2) + ' MiB',
+  (b) => (b / 1024).toFixed(1) + ' KiB',
+  (b) => b.toLocaleString() + ' bytes',
+];
+function sizeFmt(g) {
+  const s = sizesOf(g), n = new Set(s).size;
+  return SIZE_FMT.find((f) => new Set(s.map(f)).size === n) || SIZE_FMT[2];
+}
+const sizesOf = (g) => [g.keep_size, ...g.remove.map((r) => r.size)];
+const diffCache = new WeakMap();
+function differs(g) {
+  if (diffCache.has(g)) return diffCache.get(g);
+  const out = new Set();
+  if (g.kind !== 'exact') {
+    const video = g.media === 'video';
+    const rows = [parts(g.keep_info, g.keep, video), ...g.remove.map((r) => parts(r.info, r.path, video))];
+    const n = rows[0].length;
+    if (FIELDS[n] && rows.every((r) => r.length === n)) for (let i = 0; i < n; i++) {
+      const vals = rows.map((r) => r[i]);
+      if (FIELDS[n][i] === 'Bitrate') continue;   // judged last, below
+      else if (FIELDS[n][i] === 'Size') {
+        const s = sizesOf(g);
+        if (new Set(s).size > 1) out.add(i);
+      } else if (new Set(vals).size > 1) out.add(i);
+    }
+    // bitrate only matters when nothing else tells the copies apart
+    const bi = FIELDS[n] ? FIELDS[n].indexOf('Bitrate') : -1;
+    if (bi >= 0 && !out.size && new Set(rows.map((r) => r[bi])).size > 1) out.add(bi);
+  }
+  diffCache.set(g, out);
+  return out;
+}
+function infoHTML(g, info, path, bytes) {
+  const p = parts(info, path, g.media === 'video'), dif = differs(g), names = FIELDS[p.length];
+  // what differs leads, the most noticeable first; the rest keep their order
+  const idx = p.map((v, i) => i);
+  if (names) idx.sort((a, b) => (dif.has(b) - dif.has(a)) ||
+    (dif.has(a) ? OBVIOUS.indexOf(names[a]) - OBVIOUS.indexOf(names[b]) : a - b));
+  return idx.map((i) => {
+    let v = p[i];
+    if (!dif.has(i) || !names) return `<span>${esc(v)}</span>`;   // span: a value never splits over two lines
+    if (names[i] === 'Size') v = sizeFmt(g)(bytes);
+    return `<span class="dif" title="${names[i]} differs between the copies in this group">${esc(v)}</span>`;
+  }).join(' · ');
+}
+
 // Trashing every copy of a group is allowed; the confirm step warns about it.
 function tile(gi, fi) {
   const g = report.groups[gi], f = fileOf(g, fi);
   const exact = g.kind === 'exact', r = f.r, p = f.path;
   const gone = isGone(p), off = groupOff(gi);
   const extra = [];
-  if (r && !exact) extra.push(`diff ${r.distance.toFixed(1)}`);
-  if (r && r.mirrored) extra.push('mirrored');
-  if (r && r.clip_at) extra.push(`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`);
+  // [text, tooltip]
+  if (r && !exact) extra.push([`diff ${r.distance.toFixed(1)}`, 'Picture difference from the kept copy: how many of 64 fingerprint bits differ on average. 0 = same pictures']);
+  if (r && r.mirrored) extra.push(['mirrored', 'A left-right flipped copy']);
+  if (r && r.clip_at) extra.push([`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`, 'Where this clip sits inside the longer video, in seconds']);
   const info = exact ? human(g.size) : r ? r.info : g.keep_info;
   const sound = r ? r.sound : null;
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
@@ -434,7 +501,7 @@ function tile(gi, fi) {
     <div class="meta">
       ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best && !g.hold ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span> ' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
-      <div class="info">${esc([info, ...extra].filter(Boolean).join(' · '))}</div>
+      <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : '', ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(' · ')}</div>
     </div>
     <div class="acts">
       ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
