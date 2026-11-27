@@ -305,7 +305,7 @@ function render() {
     const exact = g.kind === 'exact';
     const rms = exact ? g.remove.map((p) => ({ path: p, size: g.size })) : g.remove;
     const keeps = exact ? g.keep : [g.keep];
-    const title = exact ? 'Identical files' : `Similar ${g.media}s`;
+    const title = exact ? 'Identical files' : rms.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
     const files = keeps.map((p) => tile(p, { keep: true, info: exact ? human(g.size) : g.keep_info }))
       .concat(rms.map((r, ri) => {
         const extra = [];
