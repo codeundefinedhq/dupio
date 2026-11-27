@@ -578,6 +578,7 @@ function render(retick) {
   // content-visibility skips laying out groups off screen, and each one's
   // estimated height stands in until it is first drawn
   const est = sizeGuess();
+  io.disconnect(); far.disconnect();           // let the old tiles go
   $('out').innerHTML = order.map((gi, pos) => groupHTML(gi, pos, est)).join('');
   syncTiles();
   loadThumbs();
@@ -719,13 +720,27 @@ function syncTiles() {
 }
 
 // thumbnails load as tiles scroll into view
+// (one request per file per session: a re-sort or zoom reuses it at once)
+const thumbOf = new Map();   // path -> Promise<png path | null>
+function paint(el, t) {
+  if (!t || !el.isConnected) return;
+  el.style.backgroundImage = `url("file://${encodeURI(t)}")`;
+  el.querySelector('.ico').textContent = '';
+}
+// made only as tiles come near the screen (newest request first, in main.js),
+// and dropped again far off screen so a long list holds few decoded images
 const io = new IntersectionObserver((entries) => entries.forEach(async (e) => {
+  const p = e.target.dataset.thumb;
   if (!e.isIntersecting) return;
-  io.unobserve(e.target);
-  const t = await api.thumb(e.target.dataset.thumb);
-  if (t) { e.target.style.backgroundImage = `url("file://${encodeURI(t)}")`; e.target.querySelector('.ico').textContent = ''; }
-}), { rootMargin: '300px' });
-function loadThumbs() { document.querySelectorAll('.thumb:not([data-seen])').forEach((t) => { t.dataset.seen = 1; io.observe(t); }); }
+  if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p));
+  const t = await thumbOf.get(p);
+  if (!t) io.unobserve(e.target);              // nothing to show for this file
+  else paint(e.target, t);
+}), { root: $('out'), rootMargin: '300px' });
+const far = new IntersectionObserver((entries) => entries.forEach((e) => {
+  if (!e.isIntersecting && e.target.style.backgroundImage) e.target.style.backgroundImage = '';
+}), { root: $('out'), rootMargin: '3000px' });
+function loadThumbs() { document.querySelectorAll('.thumb[data-thumb]:not([data-seen])').forEach((t) => { t.dataset.seen = 1; io.observe(t); far.observe(t); }); }
 
 function updateSum() {
   $('results').hidden = !report;

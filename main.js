@@ -107,7 +107,8 @@ let running = 0; const waiting = [];
 function slot() {
   return new Promise((r) => { if (running < 4) { running++; r(); } else waiting.push(r); });
 }
-function release() { const n = waiting.shift(); if (n) n(); else running--; }
+// newest request first: after a re-sort or a scroll, what is on screen now wins
+function release() { const n = waiting.pop(); if (n) n(); else running--; }
 ipcMain.handle('thumb', async (_e, p) => {
   let st;
   try { st = fs.statSync(p); } catch { return null; }
