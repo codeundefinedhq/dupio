@@ -95,6 +95,10 @@
   .f:not(.keep):not(.trash) { opacity: .9; }
   .thumb { height: 150px; background: var(--chip) center/contain no-repeat; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 26px; cursor: pointer; }
   .meta { padding: 8px 10px 4px; font-size: 11px; flex: 1; }
+  .f:not(.gone) { cursor: pointer; user-select: none; }
+  .f:not(.gone):hover { filter: brightness(1.06); }
+  .f { transition: border-color .15s, filter .15s; outline: none; }
+  .f:focus-visible { box-shadow: 0 0 0 3px rgba(47,111,237,.45); }
   .name { font-weight: 600; word-break: break-all; font-size: 12.5px; margin-top: 4px; }
   .info { color: var(--muted); margin-top: 2px; }
   .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
@@ -106,9 +110,16 @@
   .acts { display: flex; gap: 4px; padding: 6px 10px 10px; align-items: center; }
   .acts button { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; cursor: pointer; }
   .acts button:hover { background: var(--chip); }
+  .thumb { position: relative; }
   .acts .only { margin-left: auto; }
-  .acts label { margin-left: auto; font-weight: 600; font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; color: var(--danger); }
-  .acts label input { accent-color: var(--danger); width: 15px; height: 15px; margin: 0; }
+  .pick { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; cursor: pointer; }
+  .pick input { position: absolute; opacity: 0; pointer-events: none; }
+  .pick span { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+  .pk-keep { background: var(--ok); }
+  .pk-trash { background: var(--danger); display: none; }
+  .pick input:checked ~ .pk-keep { display: none; }
+  .pick input:checked ~ .pk-trash { display: inline; }
+  .pick input:disabled ~ span { opacity: .6; }
   main { padding-bottom: 90px; }
   footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 16px;
            padding: 12px 18px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(16,24,40,.06); }
@@ -124,7 +135,7 @@
   .f.gone .thumb { font-size: 13px; }
   .b-gone { background: #444; color: #fff; }
   .g.off > h3, .g.off .files { opacity: .45; }
-  .g.off .acts label { display: none; }
+  .g.off .pick { display: none; }
   .g.wipe { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; background: color-mix(in srgb, var(--danger) 7%, var(--panel)); }
   .wipetag { display: none; margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--danger); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
   .g.wipe .wipetag { display: inline-block; }
@@ -373,8 +384,9 @@ function tile(gi, fi) {
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
   const c = r ? conf(g, r) : null;
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
-  return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}">
-    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" data-a="open" title="Open"`}>${gone ? 'Missing' : ICON(p)}</div>
+  return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
+    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to toggle · double-click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
+      ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}</div>
     <div class="meta">
       ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
@@ -383,7 +395,7 @@ function tile(gi, fi) {
     <div class="acts">
       ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
       ${gone || off ? '' : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
-      <label><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off || gone ? 'disabled' : ''}> Trash</label>
+
     </div></div>`;
 }
 
@@ -524,7 +536,7 @@ const io = new IntersectionObserver((entries) => entries.forEach(async (e) => {
   if (!e.isIntersecting) return;
   io.unobserve(e.target);
   const t = await api.thumb(e.target.dataset.thumb);
-  if (t) { e.target.style.backgroundImage = `url("file://${encodeURI(t)}")`; e.target.textContent = ''; }
+  if (t) { e.target.style.backgroundImage = `url("file://${encodeURI(t)}")`; e.target.querySelector('.ico').textContent = ''; }
 }), { rootMargin: '300px' });
 function loadThumbs() { document.querySelectorAll('.thumb:not([data-seen])').forEach((t) => { t.dataset.seen = 1; io.observe(t); }); }
 
@@ -562,6 +574,20 @@ $('out').addEventListener('change', (e) => {
   ticks.set(key(gi, c.dataset.f), c.checked);
   changed(gi);
 });
+$('out').addEventListener('keydown', (e) => {
+  const t = e.target.classList?.contains('f') ? e.target : null;
+  if (!t) return;
+  if (e.key === ' ') { e.preventDefault(); const c = t.querySelector('.rm'); if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); } }
+  if (e.key === 'Enter') api.open(t.dataset.path);
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {   // move between tiles
+    const all = [...document.querySelectorAll('.f[tabindex]')], i = all.indexOf(t);
+    all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]?.focus();
+  }
+});
+$('out').addEventListener('dblclick', (e) => {
+  const t = e.target.closest('.f');
+  if (t && !t.classList.contains('gone') && !e.target.closest('button')) api.open(t.dataset.path);
+});
 $('out').addEventListener('click', (e) => {
   const ga = e.target.closest('[data-ga]')?.dataset.ga;
   if (ga) {
@@ -572,6 +598,14 @@ $('out').addEventListener('click', (e) => {
   }
   const a = e.target.closest('[data-a]')?.dataset.a;
   const t = e.target.closest('.f'), p = t?.dataset.path;
+  // a click anywhere else on a tile toggles its Trash box; the thumbnail and
+  // the buttons keep their own actions
+  if (!a && t && !e.target.closest('button, input')) {
+    if (e.target.closest('label.pick')) return;   // the label toggles its own box
+    const c = t.querySelector('.rm');
+    if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }
+    return;
+  }
   if (!a || !p) return;
   if (a === 'only') {
     const gi = +t.dataset.g, g = report.groups[gi];
