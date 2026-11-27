@@ -61,11 +61,43 @@ ipcMain.handle('pick', async () => {
 
 // A folder scanned before has dedupe-report.json + dedupe-plan.json: offer to load them.
 // Returns {report} when loaded, {scan: true} to scan, {} when cancelled or nothing saved.
+// Saved reports are brought up to what dedupe.py writes now. Each migration
+// says whether a report still lacks what it adds, and adds it; a report that
+// needs none loads as it is. Add one here whenever the report gains a field.
+const similar = (report) => report.groups.filter((g) => g.kind === 'similar');
+const MIGRATIONS = [
+  { // the kept copy's size, for sorting by largest file and the freed total
+    needs: (report) => similar(report).some((g) => g.keep_size == null),
+    run: (report) => similar(report).forEach((g) => {
+      try { g.keep_size ??= fs.statSync(g.keep).size; } catch { g.keep_size ??= 0; }   // a missing file's group is shown disabled anyway
+    }),
+  },
+  { // sharper clips: older scans never listed them, so nothing in them is one
+    needs: (report) => similar(report).some((g) => g.hold == null || g.remove.some((r) => r.sharper == null)),
+    run: (report) => similar(report).forEach((g) => { g.hold ??= false; g.remove.forEach((r) => (r.sharper ??= false)); }),
+  },
+];
+const pending = (report) => MIGRATIONS.filter((m) => m.needs(report));
+function writeJson(file, data) {
+  const tmp = file + '.tmp';                     // renamed into place: never a half-written file
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
+
 ipcMain.handle('saved', async (_e, root) => {
   const rp = path.join(root, 'dedupe-report.json'), pp = path.join(root, PLAN_FILE);
   if (!fs.existsSync(rp) || !fs.existsSync(pp)) return { none: true };
   const when = fs.statSync(rp).mtime.toLocaleString();
-  const { response } = await dialog.showMessageBox(win, {
+  let report;
+  try { report = JSON.parse(fs.readFileSync(rp, 'utf8')); } catch (e) { return { error: 'cannot read saved results: ' + e.message }; }
+  // an older report is offered as an update: migrated and saved over the old
+  // file, never shown in its old form
+  const todo = pending(report), old = todo.length > 0;
+  const { response } = await dialog.showMessageBox(win, old ? {
+    type: 'question', buttons: ['Update and load', 'Start fresh', 'Cancel'], defaultId: 0, cancelId: 2,
+    message: 'These saved results are from an older version of Dedupe',
+    detail: `From ${when}.\n\nUpdate and load: bring them up to this version (your ticks and settings stay), save them, and show them.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
+  } : {
     type: 'question', buttons: ['Load saved results', 'Start fresh', 'Cancel'], defaultId: 0, cancelId: 2,
     message: 'This folder has saved results',
     detail: `From ${when}.\n\nLoad saved results: show that scan's groups, ticks and settings.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
@@ -74,9 +106,9 @@ ipcMain.handle('saved', async (_e, root) => {
   if (response === 1) { scanned = null; return { fresh: true }; }
   if (response !== 0) return {};
   try {
-    const report = JSON.parse(fs.readFileSync(rp, 'utf8'));
     const plan = JSON.parse(fs.readFileSync(pp, 'utf8'));
     if (plan.groups.length !== report.groups.length) return { error: 'saved report and plan do not match; scan again' };
+    if (old) { todo.forEach((m) => m.run(report)); writeJson(rp, report); }
     // files deleted or moved since the scan: their groups are shown but disabled
     const paths = new Set();
     for (const g of report.groups) {
@@ -93,7 +125,7 @@ ipcMain.handle('saved', async (_e, root) => {
 ipcMain.handle('saveTicks', (_e, ticks) => {
   if (!scanned) return;
   scanned.report.ticks = ticks;
-  try { fs.writeFileSync(path.join(scanned.root, 'dedupe-report.json'), JSON.stringify(scanned.report, null, 2) + '\n'); } catch {}
+  try { writeJson(path.join(scanned.root, 'dedupe-report.json'), scanned.report); } catch {}   // a read-only folder only loses the saved ticks
 });
 
 ipcMain.handle('reveal', (_e, p) => shell.showItemInFolder(p));
