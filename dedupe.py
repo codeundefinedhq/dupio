@@ -28,7 +28,6 @@ set, so it is asked separately -- and then remembered on its own.
 """
 
 import argparse
-import filecmp
 import hashlib
 import json
 import math
@@ -98,22 +97,44 @@ def _trash_by_hand(paths):
 PROGRESS = bool(os.environ.get("DEDUPE_PROGRESS"))
 
 
+import threading
+_progress_lock = threading.Lock()
+# files read at once by the byte-for-byte stages; --io-threads 1 for a spinning disk
+IO_THREADS = min(8, os.cpu_count() or 4)
+
+
 def progress(phase, n, total, path=""):
     """One '@progress' line on stderr for the desktop app; silent otherwise."""
     if PROGRESS:
-        sys.stderr.write(f"@progress\t{phase}\t{n}\t{total}\t{path}\n")
-        sys.stderr.flush()
+        with _progress_lock:
+            sys.stderr.write(f"@progress\t{phase}\t{n}\t{total}\t{path}\n")
+            sys.stderr.flush()
 
 
 def counted(phase, total, keyfunc):
-    """Wrap a regroup key function so each file it reads reports progress."""
+    """Wrap a regroup key function so each file it reads reports progress.
+    Safe to call from several threads at once."""
     n = [0]
+    lock = threading.Lock()
 
     def f(p, size):
-        n[0] += 1
-        progress(phase, n[0], total, p)
+        with lock:
+            n[0] += 1
+            i = n[0]
+        progress(phase, i, total, p)
         return keyfunc(p, size)
     return f
+
+
+def pmap(fn, items):
+    """map() over IO_THREADS threads, results in input order. Hashing and file
+    reads release the GIL, so this reads and hashes several files at once."""
+    items = list(items)
+    if IO_THREADS <= 1 or len(items) < 2:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=IO_THREADS) as ex:
+        return list(ex.map(fn, items))
 
 
 def human(n):
@@ -187,15 +208,29 @@ def walk(root, args):
 
 def regroup(groups, keyfunc):
     """Re-partition each group by keyfunc, keeping only groups of 2+."""
+    items = [(size, p) for size, paths in groups for p in paths]
+    keys = iter(pmap(lambda sp: keyfunc(sp[1], sp[0]), items))   # files read in parallel
     out = []
     for size, paths in groups:
         buckets = defaultdict(list)
         for p in paths:
-            k = keyfunc(p, size)
+            k = next(keys)
             if k is not None:
                 buckets[k].append(p)
         out.extend((size, v) for v in buckets.values() if len(v) > 1)
     return out
+
+
+def same_bytes(a, b):
+    """True if two files have identical contents. Reads 1 MiB at a time
+    (filecmp uses 8 KiB, which is slow on big files)."""
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(1 << 20), fb.read(1 << 20)
+            if x != y:
+                return False
+            if not x:
+                return True
 
 
 def confirm(size, paths):
@@ -206,7 +241,7 @@ def confirm(size, paths):
         same, diff = [base], []
         for p in rest:
             try:
-                (same if filecmp.cmp(base, p, shallow=False) else diff).append(p)
+                (same if same_bytes(base, p) else diff).append(p)
             except OSError as e:
                 print(f"skip: {p}: {e}", file=sys.stderr)
         if len(same) > 1:
@@ -1858,6 +1893,7 @@ def apply_plan(path, ask_first, note):
 
 
 def main():
+    global IO_THREADS
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", nargs="?", default=".", help="directory to scan (default: .)")
@@ -1865,6 +1901,9 @@ def main():
                     help="ignore files (other than videos and images) smaller than this "
                          "many megabytes; fractions are fine (0.5 = 512 KB). Default 1; "
                          "0 includes empty files.")
+    ap.add_argument("--io-threads", type=int, default=IO_THREADS, metavar="N",
+                    help=f"files read at once while hashing and comparing (default "
+                         f"{IO_THREADS}); use 1 for a spinning hard disk")
     ap.add_argument("--min-video-size", type=float, default=1, metavar="MB",
                     help="ignore videos smaller than this many megabytes (default 1)")
     ap.add_argument("--min-image-size", type=float, default=100, metavar="KB",
@@ -1931,6 +1970,7 @@ def main():
     args = ap.parse_args()
     # interactive by default, but only where there's a terminal to ask on
     args.interactive = not args.list and sys.stdin.isatty()
+    IO_THREADS = max(1, args.io_threads)
     args.min_bytes = int(args.min_size * 1024 * 1024)
     args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
     args.min_image_bytes = int(args.min_image_size * 1024)
@@ -2018,10 +2058,10 @@ def main():
 
         # stage 4 -- byte-for-byte
         if not args.fast:
-            todo4, groups = groups, []
-            for i, (size, paths) in enumerate(todo4, 1):
-                progress("Comparing byte for byte", i, len(todo4), paths[0])
-                groups += confirm(size, paths)
+            todo4 = groups
+            step = counted("Comparing byte for byte", len(todo4),
+                           lambda paths, size: confirm(size, paths))
+            groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), todo4) for g in res]
             note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
 
     groups += empty
