@@ -277,6 +277,7 @@ function applySettings(o) {
   if (tab) $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === tab));
   applyTypes();
 }
+const DEFAULTS = getSettings(); // as the page first loads: what "Start fresh" goes back to
 
 // choosing a folder that was scanned before offers its saved results
 async function chose(root) {
@@ -290,7 +291,13 @@ async function chose(root) {
     const gone = report.groups.filter((g, gi) => groupOff(gi)).length;
     toast(`Loaded saved results${r.report.ui ? ' and their settings' : ''}` + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
   }
-  else if (r.scan) scan();
+  else if (r.fresh) {
+    clearLog(); report = null; ticks = new Map(); missing = new Set();
+    applySettings(DEFAULTS);
+    $('out').innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>';
+    updateSum();
+    toast('Folder ready · default settings');
+  }
 }
 $('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
 $('root').addEventListener('change', () => chose($('root').value.trim()));

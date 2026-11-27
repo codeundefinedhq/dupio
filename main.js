@@ -66,10 +66,12 @@ ipcMain.handle('saved', async (_e, root) => {
   if (!fs.existsSync(rp) || !fs.existsSync(pp)) return { none: true };
   const when = fs.statSync(rp).mtime.toLocaleString();
   const { response } = await dialog.showMessageBox(win, {
-    type: 'question', buttons: ['Load saved results', 'Scan again', 'Cancel'], defaultId: 0, cancelId: 2,
-    message: 'This folder has saved results', detail: `From ${when}. Files are re-checked before anything is trashed.`,
+    type: 'question', buttons: ['Load saved results', 'Start fresh', 'Cancel'], defaultId: 0, cancelId: 2,
+    message: 'This folder has saved results',
+    detail: `From ${when}.\n\nLoad saved results: show that scan's groups, ticks and settings.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
   });
-  if (response === 1) return { scan: true };
+  // start fresh: the folder only; the saved results and settings are not read
+  if (response === 1) { scanned = null; return { fresh: true }; }
   if (response !== 0) return {};
   try {
     const report = JSON.parse(fs.readFileSync(rp, 'utf8'));
