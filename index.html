@@ -429,7 +429,7 @@ function tile(gi, fi) {
     <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
       ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}</div>
     <div class="meta">
-      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${cb}${snd}
+      ${gone ? '<span class="badge b-gone">Missing</span> ' : ''}${f.best && !g.hold ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span> ' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span> ' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span> ' : ''}${cb}${snd}
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${esc([info, ...extra].filter(Boolean).join(' · '))}</div>
     </div>
@@ -496,7 +496,7 @@ function render(retick) {
 function groupHTML(gi, pos) {
   const g = report.groups[gi];
   const exact = g.kind === 'exact';
-  const title = exact ? 'Identical files' : g.remove.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
+  const title = exact ? 'Identical files' : g.hold ? 'Sharper clip of a longer video · both kept' : g.remove.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
   const off = groupOff(gi);
   const why = 'Nothing to clean up: fewer than two of these copies still exist.';
   const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi));
@@ -529,7 +529,7 @@ function autoGroup(gi) {
   const g = report.groups[gi], thr = +$('thr').value;
   for (let fi = 0; fi < nFiles(g); fi++) {
     const f = fileOf(g, fi);
-    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && !(f.r && f.r.sound != null && f.r.sound < thr));
+    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && !f.r?.sharper && !(f.r && f.r.sound != null && f.r.sound < thr));
   }
   if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false);
 }
@@ -538,9 +538,10 @@ function autoTick(sync = true) {
   report.groups.forEach((g, gi) => autoGroup(gi));
   if (sync) syncTiles();
 }
-// "Tick all" ticks every suggested removal; the suggested keeper stays
+// "Tick all" ticks every suggested removal; the suggested keeper and sharper
+// clips (which nothing suggests removing) stay
 function setAll(v) {
-  eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && usable(gi, fi)));
+  eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !f.r?.sharper && usable(gi, fi)));
   report.groups.forEach((g, gi) => { if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false); });
   syncTiles(); saveTicks();
 }

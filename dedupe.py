@@ -1540,23 +1540,27 @@ def find_clips(vids, maxd, tol):
 
     # longest clips first, so a clip of a clip ends up attached to a video that
     # is being kept; a clip is only removed when its container stays
-    removed, by_container, sharper = set(), defaultdict(list), 0
+    removed, by_container, sharp_in = set(), defaultdict(list), defaultdict(list)
     for ai in sorted(contained, key=lambda i: -vids[i]["dur"]):
         homes = [c for c in contained[ai] if c[0] not in removed]
         if not homes:
             continue
         bi, off, d, mir = max(homes, key=lambda c: vids[c[0]]["dur"])
-        if picture_pixels(vids[ai]) > 1.1 * picture_pixels(vids[bi]):
-            sharper += 1            # the clip has more detail than the full video:
-            continue                # it is the better copy of that part, so keep it
-        removed.add(ai)
         start = max(0.0, off)
-        by_container[bi].append(dict(vids[ai], dist=d, mirrored=mir,
-                                     at=(start, start + vids[ai]["dur"])))
+        clip = dict(vids[ai], dist=d, mirrored=mir, at=(start, start + vids[ai]["dur"]))
+        if picture_pixels(vids[ai]) > 1.1 * picture_pixels(vids[bi]):
+            # the clip has more detail than the full video: it is the better copy
+            # of that part, so both stay; listed so the user can still choose
+            sharp_in[bi].append(dict(clip, sharper=True))
+            continue
+        removed.add(ai)
+        by_container[bi].append(clip)
     out = [(dict(vids[bi], dist=0.0, mirrored=False), clips)
            for bi, clips in by_container.items() if bi not in removed]
     out.sort(key=lambda g: sum(v["size"] for v in g[1]), reverse=True)
-    return out, sharper
+    held = [(dict(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
+            for bi, clips in sharp_in.items() if bi not in removed]
+    return out, held
 
 
 def clock(sec):
@@ -1690,16 +1694,19 @@ def video_select(vids, args, note):
         # clips only among what survives the duplicate step, and never inside a
         # video that is about to be removed
         survivors = [v for v in vids if v["path"] not in removed]
-        found, sharper = find_clips(survivors, args.video_distance,
+        found, held = find_clips(survivors, args.video_distance,
                                       args.clip_tolerance)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")
+        sharper = sum(len(c) for _, c in held)
         if sharper:
             note(f"videos   {sharper} more clip{'' if sharper == 1 else 's'} kept: "
                  f"sharper than the full video they come from")
         plan += select_clips(clip_groups, args.root, args.interactive)
-        n_groups += len(clip_groups)
+        # listed with nothing to remove: both copies stay unless the user picks
+        plan += held
+        n_groups += len(clip_groups) + len(held)
     return plan, n_groups, quit_
 
 
@@ -1731,10 +1738,11 @@ def video_doc(plan):
     out = []
     for keep, remove in plan:
         files = [keep] + remove
+        held = keep.get("hold")           # sharper clips: everything stays by default
         out.append({
             "kind": "similar",
-            "keep": [os.path.abspath(keep["path"])],
-            "remove": [os.path.abspath(v["path"]) for v in remove],
+            "keep": [os.path.abspath(v["path"]) for v in (files if held else [keep])],
+            "remove": [] if held else [os.path.abspath(v["path"]) for v in remove],
             "sig": {os.path.abspath(v["path"]): signature(v["path"]) for v in files},
         })
     return out
@@ -1742,9 +1750,11 @@ def video_doc(plan):
 
 def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
+             "hold": bool(k.get("hold")),
              "keep": k["path"], "keep_info": describe(k),
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
+                         "sharper": bool(v.get("sharper")),
                          "clip_at": v.get("at"), "sound": v.get("corr"),
                          "size": v["size"], "info": describe(v)} for v in r],
              "reclaimable": sum(v["size"] for v in r)} for k, r in plan]
@@ -1752,6 +1762,13 @@ def video_json(plan):
 
 def video_print(plan):
     for keep, remove in plan:
+        if keep.get("hold"):
+            print(f"\n== a video and {len(remove)} sharper clip"
+                  f"{'' if len(remove) == 1 else 's'} of it (both kept)")
+            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]")
+            for v in remove:
+                print(f"   keep    {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v)}  sharper")
+            continue
         what = (f"a video and {len(remove)} clip{'' if len(remove) == 1 else 's'} of it"
                 if any(v.get("at") for v in remove)
                 else f"{1 + len(remove)} similar "
@@ -2144,7 +2161,7 @@ def main():
 
     exact_doc = exact_groups(plan)
     reclaimable = (sum(size * len(remove) for size, _, remove in plan) +
-                   sum(v["size"] for _, remove in vplan for v in remove))
+                   sum(v["size"] for k, remove in vplan if not k.get("hold") for v in remove))
     plan_path = os.path.join(os.path.abspath(args.root), PLAN_FILE)
     write_plan(plan_path, args.root, exact_doc + video_doc(vplan), reclaimable, note)
 
