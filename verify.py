@@ -124,7 +124,7 @@ def check(vs, cache, jobs, progress=None):
     global _cache
     from concurrent.futures import ThreadPoolExecutor
     if _cache is None:
-        _cache = filecache.FileCache(cache, "verified.json")
+        _cache = filecache.FileCache(cache, "verified")
     todo, states = [], {}
     for v in vs:
         ap = os.path.abspath(v["path"])

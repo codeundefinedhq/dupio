@@ -1,5 +1,6 @@
-"""Per-file results remembered across scans (hashes, damage verdicts). An entry
-holds only while its file's state is unchanged; see docs/performance.md, "Caches"."""
+"""Per-file results remembered across scans (hashes, damage verdicts), and the
+marshal file reads and writes every cache uses. An entry holds only while its
+file's state is unchanged; see docs/performance.md, "Caches"."""
 import gc
 import json
 import marshal
@@ -101,27 +102,26 @@ def state(path):
 
 
 class FileCache:
-    """{abs path: {"state": [...], field: value}} in one JSON file beside the
+    """{abs path: {"state": [...], field: value}} in `name`.marshal beside the
     fingerprint cache. Saves merge into what is on disk under a lock, so scans
     running at the same time keep each other's results."""
 
     def __init__(self, beside, name):
-        self.file = os.path.join(os.path.dirname(beside), name)
+        base = os.path.join(os.path.dirname(beside), name)
+        self.file, self.old = base + ".marshal", base + ".json"
         self.lock = threading.Lock()
         self.entries = None
         self.dirty = set()
 
-    def _read(self):
-        try:
-            with open(self.file, encoding="utf-8") as f:
-                doc = json.load(f)
-            return doc if isinstance(doc, dict) else {}
-        except (OSError, ValueError):
-            return {}       # none yet, or unreadable: results are worked out again
-
     def _entries(self):
         if self.entries is None:
-            self.entries = self._read()
+            try:
+                doc = read_or_convert(self.file, self.old)[1]
+            except OSError as e:
+                print(f"cannot read {self.file}: {e}", file=sys.stderr)
+                doc = None
+            # none yet, or unreadable: results are worked out again
+            self.entries = doc if isinstance(doc, dict) else {}
         return self.entries
 
     def get(self, path, field, st):
@@ -162,16 +162,15 @@ class FileCache:
                 os.makedirs(os.path.dirname(self.file), exist_ok=True)
                 with open(self.file + ".lock", "w") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX)
-                    disk = self._read()
+                    disk = read(self.file)[1]
+                    if not isinstance(disk, dict):
+                        disk = {}
                     for p in self.dirty:
                         if p in self.entries:
-                            disk[p] = self.entries[p]
+                            disk[p] = plain(self.entries[p])
                         else:
                             disk.pop(p, None)
-                    tmp = f"{self.file}.{os.getpid()}.tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        f.write(json.dumps(disk, separators=(",", ":")))
-                    os.replace(tmp, self.file)
+                    write(self.file, disk)
                 self.entries, self.dirty = disk, set()
-            except OSError as e:
+            except (OSError, ValueError) as e:
                 print(f"cannot write {self.file}: {e}", file=sys.stderr)

@@ -2509,7 +2509,7 @@ def main():
             return True
         return os.path.abspath(path) in by_bytes   # unreadable as video
 
-    HASHES = filecache.FileCache(CACHE, "hashes.json")
+    HASHES = filecache.FileCache(CACHE, "hashes")
     # stage 1 -- size
     by_size = defaultdict(list)
     total = 0
