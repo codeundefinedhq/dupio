@@ -87,6 +87,8 @@ interface Progress {
 }
 
 interface Api {
+  /** Node's process.platform: darwin, linux or win32 */
+  platform: string
   pick(): Promise<string | null>
   scan(root: string, flags: string[], settings: UiSettings): Promise<ScanResult>
   cancel(): Promise<void>

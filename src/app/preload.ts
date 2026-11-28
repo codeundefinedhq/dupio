@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron"
 const api: Api = {
+  platform: process.platform,
   pick: () => ipcRenderer.invoke("pick"),
   scan: (root, flags, settings) => ipcRenderer.invoke("scan", root, flags, settings),
   cancel: () => ipcRenderer.invoke("cancel"),

@@ -9,7 +9,11 @@ const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "src", "scann
 // an app opened from Finder gets a bare PATH, where python3 is macOS's own old
 // 3.9 (slower, and without the packages installed for the user's Python): put
 // where the user's python3 and ffmpeg live first
-process.env.PATH = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].join(":")
+if (process.platform === "darwin")
+  process.env.PATH = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].join(":")
+const WINDOWS = process.platform === "win32"
+const PYTHON = WINDOWS ? "python" : "python3" // the python.org installer adds no python3.exe
+process.env.PYTHONUTF8 = "1" // file names cross the pipes as UTF-8 on every system
 const PLAN_FILE = "dedupe-plan.json"
 // set when the app is ready, before any IPC
 let win: Electron.BrowserWindow
@@ -25,9 +29,10 @@ function run(
       buf = "",
       last = ""
     // detached: its own process group, so Cancel reaches the worker processes
-    // and their ffmpeg runs too, not only the scanner itself
-    const child = spawn("python3", ["-u", DEDUPE, ...args], {
-      detached: true,
+    // and their ffmpeg runs too. Windows has no groups (and detached opens a console)
+    const child = spawn(PYTHON, ["-u", DEDUPE, ...args], {
+      detached: !WINDOWS,
+      windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, DEDUPE_PROGRESS: "1" },
     })
@@ -44,7 +49,7 @@ function run(
       })
     })
     child.on("error", (e) => {
-      onLog("cannot start python3: " + e.message)
+      onLog(`cannot start ${PYTHON}: ${e.message}`)
     })
     child.on("close", (code, signal) => {
       if (buf) {
@@ -231,8 +236,8 @@ ipcMain.handle("reveal", (_e, p) => shell.showItemInFolder(p))
 ipcMain.handle("open", (_e, p) => shell.openPath(p))
 ipcMain.handle("copy", (_e, t) => clipboard.writeText(t))
 
-// Thumbnails from Quick Look (qlmanage): covers videos, HEIC, PDFs, text, anything
-// Finder can preview. Cached by path+size+mtime; at most 4 run at once.
+// Thumbnails: Quick Look (qlmanage) on macOS, which previews anything Finder can;
+// elsewhere ffmpeg, so videos and images only. Cached by path+size+mtime; 4 at once.
 const THUMBS = path.join(app.getPath("temp"), "dedupe-thumbs")
 let running = 0
 const waiting: (() => void)[] = []
@@ -250,6 +255,13 @@ function release() {
   if (n) n()
   else running--
 }
+/** the command that writes a 360 px PNG of `file` into `dir` */
+function thumbCommand(file: string, dir: string): [string, string[]] {
+  if (process.platform === "darwin") return ["qlmanage", ["-t", "-s", "360", "-o", dir, file]]
+  const scale = "scale=360:360:force_original_aspect_ratio=decrease"
+  return ["ffmpeg", ["-v", "error", "-nostdin", "-i", file, "-frames:v", "1", "-vf", scale, path.join(dir, "thumb.png")]]
+}
+
 ipcMain.handle("thumb", async (_e, p) => {
   let st
   try {
@@ -264,7 +276,8 @@ ipcMain.handle("thumb", async (_e, p) => {
   try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ql-"))
     await new Promise<void>((r) => {
-      const q = spawn("qlmanage", ["-t", "-s", "360", "-o", dir, p], { stdio: "ignore" })
+      const [cmd, args] = thumbCommand(p, dir)
+      const q = spawn(cmd, args, { stdio: "ignore", windowsHide: true })
       thumbJobs.add(q)
       const t = setTimeout(() => q.kill(), 20000)
       q.on("close", () => {
@@ -291,6 +304,8 @@ ipcMain.handle("thumb", async (_e, p) => {
 })
 
 // Cancel: SIGINT to the whole group (the scanner saves its cache and exits);
+// Windows has no SIGINT to send, so the process tree is ended (the cache keeps
+// what was saved during the scan);
 // a second click does nothing; if it hasn't exited after a while, SIGKILL.
 // The cache is written to a temp file and renamed, so a kill can't corrupt it.
 let stopping = false
@@ -299,6 +314,10 @@ function stop() {
   if (!proc || stopping) return
   stopping = true
   const pid = proc.pid
+  if (WINDOWS) {
+    if (pid) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true })
+    return
+  }
   const group = (sig: NodeJS.Signals) => {
     // never -0 or -undefined: kill(0) would signal the app's own group
     if (pid)
@@ -344,9 +363,10 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
   if (!scanned) return { error: "scan first" }
   const planPath = path.join(path.resolve(scanned.root), PLAN_FILE)
   // edited in Python: the plan's nanosecond mtimes don't survive JS numbers
-  const ed = spawnSync("python3", [path.join(__dirname, "..", "src", "scanner", "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
+  const ed = spawnSync(PYTHON, [path.join(__dirname, "..", "src", "scanner", "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
     input: JSON.stringify(choice),
     encoding: "utf8",
+    windowsHide: true,
   })
   if (ed.status !== 0) return { error: (ed.stderr || "cannot edit plan").trim() }
   if (ed.stdout.trim() === "0") return { error: "nothing ticked" }
@@ -364,6 +384,8 @@ app.whenReady().then(() => {
     width: 1200,
     height: 850,
     title: "Dupio",
+    icon: path.join(__dirname, "..", "assets", "icon.png"), // Linux window and taskbar
+    autoHideMenuBar: true,
     show: !hidden,
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: !hidden },
   })

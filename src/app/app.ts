@@ -9,6 +9,15 @@ type Est = (n: number, folded: boolean) => number
 type Meas = { tile: number; width: number; cols: number; tileH: number; gap: number; head: number; folded: number }
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>
 const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
+// the words each system uses for its file manager and its Trash
+const FILES = api.platform === "darwin" ? "Finder" : api.platform === "win32" ? "Explorer" : "Files"
+const TRASH = api.platform === "win32" ? "Recycle Bin" : "Trash"
+const SEP = api.platform === "win32" ? "\\" : "/"
+const folderOf = (root: string) => root.replace(/[\\/]$/, "") + SEP
+if (api.platform === "win32") {
+  $("del").textContent = `Move to ${TRASH}`
+  document.querySelector(".hint")!.textContent = `Files go to the ${TRASH} and can be put back.`
+}
 const human = (n: number) => {
   const u = ["B", "KB", "MB", "GB", "TB"]
   let i = 0
@@ -109,7 +118,7 @@ function drawProgress() {
   $("pcount").textContent = known ? `${p.n.toLocaleString()} / ${p.total.toLocaleString()} · ${pct}%` : p.n ? `${p.n.toLocaleString()} files` : ""
   $("pfill").classList.toggle("indet", !known)
   $("pfill").style.width = pct + "%"
-  const r = scanRoot.replace(/\/$/, "") + "/"
+  const r = folderOf(scanRoot)
   $("pfile").textContent = p.file ? (p.file.startsWith(r) ? p.file.slice(r.length) : p.file) : ""
 }
 
@@ -282,7 +291,7 @@ function conf(g: Group, r: Removal) {
 const groupConf = (g: Group) => (g.kind === "exact" ? 1 : Math.min(...g.remove.map((r) => conf(g, r))))
 
 const rel = (p: string) => {
-  const r = shown().root.replace(/\/$/, "") + "/"
+  const r = folderOf(shown().root)
   return p.startsWith(r) ? p.slice(r.length) : p
 }
 
@@ -296,7 +305,7 @@ const FIELDS = {
   3: ["Resolution", "Format", "Size"],
 } as Record<number, string[]>
 const OBVIOUS = ["Length", "Resolution", "Size", "Format", "Codec", "Bitrate"] // most noticeable difference first
-const extOf = (p: string) => (/\.([^./]+)$/.exec(p) || [, "?"])[1].toLowerCase()
+const extOf = (p: string) => (/\.([^./\\]+)$/.exec(p) || [, "?"])[1].toLowerCase()
 // a video's line gets its container (mp4, mkv, mov) added, so copies that differ
 // only there still show what differs
 function parts(info: string | undefined, path: string, video: boolean) {
@@ -405,7 +414,7 @@ function tile(gi: number, fi: number) {
       <div class="info">${[info ? (g.kind === "exact" ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
     </div>
     <div class="acts">
-      ${gone ? "" : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
+      ${gone ? "" : '<button data-a="open">Open</button><button data-a="reveal">${FILES}</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
       ${gone || off ? "" : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
 
     </div></div>`
@@ -578,7 +587,7 @@ function groupHTML(gi: number, pos: number, est: Est | null) {
   const guess = est ? ` style="contain-intrinsic-size: auto ${Math.round(est(nFiles(g), fold))}px"` : ""
   return `<section class="g ${off ? "off" : ""} ${fold ? "collapsed" : ""}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ""}
     <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
-      <span class="wipetag">Whole group goes to Trash</span>
+      <span class="wipetag">Whole group goes to ${TRASH}</span>
       ${off ? "" : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
     <div class="files">${files.join("")}</div></section>`
 }
@@ -728,7 +737,7 @@ function updateSum() {
   $("sum").innerHTML =
     `${groups} group${groups === 1 ? "" : "s"} · ${n} of ${all} files ticked` +
     (wiped ? ` · <b class="wipesum" title="Click to go to each one in turn">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
-  $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to Trash` : "Move to Trash"
+  $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to ${TRASH}` : `Move to ${TRASH}`
   $("del").disabled = busy || !n
 }
 
@@ -977,9 +986,9 @@ $("del").onclick = async () => {
   const wiped = shown().groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
   if (
     !confirm(
-      `Move ${n} files to the Trash?` +
+      `Move ${n} files to the ${TRASH}?` +
         (wiped
-          ? `\n\n${wiped} group${wiped === 1 ? "" : "s"} will keep no copy at all: every file in ${wiped === 1 ? "it" : "them"} goes to the Trash.`
+          ? `\n\n${wiped} group${wiped === 1 ? "" : "s"} will keep no copy at all: every file in ${wiped === 1 ? "it" : "them"} goes to the ${TRASH}.`
           : ""),
     )
   )
@@ -991,6 +1000,6 @@ $("del").onclick = async () => {
   report = null
   ticks = new Map()
   $("out").innerHTML = ""
-  toast("error" in res ? res.error : "Moved to Trash. Scan again to refresh.")
+  toast("error" in res ? res.error : `Moved to the ${TRASH}. Scan again to refresh.`)
   updateSum()
 }
