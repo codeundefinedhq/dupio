@@ -6,7 +6,8 @@
   "scripts": {
     "start": "electron .",
     "build": "rm -rf dist && ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 electron node_modules/@electron/packager/bin/electron-packager.js . Dedupe --out=dist --ignore='^/dist' --ignore='^/samples' --ignore='^/scratch' --ignore='^/screenshots' --ignore='make-samples' --ignore='^/tools' --ignore='__pycache__'",
-    "samples": "./make-samples.sh"
+    "samples": "./make-samples.sh",
+    "format": "prettier --write ."
   },
   "keywords": [],
   "author": "",
@@ -14,7 +15,11 @@
   "type": "commonjs",
   "devDependencies": {
     "@electron/packager": "^18.3.6",
-    "electron": "^33.2.1"
+    "electron": "^33.2.1",
+    "prettier": "^3.10.1",
+    "prettier-plugin-organize-imports": "^4.3.0",
+    "prettier-plugin-tailwindcss": "^0.7.4",
+    "typescript": "^7.0.2"
   },
   "allowScripts": {
     "electron@33.2.1": true

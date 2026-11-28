@@ -38,39 +38,39 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
 ```
 
 - **Progress**: with `DEDUPE_PROGRESS=1`, `dedupe.py` prints `@progress<TAB>phase<TAB>n<TAB>total<TAB>path` on stderr. `main.js` batches log and progress lines and sends the newest once per frame.
-- **Saved results**: choosing a folder that has both JSON files offers *Load saved results* (groups, ticks, settings), *Start fresh* (default settings, no scan) or *Cancel*.
-- **Older saved results**: a report that lacks something the current scanner writes is offered as *Update and load* instead. `main.js` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
+- **Saved results**: choosing a folder that has both JSON files offers _Load saved results_ (groups, ticks, settings), _Start fresh_ (default settings, no scan) or _Cancel_.
+- **Older saved results**: a report that lacks something the current scanner writes is offered as _Update and load_ instead. `main.js` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
 - **Gentle mode** (Options → "High performance" off): fewer jobs and I/O threads, lower process priority.
 
 ## Fail Safe
 
 Every check that guards a removal fails safe: when it cannot answer, the file stays and nothing is ticked. A failed check is never read as a pass.
 
-| Where | Unsure case | Safe result |
-| --- | --- | --- |
-| `verify.damage()` | ffmpeg can't run, the read times out, any error-level line, an exit code | the file is "not proven sound"; only a clean read to the end is sound |
-| `filecache` (hashes, verdicts) | cache unreadable, or the file changed (size, mtime, ctime or inode) | the result is worked out again from the file |
-| `verify.check()` | file unreadable, verdict cache unreadable | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached |
-| `lead()` / `find_clips()` | the would-be keeper is not proven sound | it drops behind every sound copy; a clip never goes into an unsound long video |
-| `safe_keep()` → plan | the kept copy is damaged or was never checked | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable |
-| `sure()` in the app | `keep_damage` set or `keep_checked` false (an old report included) | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
-| `--delete` | a file changed since the scan | skipped (re-verified against size, hash or signature) |
-| Cancel | a check was interrupted | the scan stops; finished verdicts are kept, interrupted ones are never cached |
+| Where                          | Unsure case                                                              | Safe result                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `verify.damage()`              | ffmpeg can't run, the read times out, any error-level line, an exit code | the file is "not proven sound"; only a clean read to the end is sound                              |
+| `filecache` (hashes, verdicts) | cache unreadable, or the file changed (size, mtime, ctime or inode)      | the result is worked out again from the file                                                       |
+| `verify.check()`               | file unreadable, verdict cache unreadable                                | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached      |
+| `lead()` / `find_clips()`      | the would-be keeper is not proven sound                                  | it drops behind every sound copy; a clip never goes into an unsound long video                     |
+| `safe_keep()` → plan           | the kept copy is damaged or was never checked                            | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable      |
+| `sure()` in the app            | `keep_damage` set or `keep_checked` false (an old report included)       | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
+| `--delete`                     | a file changed since the scan                                            | skipped (re-verified against size, hash or signature)                                              |
+| Cancel                         | a check was interrupted                                                  | the scan stops; finished verdicts are kept, interrupted ones are never cached                      |
 
 The user can still choose: picking a copy by number in the terminal, or ticking it in the app, is their decision and is carried out.
 
 ## window.api (preload.js)
 
-| Call | Does |
-| --- | --- |
-| `pick()` | folder picker; resolves to a path or nothing |
-| `saved(root)` | `{none}`, `{fresh}`, `{report, missing}`, `{error}`, or `{}` when cancelled |
-| `scan(root, flags, settings)` | runs the scanner; resolves to the report |
-| `cancel()` | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
-| `saveTicks(ticks)` | stores `{path: ticked}` in the report |
-| `del(choice)` | `{groupIndex: {keep, remove}}` → plan → Trash |
-| `thumb(path)` | Quick Look thumbnail PNG path, cached; newest request first |
-| `open(path)`, `reveal(path)`, `copy(text)` | default app, Finder, clipboard |
+| Call                                       | Does                                                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `pick()`                                   | folder picker; resolves to a path or nothing                                                                                    |
+| `saved(root)`                              | `{none}`, `{fresh}`, `{report, missing}`, `{error}`, or `{}` when cancelled                                                     |
+| `scan(root, flags, settings)`              | runs the scanner; resolves to the report                                                                                        |
+| `cancel()`                                 | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
+| `saveTicks(ticks)`                         | stores `{path: ticked}` in the report                                                                                           |
+| `del(choice)`                              | `{groupIndex: {keep, remove}}` → plan → Trash                                                                                   |
+| `thumb(path)`                              | Quick Look thumbnail PNG path, cached; newest request first                                                                     |
+| `open(path)`, `reveal(path)`, `copy(text)` | default app, Finder, clipboard                                                                                                  |
 
 ## Report Format (dedupe-report.json)
 
@@ -78,24 +78,36 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
 {
   "root": "/abs/folder",
   "files_scanned": 1234,
-  "reclaimable_bytes": 123456,          // the suggested removals only
+  "reclaimable_bytes": 123456, // the suggested removals only
   "groups": [
-    { "kind": "exact", "size": 1048576, "count": 3, "reclaimable": 2097152,
-      "keep": ["/abs/a.jpg"], "remove": ["/abs/a (1).jpg", "/abs/b/a.jpg"] },
-    { "kind": "similar", "media": "video",  // or "image"
-      "hold": false,                        // true: sharper clip, everything stays
-      "keep": "/abs/x.mp4", "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
+    { "kind": "exact", "size": 1048576, "count": 3, "reclaimable": 2097152, "keep": ["/abs/a.jpg"], "remove": ["/abs/a (1).jpg", "/abs/b/a.jpg"] },
+    {
+      "kind": "similar",
+      "media": "video", // or "image"
+      "hold": false, // true: sharper clip, everything stays
+      "keep": "/abs/x.mp4",
+      "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
       "keep_size": 7182336,
-      "keep_damage": null,                  // or why it is not proven sound
-      "keep_checked": true,                 // false: never checked, so nothing is removed
-      "remove": [{ "path": "/abs/y.mp4", "distance": 2.3, "mirrored": false,
-                   "sharper": false, "clip_at": [5.0, 20.0], "sound": 0.97,
-                   "damage": null,  // known only for copies that were checked
-                   "size": 5169152, "info": "960x540  h264  0:15  4.9 MiB  2.8 Mb/s" }],
-      "reclaimable": 5169152 }
+      "keep_damage": null, // or why it is not proven sound
+      "keep_checked": true, // false: never checked, so nothing is removed
+      "remove": [
+        {
+          "path": "/abs/y.mp4",
+          "distance": 2.3,
+          "mirrored": false,
+          "sharper": false,
+          "clip_at": [5.0, 20.0],
+          "sound": 0.97,
+          "damage": null, // known only for copies that were checked
+          "size": 5169152,
+          "info": "960x540  h264  0:15  4.9 MiB  2.8 Mb/s",
+        },
+      ],
+      "reclaimable": 5169152,
+    },
   ],
-  "ui": { /* the app's settings for this scan */ },
-  "ticks": { "/abs/y.mp4": true }       // added by the app
+  "ui": {/* the app's settings for this scan */},
+  "ticks": { "/abs/y.mp4": true }, // added by the app
 }
 ```
 

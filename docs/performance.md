@@ -34,15 +34,15 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 ## What makes each step fast
 
-| Step | How |
-|---|---|
-| Reading videos and images | `ffmpeg` over `--jobs` processes (every core) |
-| Damage check | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state |
-| Matching similar videos | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check |
-| Finding clips | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays |
-| Matching similar images | numpy finds every hash-close pair at once, then grouping runs in order as before |
-| Cache saves | `json.dumps` (C encoder, ~5x faster than `json.dump`); no re-read of the ~200 MB file while no other scan has written it; saves every 30 s while reading, not every 50 files |
-| Exit | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel |
+| Step                      | How                                                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reading videos and images | `ffmpeg` over `--jobs` processes (every core)                                                                                                                                                 |
+| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state |
+| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                               |
+| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                   |
+| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                              |
+| Cache saves               | `json.dumps` (C encoder, ~5x faster than `json.dump`); no re-read of the ~200 MB file while no other scan has written it; saves every 30 s while reading, not every 50 files                  |
+| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                     |
 
 Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
 
@@ -50,13 +50,13 @@ Parallel steps use processes only for sets of 2,000+ items: for fewer, starting 
 
 Every step that reads file contents or runs ffmpeg is cached, so a second scan of an unchanged folder reads almost nothing. Per-file results are dropped the moment the file changes.
 
-| Step | Cache | Key | Measured |
-| --- | --- | --- | --- |
-| Video and image fingerprints, clip keyframes | `videos.json` | size, mtime, inode | see the table below |
-| Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`) | size, mtime, ctime, inode | 3 x 300 MB: 0.90 s cold, 0.18 s warm |
-| Byte-for-byte compare (stage 4) | `hashes.json`: each proven-identical set | the same, for every member | a new copy is compared with one known member, not the whole set |
-| Damage check | `verified.json` (`filecache.py`) | size, mtime, ctime, inode | a rescan reads none of the files it checked |
-| Thumbnails | Quick Look PNGs in `$TMPDIR/dedupe-thumbs` | path, size, mtime | |
+| Step                                            | Cache                                      | Key                        | Measured                                                        |
+| ----------------------------------------------- | ------------------------------------------ | -------------------------- | --------------------------------------------------------------- |
+| Video and image fingerprints, clip keyframes    | `videos.json`                              | size, mtime, inode         | see the table below                                             |
+| Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`)             | size, mtime, ctime, inode  | 3 x 300 MB: 0.90 s cold, 0.18 s warm                            |
+| Byte-for-byte compare (stage 4)                 | `hashes.json`: each proven-identical set   | the same, for every member | a new copy is compared with one known member, not the whole set |
+| Damage check                                    | `verified.json` (`filecache.py`)           | size, mtime, ctime, inode  | a rescan reads none of the files it checked                     |
+| Thumbnails                                      | Quick Look PNGs in `$TMPDIR/dedupe-thumbs` | path, size, mtime          |                                                                 |
 
 All three live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
 
@@ -70,13 +70,13 @@ ctime is in the key because it moves on every write and no tool can set it back.
 
 ## Measured (16-core Mac, real cache)
 
-| Stage | Original | Now | Data |
-|---|---|---|---|
-| Matching similar videos | 67.8 s | 3.6 s | all 26,943 videos |
-| Finding clips | 18.2 s | 1.3 s | 3,000-video slice |
-| Matching similar images | 11.2 s | 4.3 s | all 51,203 images |
-| One cache save | 17.5 s | 3.3 s | 119k entries, 187 MB |
-| Cancel | 11 s; a second click hung | 0.3–2.5 s | mid-scan |
+| Stage                   | Original                  | Now       | Data                 |
+| ----------------------- | ------------------------- | --------- | -------------------- |
+| Matching similar videos | 67.8 s                    | 3.6 s     | all 26,943 videos    |
+| Finding clips           | 18.2 s                    | 1.3 s     | 3,000-video slice    |
+| Matching similar images | 11.2 s                    | 4.3 s     | all 51,203 images    |
+| One cache save          | 17.5 s                    | 3.3 s     | 119k entries, 187 MB |
+| Cancel                  | 11 s; a second click hung | 0.3–2.5 s | mid-scan             |
 
 ## Cancel
 

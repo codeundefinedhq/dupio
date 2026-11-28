@@ -1,0 +1,10 @@
+**/.next
+**/node_modules
+**/coverage
+**/.history
+**/.scannerwork
+**/dist
+**/samples
+**/scratch
+**/screenshots
+package-lock.json

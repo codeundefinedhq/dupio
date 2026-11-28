@@ -7,14 +7,14 @@
 - `report` is the scan result; `report.groups[gi]` never changes order. `order` is the sorted list of `gi`.
 - **Ticks live in `ticks` (a Map keyed `gi:fi`), not in the checkboxes**: the DOM is redrawn on every re-sort, zoom release and Collapse/Expand all. Ticked = goes to the Trash.
 - File `fi` of a group: the kept copy (or copies) first, then `remove[]` (`fileOf()`).
-- Ticks are saved into the report shortly after each change (`saveTicks`) and restored on *Load saved results*.
+- Ticks are saved into the report shortly after each change (`saveTicks`) and restored on _Load saved results_.
 
 ## Auto-tick (`sure()`, `autoGroup()`)
 
 Never tick unless sure:
 
 - **Identical bytes**: always.
-- **Similar**: only when match ≥ the *Auto-tick match* box (default 90%), sound ≥ the *sound* box (default 0.8) when there is sound, not mirrored, and not a sharper clip.
+- **Similar**: only when match ≥ the _Auto-tick match_ box (default 90%), sound ≥ the _sound_ box (default 0.8) when there is sound, not mirrored, and not a sharper clip.
 - **Kept copy not proven sound** (`keep_damage` set, or `keep_checked` false, as in a report from before the check): nothing in the group is ticked, and it shows Damaged or Not checked instead of Recommended. The scanner keeps such a copy only when no copy is proven sound. Fail safe: see docs/architecture.md. A damaged copy beside a sound keeper is ticked by the usual rule: trashing it loses nothing.
 - Every group keeps at least one copy; if the best copy is missing, the best one still there is kept.
 - **Tick all** ticks every suggested removal; it still leaves the keeper and sharper clips alone. **Untick all** clears everything.
@@ -25,7 +25,7 @@ Never tick unless sure:
 - Click the tile to toggle Keep/Trash; click the **thumbnail** to open the file in its default app; Space toggles, Enter opens, ←/→ move between tiles (folded groups skipped).
 - **Badges** (small, bottom-right of the thumbnail, clear of the Keep/Trash pill; informational only): Damaged (the ffmpeg message in its tooltip) / Recommended (never on a damaged copy) / Full video / Sharper, match %, sound.
 - **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. When sizes round to the same text, more digits are shown until they differ.
-- *diff* (picture difference in bits) is a chip at the thumbnail's bottom-left, shown only when it is above 0.0 (0.0 says nothing the match % doesn't). *clip a–b s* sits in the details line. Both have tooltips.
+- _diff_ (picture difference in bits) is a chip at the thumbnail's bottom-left, shown only when it is above 0.0 (0.0 says nothing the match % doesn't). _clip a–b s_ sits in the details line. Both have tooltips.
 
 ## Toolbar and Footer
 

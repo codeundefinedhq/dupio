@@ -1,896 +1,1970 @@
 <!doctype html>
 <html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Dedupe</title>
-<style>
-  :root {
-    --bg: #f4f5f7; --panel: #fff; --line: #e3e5e9; --text: #1d1f23; --muted: #6b7079;
-    --field: #fff; --accent: #2f6fed; --accent-2: #1f5bd6; --danger: #e5484d; --ok: #2f9e44;
-    --chip: #eef1f5; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #17181b; --panel: #212226; --line: #33353b; --text: #e8e9ec; --muted: #9a9ea8;
-            --field: #2a2c31; --chip: #2c2f35; --shadow: 0 1px 2px rgba(0,0,0,.4); }
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; margin: 0; background: var(--bg); color: var(--text); }
-  /* header and footer stay put; only the results scroll, between them */
-  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  header, footer { flex: none; }
-  main#out { flex: 1; min-height: 0; overflow-y: auto; }
-  button, input, select { font: inherit; color: inherit; }
-  header { position: sticky; top: 0; z-index: 3; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 18px 10px; box-shadow: var(--shadow); }
-  .bar { display: flex; gap: 8px; align-items: center; }
-  .field { flex: 1; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; background: var(--field); border: 1px solid var(--line); border-radius: 9px; }
-  .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47,111,237,.18); }
-  .field svg { flex: none; color: var(--muted); }
-  #root { flex: 1; border: 0; outline: 0; background: transparent; height: 100%; min-width: 0; }
-  .btn { height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-weight: 500; white-space: nowrap; }
-  .btn:hover:not(:disabled) { background: var(--chip); }
-  .btn:disabled { opacity: .45; cursor: default; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 0 20px; }
-  .btn.primary:hover:not(:disabled) { background: var(--accent-2); }
-  .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
-  .btn.danger:hover:not(:disabled) { filter: brightness(.94); background: var(--danger); }
-  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
-  .btn.small { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
-  .btn.on { background: var(--chip); color: var(--text); }
-  .seg { display: flex; height: 36px; padding: 3px; gap: 2px; background: var(--chip); border-radius: 9px; flex: none; }
-  .seg button { border: 0; background: transparent; padding: 0 12px; border-radius: 7px; cursor: pointer; color: var(--muted); font-weight: 500; white-space: nowrap; }
-  .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
-  .seg button:disabled { cursor: default; }
-  .seg.small { height: 30px; }
-  .seg.small button { padding: 0 10px; font-size: 12px; }
-  .orow:has(input:disabled), .sw:has(input:disabled) { opacity: .4; cursor: default; }
-  .sw input:disabled { cursor: default; }
-  .sw.other { font-size: 12.5px; white-space: nowrap; margin: 0 4px; }
-  #opts { margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-  .osec { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-  .osec h4 { margin: 0 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .orow { display: grid; grid-template-columns: 1fr 132px; align-items: center; gap: 10px; font-size: 12.5px; }
-  .orow select { width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); }
-  .unit { display: flex; align-items: center; height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); overflow: hidden; }
-  .unit:focus-within { border-color: var(--accent); }
-  .unit input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; padding: 0 8px; text-align: right; }
-  .unit em { font-style: normal; color: var(--muted); font-size: 11px; padding: 0 9px; border-left: 1px solid var(--line); height: 100%; display: flex; align-items: center; min-width: 44px; justify-content: center; }
-  .ohint { margin: 2px 0 0; color: var(--muted); font-size: 11px; }
-  .sw span { display: flex; flex-direction: column; }
-  .sw small { color: var(--muted); font-size: 11px; }
-  .osec .sw { align-items: flex-start; font-size: 12.5px; }
-  .osec .sw input { margin-top: 1px; }
-  .opt { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-  .opt > span { color: var(--muted); font-weight: 500; }
-  .opt input[type=number], .opt select, .inline input, .inline select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); }
-  .opt small { color: var(--muted); font-size: 11px; }
-  .sw { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
-  .sw input { appearance: none; width: 30px; height: 18px; border-radius: 9px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
-  .sw input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0003; transition: left .15s; }
-  .sw input:checked { background: var(--accent); }
-  .sw input:checked::after { left: 14px; }
-  #results { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .chip { background: var(--chip); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--muted); }
-  .chip b { color: var(--text); }
-  .inline { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .inline input[type=number] { width: 52px; }
-  .spacer { flex: 1; }
-  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 5; max-width: 80vw;
-           background: #1d1f23; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25);
-           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #log { max-height: 180px; overflow: auto; background: #0f1013; color: #c9ccd3; font: 11px/1.5 ui-monospace, Menlo, monospace; padding: 8px 10px; border-radius: 8px; white-space: pre; margin: 8px 0 0; }
-  #prog { flex: 1; min-width: 0; }
-  footer.busy .free, footer.busy #sum, footer.busy .hint, footer.busy #del, footer.busy .spacer { display: none; }
-  .prog-top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-  #pphase { font-weight: 600; }
-  #pcount { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  #pbar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
-  #pfill { height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .2s; }
-  #pfill.indet { width: 30% !important; animation: slide 1.2s ease-in-out infinite; }
-  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
-  #pfile { font-size: 11px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, Menlo, monospace; }
-  main { padding: 16px 18px 40px; }
-  .g { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; padding: 14px; box-shadow: var(--shadow); }
-  .g h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .g h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
-  .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 240px), 1fr)); gap: 12px; }
-  .f { border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; transition: border-color .15s, opacity .15s; }
-  .f.keep { border-color: var(--ok); }
-  .f.trash { border-color: var(--danger); }
-  .f:not(.keep):not(.trash) { opacity: .9; }
-  .thumb { height: calc(var(--tile, 240px) * .625); background: var(--chip) center/contain no-repeat; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 26px; cursor: pointer; }
-  .meta { padding: 8px 10px 4px; font-size: 11px; flex: 1; }
-  .f:not(.gone) { cursor: pointer; user-select: none; }
-  .f:not(.gone):hover { filter: brightness(1.06); }
-  .f { transition: border-color .15s, filter .15s; outline: none; }
-  .f:focus-visible { box-shadow: 0 0 0 3px rgba(47,111,237,.45); }
-  .name { font-weight: 600; word-break: break-all; font-size: 12.5px; margin-top: 4px; }
-  .info { color: var(--muted); margin-top: 2px; }
-  .info span { white-space: nowrap; }
-  .info .dif { color: #b25e00; background: #fff1d6; font-weight: 600; border-radius: 4px; padding: 0 3px; }
-  @media (prefers-color-scheme: dark) { .info .dif { color: #ffc66b; background: rgba(255,170,40,.16); } }
-  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-  .b-keep { background: var(--ok); color: #fff; }
-  .b-low { background: #fde2e2; color: #b42318; }
-  .b-bad { background: var(--danger); color: #fff; }
-  .b-ok { background: #dcf5e3; color: #1e7a35; }
-  .b-conf { background: #e6efff; color: #1a4fa0; }
-  .b-conf.lo { background: #fff1d6; color: #8a5a00; }
-  .acts { display: flex; gap: 4px; padding: 6px 10px 10px; align-items: center; }
-  .acts button { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; cursor: pointer; }
-  .acts button:hover { background: var(--chip); }
-  .thumb { position: relative; }
-  .acts .only { margin-left: auto; }
-  /* badges sit on the thumbnail's bottom corners, clear of the Keep/Trash pill,
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Dedupe</title>
+    <style>
+      :root {
+        --bg: #f4f5f7;
+        --panel: #fff;
+        --line: #e3e5e9;
+        --text: #1d1f23;
+        --muted: #6b7079;
+        --field: #fff;
+        --accent: #2f6fed;
+        --accent-2: #1f5bd6;
+        --danger: #e5484d;
+        --ok: #2f9e44;
+        --chip: #eef1f5;
+        --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #17181b;
+          --panel: #212226;
+          --line: #33353b;
+          --text: #e8e9ec;
+          --muted: #9a9ea8;
+          --field: #2a2c31;
+          --chip: #2c2f35;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        font:
+          13px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          "SF Pro Text",
+          sans-serif;
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+      }
+      /* header and footer stay put; only the results scroll, between them */
+      body {
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      header,
+      footer {
+        flex: none;
+      }
+      main#out {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+        padding: 14px 18px 10px;
+        box-shadow: var(--shadow);
+      }
+      .bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .field {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 12px;
+        background: var(--field);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+      }
+      .field:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.18);
+      }
+      .field svg {
+        flex: none;
+        color: var(--muted);
+      }
+      #root {
+        flex: 1;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        height: 100%;
+        min-width: 0;
+      }
+      .btn {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        cursor: pointer;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) {
+        background: var(--chip);
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        font-weight: 600;
+        padding: 0 20px;
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--accent-2);
+      }
+      .btn.danger {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #fff;
+        font-weight: 600;
+      }
+      .btn.danger:hover:not(:disabled) {
+        filter: brightness(0.94);
+        background: var(--danger);
+      }
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+      .btn.small {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 7px;
+        font-size: 12px;
+      }
+      .btn.on {
+        background: var(--chip);
+        color: var(--text);
+      }
+      .seg {
+        display: flex;
+        height: 36px;
+        padding: 3px;
+        gap: 2px;
+        background: var(--chip);
+        border-radius: 9px;
+        flex: none;
+      }
+      .seg button {
+        border: 0;
+        background: transparent;
+        padding: 0 12px;
+        border-radius: 7px;
+        cursor: pointer;
+        color: var(--muted);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .seg button.on {
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+      }
+      .seg button:disabled {
+        cursor: default;
+      }
+      .seg.small {
+        height: 30px;
+      }
+      .seg.small button {
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .orow:has(input:disabled),
+      .sw:has(input:disabled) {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .sw input:disabled {
+        cursor: default;
+      }
+      .sw.other {
+        font-size: 12.5px;
+        white-space: nowrap;
+        margin: 0 4px;
+      }
+      #opts {
+        margin-top: 12px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 12px;
+      }
+      .osec {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--bg);
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .osec h4 {
+        margin: 0 0 2px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+      }
+      .orow {
+        display: grid;
+        grid-template-columns: 1fr 132px;
+        align-items: center;
+        gap: 10px;
+        font-size: 12.5px;
+      }
+      .orow select {
+        width: 100%;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--field);
+      }
+      .unit {
+        display: flex;
+        align-items: center;
+        height: 30px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--field);
+        overflow: hidden;
+      }
+      .unit:focus-within {
+        border-color: var(--accent);
+      }
+      .unit input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        padding: 0 8px;
+        text-align: right;
+      }
+      .unit em {
+        font-style: normal;
+        color: var(--muted);
+        font-size: 11px;
+        padding: 0 9px;
+        border-left: 1px solid var(--line);
+        height: 100%;
+        display: flex;
+        align-items: center;
+        min-width: 44px;
+        justify-content: center;
+      }
+      .ohint {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .sw span {
+        display: flex;
+        flex-direction: column;
+      }
+      .sw small {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .osec .sw {
+        align-items: flex-start;
+        font-size: 12.5px;
+      }
+      .osec .sw input {
+        margin-top: 1px;
+      }
+      .opt {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+      }
+      .opt > span {
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .opt input[type="number"],
+      .opt select,
+      .inline input,
+      .inline select {
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--field);
+      }
+      .opt small {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .sw {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .sw input {
+        appearance: none;
+        width: 30px;
+        height: 18px;
+        border-radius: 9px;
+        background: var(--line);
+        position: relative;
+        cursor: pointer;
+        transition: background 0.15s;
+        flex: none;
+        margin: 0;
+      }
+      .sw input::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px #0003;
+        transition: left 0.15s;
+      }
+      .sw input:checked {
+        background: var(--accent);
+      }
+      .sw input:checked::after {
+        left: 14px;
+      }
+      #results {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+      }
+      .chip {
+        background: var(--chip);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .chip b {
+        color: var(--text);
+      }
+      .inline {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .inline input[type="number"] {
+        width: 52px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      #toast {
+        position: fixed;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 84px;
+        z-index: 5;
+        max-width: 80vw;
+        background: #1d1f23;
+        color: #fff;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #log {
+        max-height: 180px;
+        overflow: auto;
+        background: #0f1013;
+        color: #c9ccd3;
+        font:
+          11px/1.5 ui-monospace,
+          Menlo,
+          monospace;
+        padding: 8px 10px;
+        border-radius: 8px;
+        white-space: pre;
+        margin: 8px 0 0;
+      }
+      #prog {
+        flex: 1;
+        min-width: 0;
+      }
+      footer.busy .free,
+      footer.busy #sum,
+      footer.busy .hint,
+      footer.busy #del,
+      footer.busy .spacer {
+        display: none;
+      }
+      .prog-top {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+      #pphase {
+        font-weight: 600;
+      }
+      #pcount {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      #pbar {
+        height: 6px;
+        background: var(--line);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      #pfill {
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+        border-radius: 3px;
+        transition: width 0.2s;
+      }
+      #pfill.indet {
+        width: 30% !important;
+        animation: slide 1.2s ease-in-out infinite;
+      }
+      @keyframes slide {
+        from {
+          margin-left: -30%;
+        }
+        to {
+          margin-left: 100%;
+        }
+      }
+      #pfile {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-family: ui-monospace, Menlo, monospace;
+      }
+      main {
+        padding: 16px 18px 40px;
+      }
+      .g {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        margin-bottom: 14px;
+        padding: 14px;
+        box-shadow: var(--shadow);
+      }
+      .g h3 {
+        margin: 0 0 12px;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .g h3 small {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 12px;
+      }
+      .files {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(var(--tile, 240px), 1fr));
+        gap: 12px;
+      }
+      .f {
+        border: 2px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel);
+        display: flex;
+        flex-direction: column;
+        transition:
+          border-color 0.15s,
+          opacity 0.15s;
+      }
+      .f.keep {
+        border-color: var(--ok);
+      }
+      .f.trash {
+        border-color: var(--danger);
+      }
+      .f:not(.keep):not(.trash) {
+        opacity: 0.9;
+      }
+      .thumb {
+        height: calc(var(--tile, 240px) * 0.625);
+        background: var(--chip) center/contain no-repeat;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        font-size: 26px;
+        cursor: pointer;
+      }
+      .meta {
+        padding: 8px 10px 4px;
+        font-size: 11px;
+        flex: 1;
+      }
+      .f:not(.gone) {
+        cursor: pointer;
+        user-select: none;
+      }
+      .f:not(.gone):hover {
+        filter: brightness(1.06);
+      }
+      .f {
+        transition:
+          border-color 0.15s,
+          filter 0.15s;
+        outline: none;
+      }
+      .f:focus-visible {
+        box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.45);
+      }
+      .name {
+        font-weight: 600;
+        word-break: break-all;
+        font-size: 12.5px;
+        margin-top: 4px;
+      }
+      .info {
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .info span {
+        white-space: nowrap;
+      }
+      .info .dif {
+        color: #b25e00;
+        background: #fff1d6;
+        font-weight: 600;
+        border-radius: 4px;
+        padding: 0 3px;
+      }
+      @media (prefers-color-scheme: dark) {
+        .info .dif {
+          color: #ffc66b;
+          background: rgba(255, 170, 40, 0.16);
+        }
+      }
+      .badge {
+        display: inline-block;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .b-keep {
+        background: var(--ok);
+        color: #fff;
+      }
+      .b-low {
+        background: #fde2e2;
+        color: #b42318;
+      }
+      .b-bad {
+        background: var(--danger);
+        color: #fff;
+      }
+      .b-ok {
+        background: #dcf5e3;
+        color: #1e7a35;
+      }
+      .b-conf {
+        background: #e6efff;
+        color: #1a4fa0;
+      }
+      .b-conf.lo {
+        background: #fff1d6;
+        color: #8a5a00;
+      }
+      .acts {
+        display: flex;
+        gap: 4px;
+        padding: 6px 10px 10px;
+        align-items: center;
+      }
+      .acts button {
+        height: 26px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .acts button:hover {
+        background: var(--chip);
+      }
+      .thumb {
+        position: relative;
+      }
+      .acts .only {
+        margin-left: auto;
+      }
+      /* badges sit on the thumbnail's bottom corners, clear of the Keep/Trash pill,
      so the details line below shows only the file's own facts */
-  .tags { position: absolute; bottom: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 60%; }
-  .tags.left { right: auto; left: 8px; align-items: flex-start; }
-  .tags .badge { box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: default; font-size: 10px; padding: 0 6px; }
-  .b-dist { background: rgba(0,0,0,.6); color: #fff; }
-  #out.compact .tags { bottom: 5px; right: 5px; gap: 2px; }
-  #out.compact .tags.left { right: auto; left: 5px; }
-  .pick { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; cursor: pointer; }
-  .pick input { position: absolute; opacity: 0; pointer-events: none; }
-  .pick span { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
-  .pk-keep { background: var(--ok); }
-  .pk-trash { background: var(--danger); display: none; }
-  .pick input:checked ~ .pk-keep { display: none; }
-  .pick input:checked ~ .pk-trash { display: inline; }
-  .pick input:disabled ~ span { opacity: .6; }
-  footer { position: relative; z-index: 3; display: flex; align-items: center; gap: 16px;
-           padding: 12px 18px; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(16,24,40,.06); }
-  .free { display: flex; align-items: baseline; gap: 6px; }
-  #freed { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
-  .free .lbl { color: var(--muted); font-size: 12px; }
-  #sum { color: var(--muted); font-size: 12px; }
-  .hint { color: var(--muted); font-size: 11px; }
-  .trashbtn { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; padding: 0 18px; }
-  .trashbtn:hover:not(:disabled) { background: #cf3a3f !important; }
-  #out .g { content-visibility: auto; contain-intrinsic-size: auto 400px; }
-  .f.gone { opacity: .45; border-style: dashed; }
-  .f.gone .thumb { font-size: 13px; }
-  .b-gone { background: #444; color: #fff; }
-  .g.off > h3, .g.off .files { opacity: .45; }
-  .g.off .pick { display: none; }
-  .g.wipe { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; background: color-mix(in srgb, var(--danger) 7%, var(--panel)); }
-  .wipetag { display: none; margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--danger); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
-  .g.wipe .wipetag { display: inline-block; }
-  .g.wipe .gacts { margin-left: 0; }
-  .wipesum { color: var(--danger); }
-  .gacts { margin-left: auto; display: flex; gap: 4px; }
-  .gacts button { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; cursor: pointer; color: var(--text); }
-  .gacts button:hover { background: var(--chip); }
-  .gacts button.danger { color: var(--danger); border-color: var(--danger); }
-  .gacts button.danger:hover { background: var(--danger); color: #fff; }
-  .acts { flex-wrap: wrap; }
-  .fold { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 5px; font-size: 12px; transition: transform .15s; }
-  .fold:hover { background: var(--chip); color: var(--text); }
-  .g h3 { cursor: pointer; user-select: none; }
-  .g.collapsed .fold { transform: rotate(-90deg); }
-  .g.collapsed > h3 { margin-bottom: 0; }
-  .g.collapsed .files, .g.collapsed .offnote { display: none; }
-  /* small zoom: tighter text and padding so more fit on screen */
-  #out.compact .g { padding: 10px; margin-bottom: 10px; }
-  #out.compact .g h3 { margin-bottom: 8px; font-size: 13px; }
-  #out.compact .g.collapsed > h3 { margin-bottom: 0; }
-  #out.compact .files { gap: 8px; }
-  #out.compact .thumb { font-size: 20px; }
-  #out.compact .pick { top: 5px; left: 5px; }
-  #out.compact .pick span { padding: 2px 7px; font-size: 10.5px; }
-  #out.compact .meta { padding: 5px 7px 2px; font-size: 10px; }
-  #out.compact .badge { font-size: 9.5px; padding: 0 5px; }
-  #out.compact .name { font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
-  #out.compact .info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* buttons float over the thumbnail's bottom edge on hover, so tiles stay short */
-  #out.compact .f { position: relative; }
-  #out.compact .acts { position: absolute; left: 0; right: 0; top: calc(var(--tile) * .625 - 30px); padding: 3px 5px; gap: 3px; flex-wrap: nowrap; background: color-mix(in srgb, var(--panel) 88%, transparent); opacity: 0; pointer-events: none; transition: opacity .12s; }
-  #out.compact .f:hover .acts, #out.compact .f:focus-within .acts { opacity: 1; pointer-events: auto; }
-  #out.compact .acts button { height: 22px; padding: 0 4px; font-size: 9.5px; flex: none; }
-  #out.compact .meta { padding-bottom: 7px; }
-  .zoom { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
-  .zoom input { width: 110px; accent-color: var(--accent); }
-  .offnote { font-size: 12px; color: var(--muted); margin: -2px 0 8px; padding: 6px 10px; border-radius: 7px; background: var(--chip); }
-  .empty { color: var(--muted); text-align: center; padding: 80px 20px; font-size: 14px; }
-</style>
-</head>
-<body>
-<header>
-  <div class="bar">
-    <label class="field">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-      <input id="root" placeholder="Choose a folder to scan…" spellcheck="false">
-    </label>
-    <button class="btn" id="pick">Choose…</button>
-    <div class="seg" id="types" role="tablist" title="Which files to scan">
-      <button data-t="video,image" class="on">Videos + Images</button><button data-t="video">Videos</button><button data-t="image">Images</button>
-    </div>
-    <label class="sw other" title="Also scan documents, archives and every other file type"><input id="other" type="checkbox" checked><span>Other files</span></label>
-    <button class="btn ghost" id="optbtn" title="Scan options">Options</button>
-    <button class="btn ghost" id="logbtn" title="Show the scan log">Log</button>
-    <button class="btn primary" id="scan">Scan</button>
-    <button class="btn" id="cancel" disabled hidden>Cancel</button>
-  </div>
-  <div id="opts" hidden>
-    <section class="osec">
-      <h4>Skip small files</h4>
-      <label class="orow"><span>Videos</span><span class="unit"><input id="minvid" type="number" value="1" step="0.1" min="0"><em>MB</em></span></label>
-      <label class="orow"><span>Images</span><span class="unit"><input id="minimg" type="number" value="100" step="10" min="0"><em>KB</em></span></label>
-      <label class="orow"><span>Other files</span><span class="unit"><input id="minsize" type="number" value="1" step="0.1" min="0"><em>MB</em></span></label>
-      <p class="ohint">Files below these sizes are not scanned. 0 includes everything.</p>
-    </section>
-    <section class="osec">
-      <h4>Matching</h4>
-      <label class="orow"><span>Video strictness</span><span class="unit"><input id="vd" type="number" value="12" min="0" max="32"><em>0–32</em></span></label>
-      <label class="orow"><span>Image strictness</span><span class="unit"><input id="id" type="number" value="6" min="0" max="7"><em>0–7</em></span></label>
-      <label class="orow"><span>Same-folder copies</span><select id="sf"><option value="e">Most readable name</option><option value="n">Shortest name</option><option value="o">Oldest</option></select></label>
-      <p class="ohint">Lower strictness numbers match only closer copies.</p>
-    </section>
-    <section class="osec">
-      <h4>Scan</h4>
-      <label class="sw"><input id="perf" type="checkbox" checked><span>High performance<small>Use every core. Off keeps the Mac responsive.</small></span></label>
-      <label class="sw"><input id="clips" type="checkbox"><span>Find clips in longer videos<small>Slower: reads each video's keyframes</small></span></label>
-      <label class="sw"><input id="all" type="checkbox"><span>Include hidden files<small>Dotfiles, .git, node_modules</small></span></label>
-    </section>
-  </div>
-  <div id="results" hidden>
-    <div class="seg small" id="sortseg" role="tablist" aria-label="Sort groups by" title="Sort groups by">
-      <button data-s="conf" title="Surest duplicates first">Best match</button><button data-s="bytes" title="Groups that free the most space when you keep one copy and trash the rest">Biggest saving</button><button data-s="biggest" title="Groups holding the largest single file">Largest file</button><button data-s="count" title="Groups with the most copies">Most copies</button><button data-s="name" title="By name, A to Z">Name</button>
-    </div>
-    <select id="sort" hidden><option value="conf"></option><option value="bytes"></option><option value="biggest"></option><option value="count"></option><option value="name"></option></select>
-    <label class="inline" title="A similar copy is ticked automatically only when its match is at least this high (identical files always are)">Auto-tick match ≥ <input id="sure" type="number" value="90" step="5" min="50" max="100">%</label>
-    <label class="inline" title="…and its soundtrack matches at least this much">sound ≥ <input id="thr" type="number" value="0.8" step="0.05" min="0" max="1"></label>
-    <button class="btn small" id="autotick" title="Reset ticks to the automatic choice">Auto-tick</button>
-    <button class="btn small" id="tickall">Tick all</button>
-    <button class="btn small" id="untick">Untick all</button>
-    <button class="btn small" id="foldall" title="Fold every group down to its header, or open them all again">Collapse all</button>
-  </div>
-  <pre id="log" hidden></pre>
-</header>
-<main id="out"><div class="empty">Choose a folder and press Scan.</div></main>
-<div id="toast" hidden></div>
-<footer id="foot" hidden>
-  <div id="prog" hidden>
-    <div class="prog-top"><span id="pphase"></span><span id="pcount"></span></div>
-    <div id="pbar"><div id="pfill"></div></div>
-    <div id="pfile"></div>
-  </div>
-  <div class="free"><span id="freed">0 B</span><span class="lbl">will be freed</span></div>
-  <div id="sum"></div>
-  <label class="zoom" title="Tile size. Starts small past 500 files unless you set it">Zoom <input id="zoom" type="range" min="170" max="360" step="10" value="240"></label>
-  <span class="spacer"></span>
-  <span class="hint">Files go to the Trash and can be put back.</span>
-  <button class="btn trashbtn" id="del" disabled>Move to Trash</button>
-</footer>
+      .tags {
+        position: absolute;
+        bottom: 8px;
+        right: 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 3px;
+        max-width: 60%;
+      }
+      .tags.left {
+        right: auto;
+        left: 8px;
+        align-items: flex-start;
+      }
+      .tags .badge {
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+        cursor: default;
+        font-size: 10px;
+        padding: 0 6px;
+      }
+      .b-dist {
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+      }
+      #out.compact .tags {
+        bottom: 5px;
+        right: 5px;
+        gap: 2px;
+      }
+      #out.compact .tags.left {
+        right: auto;
+        left: 5px;
+      }
+      .pick {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+      }
+      .pick input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .pick span {
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #fff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      }
+      .pk-keep {
+        background: var(--ok);
+      }
+      .pk-trash {
+        background: var(--danger);
+        display: none;
+      }
+      .pick input:checked ~ .pk-keep {
+        display: none;
+      }
+      .pick input:checked ~ .pk-trash {
+        display: inline;
+      }
+      .pick input:disabled ~ span {
+        opacity: 0.6;
+      }
+      footer {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 12px 18px;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
+        box-shadow: 0 -2px 8px rgba(16, 24, 40, 0.06);
+      }
+      .free {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      #freed {
+        font-size: 22px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.3px;
+      }
+      .free .lbl {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      #sum {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .trashbtn {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #fff;
+        font-weight: 600;
+        padding: 0 18px;
+      }
+      .trashbtn:hover:not(:disabled) {
+        background: #cf3a3f !important;
+      }
+      #out .g {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 400px;
+      }
+      .f.gone {
+        opacity: 0.45;
+        border-style: dashed;
+      }
+      .f.gone .thumb {
+        font-size: 13px;
+      }
+      .b-gone {
+        background: #444;
+        color: #fff;
+      }
+      .g.off > h3,
+      .g.off .files {
+        opacity: 0.45;
+      }
+      .g.off .pick {
+        display: none;
+      }
+      .g.wipe {
+        border-color: var(--danger);
+        box-shadow: 0 0 0 1px var(--danger) inset;
+        background: color-mix(in srgb, var(--danger) 7%, var(--panel));
+      }
+      .wipetag {
+        display: none;
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 700;
+        color: #fff;
+        background: var(--danger);
+        padding: 3px 9px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .g.wipe .wipetag {
+        display: inline-block;
+      }
+      .g.wipe .gacts {
+        margin-left: 0;
+      }
+      .wipesum {
+        color: var(--danger);
+      }
+      .gacts {
+        margin-left: auto;
+        display: flex;
+        gap: 4px;
+      }
+      .gacts button {
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        font-size: 11px;
+        cursor: pointer;
+        color: var(--text);
+      }
+      .gacts button:hover {
+        background: var(--chip);
+      }
+      .gacts button.danger {
+        color: var(--danger);
+        border-color: var(--danger);
+      }
+      .gacts button.danger:hover {
+        background: var(--danger);
+        color: #fff;
+      }
+      .acts {
+        flex-wrap: wrap;
+      }
+      .fold {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        border-radius: 5px;
+        font-size: 12px;
+        transition: transform 0.15s;
+      }
+      .fold:hover {
+        background: var(--chip);
+        color: var(--text);
+      }
+      .g h3 {
+        cursor: pointer;
+        user-select: none;
+      }
+      .g.collapsed .fold {
+        transform: rotate(-90deg);
+      }
+      .g.collapsed > h3 {
+        margin-bottom: 0;
+      }
+      .g.collapsed .files,
+      .g.collapsed .offnote {
+        display: none;
+      }
+      /* small zoom: tighter text and padding so more fit on screen */
+      #out.compact .g {
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      #out.compact .g h3 {
+        margin-bottom: 8px;
+        font-size: 13px;
+      }
+      #out.compact .g.collapsed > h3 {
+        margin-bottom: 0;
+      }
+      #out.compact .files {
+        gap: 8px;
+      }
+      #out.compact .thumb {
+        font-size: 20px;
+      }
+      #out.compact .pick {
+        top: 5px;
+        left: 5px;
+      }
+      #out.compact .pick span {
+        padding: 2px 7px;
+        font-size: 10.5px;
+      }
+      #out.compact .meta {
+        padding: 5px 7px 2px;
+        font-size: 10px;
+      }
+      #out.compact .badge {
+        font-size: 9.5px;
+        padding: 0 5px;
+      }
+      #out.compact .name {
+        font-size: 11px;
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        word-break: normal;
+      }
+      #out.compact .info {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      /* buttons float over the thumbnail's bottom edge on hover, so tiles stay short */
+      #out.compact .f {
+        position: relative;
+      }
+      #out.compact .acts {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(var(--tile) * 0.625 - 30px);
+        padding: 3px 5px;
+        gap: 3px;
+        flex-wrap: nowrap;
+        background: color-mix(in srgb, var(--panel) 88%, transparent);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.12s;
+      }
+      #out.compact .f:hover .acts,
+      #out.compact .f:focus-within .acts {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #out.compact .acts button {
+        height: 22px;
+        padding: 0 4px;
+        font-size: 9.5px;
+        flex: none;
+      }
+      #out.compact .meta {
+        padding-bottom: 7px;
+      }
+      .zoom {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .zoom input {
+        width: 110px;
+        accent-color: var(--accent);
+      }
+      .offnote {
+        font-size: 12px;
+        color: var(--muted);
+        margin: -2px 0 8px;
+        padding: 6px 10px;
+        border-radius: 7px;
+        background: var(--chip);
+      }
+      .empty {
+        color: var(--muted);
+        text-align: center;
+        padding: 80px 20px;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <label class="field">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          </svg>
+          <input id="root" placeholder="Choose a folder to scan…" spellcheck="false" />
+        </label>
+        <button class="btn" id="pick">Choose…</button>
+        <div class="seg" id="types" role="tablist" title="Which files to scan">
+          <button data-t="video,image" class="on">Videos + Images</button><button data-t="video">Videos</button><button data-t="image">Images</button>
+        </div>
+        <label class="sw other" title="Also scan documents, archives and every other file type"
+          ><input id="other" type="checkbox" checked /><span>Other files</span></label
+        >
+        <button class="btn ghost" id="optbtn" title="Scan options">Options</button>
+        <button class="btn ghost" id="logbtn" title="Show the scan log">Log</button>
+        <button class="btn primary" id="scan">Scan</button>
+        <button class="btn" id="cancel" disabled hidden>Cancel</button>
+      </div>
+      <div id="opts" hidden>
+        <section class="osec">
+          <h4>Skip small files</h4>
+          <label class="orow"
+            ><span>Videos</span><span class="unit"><input id="minvid" type="number" value="1" step="0.1" min="0" /><em>MB</em></span></label
+          >
+          <label class="orow"
+            ><span>Images</span><span class="unit"><input id="minimg" type="number" value="100" step="10" min="0" /><em>KB</em></span></label
+          >
+          <label class="orow"
+            ><span>Other files</span><span class="unit"><input id="minsize" type="number" value="1" step="0.1" min="0" /><em>MB</em></span></label
+          >
+          <p class="ohint">Files below these sizes are not scanned. 0 includes everything.</p>
+        </section>
+        <section class="osec">
+          <h4>Matching</h4>
+          <label class="orow"
+            ><span>Video strictness</span><span class="unit"><input id="vd" type="number" value="12" min="0" max="32" /><em>0–32</em></span></label
+          >
+          <label class="orow"
+            ><span>Image strictness</span><span class="unit"><input id="id" type="number" value="6" min="0" max="7" /><em>0–7</em></span></label
+          >
+          <label class="orow"
+            ><span>Same-folder copies</span
+            ><select id="sf">
+              <option value="e">Most readable name</option>
+              <option value="n">Shortest name</option>
+              <option value="o">Oldest</option>
+            </select></label
+          >
+          <p class="ohint">Lower strictness numbers match only closer copies.</p>
+        </section>
+        <section class="osec">
+          <h4>Scan</h4>
+          <label class="sw"
+            ><input id="perf" type="checkbox" checked /><span
+              >High performance<small>Use every core. Off keeps the Mac responsive.</small></span
+            ></label
+          >
+          <label class="sw"
+            ><input id="clips" type="checkbox" /><span>Find clips in longer videos<small>Slower: reads each video's keyframes</small></span></label
+          >
+          <label class="sw"
+            ><input id="all" type="checkbox" /><span>Include hidden files<small>Dotfiles, .git, node_modules</small></span></label
+          >
+        </section>
+      </div>
+      <div id="results" hidden>
+        <div class="seg small" id="sortseg" role="tablist" aria-label="Sort groups by" title="Sort groups by">
+          <button data-s="conf" title="Surest duplicates first">Best match</button
+          ><button data-s="bytes" title="Groups that free the most space when you keep one copy and trash the rest">Biggest saving</button
+          ><button data-s="biggest" title="Groups holding the largest single file">Largest file</button
+          ><button data-s="count" title="Groups with the most copies">Most copies</button><button data-s="name" title="By name, A to Z">Name</button>
+        </div>
+        <select id="sort" hidden>
+          <option value="conf"></option>
+          <option value="bytes"></option>
+          <option value="biggest"></option>
+          <option value="count"></option>
+          <option value="name"></option>
+        </select>
+        <label class="inline" title="A similar copy is ticked automatically only when its match is at least this high (identical files always are)"
+          >Auto-tick match ≥ <input id="sure" type="number" value="90" step="5" min="50" max="100" />%</label
+        >
+        <label class="inline" title="…and its soundtrack matches at least this much"
+          >sound ≥ <input id="thr" type="number" value="0.8" step="0.05" min="0" max="1"
+        /></label>
+        <button class="btn small" id="autotick" title="Reset ticks to the automatic choice">Auto-tick</button>
+        <button class="btn small" id="tickall">Tick all</button>
+        <button class="btn small" id="untick">Untick all</button>
+        <button class="btn small" id="foldall" title="Fold every group down to its header, or open them all again">Collapse all</button>
+      </div>
+      <pre id="log" hidden></pre>
+    </header>
+    <main id="out"><div class="empty">Choose a folder and press Scan.</div></main>
+    <div id="toast" hidden></div>
+    <footer id="foot" hidden>
+      <div id="prog" hidden>
+        <div class="prog-top"><span id="pphase"></span><span id="pcount"></span></div>
+        <div id="pbar"><div id="pfill"></div></div>
+        <div id="pfile"></div>
+      </div>
+      <div class="free"><span id="freed">0 B</span><span class="lbl">will be freed</span></div>
+      <div id="sum"></div>
+      <label class="zoom" title="Tile size. Starts small past 500 files unless you set it"
+        >Zoom <input id="zoom" type="range" min="170" max="360" step="10" value="240"
+      /></label>
+      <span class="spacer"></span>
+      <span class="hint">Files go to the Trash and can be put back.</span>
+      <button class="btn trashbtn" id="del" disabled>Move to Trash</button>
+    </footer>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const human = (n) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
-const ICON = (p) => /\.(mp4|m4v|mov|mkv|avi|wmv|flv|webm|mpe?g|3gp|ts|mts|m2ts|vob|ogv)$/i.test(p) ? '🎬'
-  : /\.(jpe?g|png|gif|bmp|webp|tiff?|heic|heif|avif)$/i.test(p) ? '🖼' : '📄';
-let report = null, busy = false, toastT;
-function toast(msg) {
-  const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500);
-}
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+      const human = (n) => {
+        const u = ["B", "KB", "MB", "GB", "TB"]
+        let i = 0
+        while (n >= 1024 && i < 4) {
+          n /= 1024
+          i++
+        }
+        return (i ? n.toFixed(1) : n) + " " + u[i]
+      }
+      const ICON = (p) =>
+        /\.(mp4|m4v|mov|mkv|avi|wmv|flv|webm|mpe?g|3gp|ts|mts|m2ts|vob|ogv)$/i.test(p)
+          ? "🎬"
+          : /\.(jpe?g|png|gif|bmp|webp|tiff?|heic|heif|avif)$/i.test(p)
+            ? "🖼"
+            : "📄"
+      let report = null,
+        busy = false,
+        toastT
+      function toast(msg) {
+        const t = $("toast")
+        t.textContent = msg
+        t.hidden = false
+        clearTimeout(toastT)
+        toastT = setTimeout(() => (t.hidden = true), 3500)
+      }
 
-// log lines arrive in batches; keep the last LOG_MAX and redraw once per frame
-const LOG_MAX = 2000; let logLines = [], logDirty = false;
-api.onLog((lines) => {
-  logLines.push(...lines);
-  if (logLines.length > LOG_MAX) logLines = logLines.slice(-LOG_MAX);
-  if (!logDirty) { logDirty = true; requestAnimationFrame(drawLog); }
-});
-function drawLog() {
-  logDirty = false;
-  if ($('log').hidden) return;
-  const el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
-}
-function clearLog() { logLines = []; $('log').textContent = ''; }
-$('logbtn').onclick = () => { $('log').hidden = !$('log').hidden; $('logbtn').classList.toggle('on', !$('log').hidden); drawLog(); };
-$('types').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b || busy) return;
-  $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  applyTypes();
-});
-// options that only apply to videos (or only to images) are greyed out on the other tab
-function applyTypes() {
-  const t = $('types').querySelector('.on').dataset.t;
-  const vid = t.includes('video'), img = t.includes('image');
-  ['clips', 'minvid', 'vd'].forEach((id) => ($(id).disabled = !vid));
-  ['minimg', 'id'].forEach((id) => ($(id).disabled = !img));
-  $('minsize').disabled = !$('other').checked;
-}
-$('other').addEventListener('change', applyTypes);
-applyTypes();
-$('optbtn').onclick = () => { $('opts').hidden = !$('opts').hidden; $('optbtn').classList.toggle('on', !$('opts').hidden); };
+      // log lines arrive in batches; keep the last LOG_MAX and redraw once per frame
+      const LOG_MAX = 2000
+      let logLines = [],
+        logDirty = false
+      api.onLog((lines) => {
+        logLines.push(...lines)
+        if (logLines.length > LOG_MAX) logLines = logLines.slice(-LOG_MAX)
+        if (!logDirty) {
+          logDirty = true
+          requestAnimationFrame(drawLog)
+        }
+      })
+      function drawLog() {
+        logDirty = false
+        if ($("log").hidden) return
+        const el = $("log")
+        el.textContent = logLines.join("\n")
+        el.scrollTop = el.scrollHeight
+      }
+      function clearLog() {
+        logLines = []
+        $("log").textContent = ""
+      }
+      $("logbtn").onclick = () => {
+        $("log").hidden = !$("log").hidden
+        $("logbtn").classList.toggle("on", !$("log").hidden)
+        drawLog()
+      }
+      $("types").addEventListener("click", (e) => {
+        const b = e.target.closest("button")
+        if (!b || busy) return
+        $("types")
+          .querySelectorAll("button")
+          .forEach((x) => x.classList.toggle("on", x === b))
+        applyTypes()
+      })
+      // options that only apply to videos (or only to images) are greyed out on the other tab
+      function applyTypes() {
+        const t = $("types").querySelector(".on").dataset.t
+        const vid = t.includes("video"),
+          img = t.includes("image")
+        ;["clips", "minvid", "vd"].forEach((id) => ($(id).disabled = !vid))
+        ;["minimg", "id"].forEach((id) => ($(id).disabled = !img))
+        $("minsize").disabled = !$("other").checked
+      }
+      $("other").addEventListener("change", applyTypes)
+      applyTypes()
+      $("optbtn").onclick = () => {
+        $("opts").hidden = !$("opts").hidden
+        $("optbtn").classList.toggle("on", !$("opts").hidden)
+      }
 
-// progress: the latest update is drawn once per frame, however fast lines arrive
-let pending = null, scanRoot = '';
-api.onProgress((p) => { if (!pending) requestAnimationFrame(drawProgress); pending = p; });
-function drawProgress() {
-  const p = pending; pending = null;
-  if (!p || !busy) return;
-  $('pphase').textContent = p.phase;
-  const known = p.total > 0;
-  const pct = known ? Math.min(100, Math.floor((p.n / p.total) * 100)) : 0;
-  $('pcount').textContent = known ? `${p.n.toLocaleString()} / ${p.total.toLocaleString()} · ${pct}%`
-    : p.n ? `${p.n.toLocaleString()} files` : '';
-  $('pfill').classList.toggle('indet', !known);
-  $('pfill').style.width = pct + '%';
-  const r = scanRoot.replace(/\/$/, '') + '/';
-  $('pfile').textContent = p.file ? (p.file.startsWith(r) ? p.file.slice(r.length) : p.file) : '';
-}
+      // progress: the latest update is drawn once per frame, however fast lines arrive
+      let pending = null,
+        scanRoot = ""
+      api.onProgress((p) => {
+        if (!pending) requestAnimationFrame(drawProgress)
+        pending = p
+      })
+      function drawProgress() {
+        const p = pending
+        pending = null
+        if (!p || !busy) return
+        $("pphase").textContent = p.phase
+        const known = p.total > 0
+        const pct = known ? Math.min(100, Math.floor((p.n / p.total) * 100)) : 0
+        $("pcount").textContent = known
+          ? `${p.n.toLocaleString()} / ${p.total.toLocaleString()} · ${pct}%`
+          : p.n
+            ? `${p.n.toLocaleString()} files`
+            : ""
+        $("pfill").classList.toggle("indet", !known)
+        $("pfill").style.width = pct + "%"
+        const r = scanRoot.replace(/\/$/, "") + "/"
+        $("pfile").textContent = p.file ? (p.file.startsWith(r) ? p.file.slice(r.length) : p.file) : ""
+      }
 
-function setBusy(b) {
-  busy = b;
-  $('prog').hidden = !b;
-  if (b) { $('pphase').textContent = 'Starting…'; $('pcount').textContent = ''; $('pfile').textContent = '';
-           $('pfill').style.width = '0'; $('pfill').classList.add('indet'); }
-  $('scan').disabled = b; $('cancel').disabled = !b; $('cancel').hidden = !b; $('cancel').textContent = 'Cancel'; $('pick').disabled = b;
-  updateSum();
-}
+      function setBusy(b) {
+        busy = b
+        $("prog").hidden = !b
+        if (b) {
+          $("pphase").textContent = "Starting…"
+          $("pcount").textContent = ""
+          $("pfile").textContent = ""
+          $("pfill").style.width = "0"
+          $("pfill").classList.add("indet")
+        }
+        $("scan").disabled = b
+        $("cancel").disabled = !b
+        $("cancel").hidden = !b
+        $("cancel").textContent = "Cancel"
+        $("pick").disabled = b
+        updateSum()
+      }
 
-// the settings a scan used are saved with its results and restored on load
-const SETTINGS = ['minvid', 'minimg', 'minsize', 'vd', 'id', 'sf', 'other', 'clips', 'perf', 'all', 'thr', 'sure', 'sort'];
-function getSettings() {
-  const o = { types: $('types').querySelector('.on').dataset.t };
-  SETTINGS.forEach((id) => (o[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value));
-  return o;
-}
-function applySettings(o) {
-  if (!o) return;
-  SETTINGS.forEach((id) => { if (id in o) $(id).type === 'checkbox' ? ($(id).checked = !!o[id]) : ($(id).value = o[id]); });
-  const tab = [...$('types').children].find((b) => b.dataset.t === o.types);
-  if (tab) $('types').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === tab));
-  applyTypes();
-}
-const DEFAULTS = getSettings(); // as the page first loads: what "Start fresh" goes back to
+      // the settings a scan used are saved with its results and restored on load
+      const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "perf", "all", "thr", "sure", "sort"]
+      function getSettings() {
+        const o = { types: $("types").querySelector(".on").dataset.t }
+        SETTINGS.forEach((id) => (o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value))
+        return o
+      }
+      function applySettings(o) {
+        if (!o) return
+        SETTINGS.forEach((id) => {
+          if (id in o) $(id).type === "checkbox" ? ($(id).checked = !!o[id]) : ($(id).value = o[id])
+        })
+        const tab = [...$("types").children].find((b) => b.dataset.t === o.types)
+        if (tab)
+          $("types")
+            .querySelectorAll("button")
+            .forEach((x) => x.classList.toggle("on", x === tab))
+        applyTypes()
+      }
+      const DEFAULTS = getSettings() // as the page first loads: what "Start fresh" goes back to
 
-// choosing a folder that was scanned before offers its saved results.
-// Returns 'new' (never scanned), 'loaded', 'fresh', or nothing (cancelled/failed).
-async function chose(root) {
-  if (!root || busy) return;
-  const r = await api.saved(root);
-  if (r.error) { toast(r.error); return; }
-  if (r.none) return 'new';
-  if (r.report) {
-    clearLog(); applySettings(r.report.ui);
-    missing = new Set(r.missing || []);
-    show(r.report, 'Loaded saved results.');
-    const gone = report.groups.filter((g, gi) => groupOff(gi)).length;
-    toast(`Loaded saved results${r.report.ui ? ' and their settings' : ''}` + (gone ? ` · ${gone} group${gone === 1 ? '' : 's'} already cleaned up or changed` : ''));
-    return 'loaded';
-  }
-  else if (r.fresh) {
-    clearLog(); report = null; ticks = new Map(); missing = new Set();
-    applySettings(DEFAULTS);
-    $('out').innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>';
-    updateSum();
-    toast('Folder ready · default settings');
-    return 'fresh';
-  }
-}
-$('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
-$('root').addEventListener('change', () => chose($('root').value.trim()));
-// one click is enough: the button waits while the scan saves what it has
-$('cancel').onclick = () => { $('cancel').disabled = true; $('cancel').textContent = 'Stopping…'; api.cancel(); };
+      // choosing a folder that was scanned before offers its saved results.
+      // Returns 'new' (never scanned), 'loaded', 'fresh', or nothing (cancelled/failed).
+      async function chose(root) {
+        if (!root || busy) return
+        const r = await api.saved(root)
+        if (r.error) {
+          toast(r.error)
+          return
+        }
+        if (r.none) return "new"
+        if (r.report) {
+          clearLog()
+          applySettings(r.report.ui)
+          missing = new Set(r.missing || [])
+          show(r.report, "Loaded saved results.")
+          const gone = report.groups.filter((g, gi) => groupOff(gi)).length
+          toast(
+            `Loaded saved results${r.report.ui ? " and their settings" : ""}` +
+              (gone ? ` · ${gone} group${gone === 1 ? "" : "s"} already cleaned up or changed` : ""),
+          )
+          return "loaded"
+        } else if (r.fresh) {
+          clearLog()
+          report = null
+          ticks = new Map()
+          missing = new Set()
+          applySettings(DEFAULTS)
+          $("out").innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>'
+          updateSum()
+          toast("Folder ready · default settings")
+          return "fresh"
+        }
+      }
+      $("pick").onclick = async () => {
+        const p = await api.pick()
+        if (p) {
+          $("root").value = p
+          chose(p)
+        }
+      }
+      $("root").addEventListener("change", () => chose($("root").value.trim()))
+      // one click is enough: the button waits while the scan saves what it has
+      $("cancel").onclick = () => {
+        $("cancel").disabled = true
+        $("cancel").textContent = "Stopping…"
+        api.cancel()
+      }
 
-function show(rep, msg) {
-  report = rep; foldAll = false; folds = new Set(); foldLabel();
-  if (report) autoZoom(report.groups.reduce((n, g) => n + nFiles(g), 0));
-  if (!report) { $('out').innerHTML = '<div class="empty">No duplicates found.</div>'; updateSum(); return; }
-  ticks = new Map();
-  render(true);
-  if (report.ticks) restoreTicks(report.ticks);
-}
+      function show(rep, msg) {
+        report = rep
+        foldAll = false
+        folds = new Set()
+        foldLabel()
+        if (report) autoZoom(report.groups.reduce((n, g) => n + nFiles(g), 0))
+        if (!report) {
+          $("out").innerHTML = '<div class="empty">No duplicates found.</div>'
+          updateSum()
+          return
+        }
+        ticks = new Map()
+        render(true)
+        if (report.ticks) restoreTicks(report.ticks)
+      }
 
-$('scan').onclick = () => scan();
-async function scan() {
-  let root = $('root').value.trim();
-  // no folder yet: Scan asks for one, then scans it (unless its saved results
-  // were loaded instead, or the picker / saved-results prompt was cancelled)
-  if (!root) {
-    const p = await api.pick();
-    if (!p) return;
-    $('root').value = root = p;
-    const r = await chose(p);
-    if (r !== 'new' && r !== 'fresh') return;
-  }
-  scanRoot = root;
-  const flags = ['--min-size', $('minsize').value || '0', '--min-video-size', $('minvid').value || '0',
-                 '--min-image-size', $('minimg').value || '0', '--video-distance', $('vd').value,
-                 '--image-distance', $('id').value, '--same-folder', $('sf').value];
-  const types = $('types').querySelector('.on').dataset.t + ($('other').checked ? ',other' : '');
-  flags.push('--types', types);
-  if ($('clips').checked && !$('clips').disabled) flags.push('--clips');
-  if (!$('perf').checked) flags.push('--gentle');
-  if ($('all').checked) flags.push('--all');
-  clearLog(); $('out').innerHTML = ''; report = null; ticks = new Map();
-  setBusy(true);
-  missing = new Set();
-  const r = await api.scan(root, flags, getSettings());
-  setBusy(false);
-  if (r.cancelled) { toast('Scan cancelled'); return; }
-  if (r.error) { toast(r.error); return; }
-  show(r.report, 'Scan finished.');
-}
+      $("scan").onclick = () => scan()
+      async function scan() {
+        let root = $("root").value.trim()
+        // no folder yet: Scan asks for one, then scans it (unless its saved results
+        // were loaded instead, or the picker / saved-results prompt was cancelled)
+        if (!root) {
+          const p = await api.pick()
+          if (!p) return
+          $("root").value = root = p
+          const r = await chose(p)
+          if (r !== "new" && r !== "fresh") return
+        }
+        scanRoot = root
+        const flags = [
+          "--min-size",
+          $("minsize").value || "0",
+          "--min-video-size",
+          $("minvid").value || "0",
+          "--min-image-size",
+          $("minimg").value || "0",
+          "--video-distance",
+          $("vd").value,
+          "--image-distance",
+          $("id").value,
+          "--same-folder",
+          $("sf").value,
+        ]
+        const types = $("types").querySelector(".on").dataset.t + ($("other").checked ? ",other" : "")
+        flags.push("--types", types)
+        if ($("clips").checked && !$("clips").disabled) flags.push("--clips")
+        if (!$("perf").checked) flags.push("--gentle")
+        if ($("all").checked) flags.push("--all")
+        clearLog()
+        $("out").innerHTML = ""
+        report = null
+        ticks = new Map()
+        setBusy(true)
+        missing = new Set()
+        const r = await api.scan(root, flags, getSettings())
+        setBusy(false)
+        if (r.cancelled) {
+          toast("Scan cancelled")
+          return
+        }
+        if (r.error) {
+          toast(r.error)
+          return
+        }
+        show(r.report, "Scan finished.")
+      }
 
-// how sure we are a copy is the same thing: 100% for identical bytes; for similar
-// media, picture distance against the current limit, scaled down by poor sound
-function conf(g, r) {
-  if (g.kind === 'exact') return 1;
-  const limit = g.media === 'image' ? +$('id').value : +$('vd').value;
-  let c = Math.max(0, 1 - (r.distance || 0) / (limit + 1));
-  if (r.sound != null) c *= 0.5 + 0.5 * Math.max(0, r.sound);
-  return c;
-}
-const groupConf = (g) => Math.min(...g.remove.map((r) => conf(g, r)));
+      // how sure we are a copy is the same thing: 100% for identical bytes; for similar
+      // media, picture distance against the current limit, scaled down by poor sound
+      function conf(g, r) {
+        if (g.kind === "exact") return 1
+        const limit = g.media === "image" ? +$("id").value : +$("vd").value
+        let c = Math.max(0, 1 - (r.distance || 0) / (limit + 1))
+        if (r.sound != null) c *= 0.5 + 0.5 * Math.max(0, r.sound)
+        return c
+      }
+      const groupConf = (g) => Math.min(...g.remove.map((r) => conf(g, r)))
 
-const rel = (p) => { const r = report.root.replace(/\/$/, '') + '/'; return p.startsWith(r) ? p.slice(r.length) : p; };
+      const rel = (p) => {
+        const r = report.root.replace(/\/$/, "") + "/"
+        return p.startsWith(r) ? p.slice(r.length) : p
+      }
 
-// Every file in a group has a Trash box, the suggested best one included.
-// The details line of a similar file is "1280x720  h264  0:20  4.1 MiB  1.6 Mb/s"
-// (an image: "4000x3000  jpg  2.1 MiB"). Fields that are not the same across a
-// group's copies are highlighted on every tile of it; bitrate only when it is the
-// one thing that differs.
-const FIELDS = { 6: ['Resolution', 'Codec', 'Length', 'Size', 'Bitrate', 'Format'], 3: ['Resolution', 'Format', 'Size'] };
-const OBVIOUS = ['Length', 'Resolution', 'Size', 'Format', 'Codec', 'Bitrate'];   // most noticeable difference first
-const extOf = (p) => (/\.([^./]+)$/.exec(p) || [, '?'])[1].toLowerCase();
-// a video's line gets its container (mp4, mkv, mov) added, so copies that differ
-// only there still show what differs
-function parts(info, path, video) {
-  const a = (info || '').trim().split(/\s{2,}/);
-  if (video && a.length === 5) a.push(extOf(path));
-  return a;
-}
-// exact size, for when two copies round to the same "1.7 MiB": the coarsest
-// format that still tells the group's different sizes apart
-const SIZE_FMT = [
-  (b) => (b / 1048576).toFixed(2) + ' MiB',
-  (b) => (b / 1024).toFixed(1) + ' KiB',
-  (b) => b.toLocaleString() + ' bytes',
-];
-function sizeFmt(g) {
-  const s = sizesOf(g), n = new Set(s).size;
-  return SIZE_FMT.find((f) => new Set(s.map(f)).size === n) || SIZE_FMT[2];
-}
-const sizesOf = (g) => [g.keep_size, ...g.remove.map((r) => r.size)];
-const diffCache = new WeakMap();
-function differs(g) {
-  if (diffCache.has(g)) return diffCache.get(g);
-  const out = new Set();
-  if (g.kind !== 'exact') {
-    const video = g.media === 'video';
-    const rows = [parts(g.keep_info, g.keep, video), ...g.remove.map((r) => parts(r.info, r.path, video))];
-    const n = rows[0].length;
-    if (FIELDS[n] && rows.every((r) => r.length === n)) for (let i = 0; i < n; i++) {
-      const vals = rows.map((r) => r[i]);
-      if (FIELDS[n][i] === 'Bitrate') continue;   // judged last, below
-      else if (FIELDS[n][i] === 'Size') {
-        const s = sizesOf(g);
-        if (new Set(s).size > 1) out.add(i);
-      } else if (new Set(vals).size > 1) out.add(i);
-    }
-    // bitrate only matters when nothing else tells the copies apart
-    const bi = FIELDS[n] ? FIELDS[n].indexOf('Bitrate') : -1;
-    if (bi >= 0 && !out.size && new Set(rows.map((r) => r[bi])).size > 1) out.add(bi);
-  }
-  diffCache.set(g, out);
-  return out;
-}
-function infoHTML(g, info, path, bytes) {
-  const p = parts(info, path, g.media === 'video'), dif = differs(g), names = FIELDS[p.length];
-  // what differs leads, the most noticeable first; the rest keep their order
-  const idx = p.map((v, i) => i);
-  if (names) idx.sort((a, b) => (dif.has(b) - dif.has(a)) ||
-    (dif.has(a) ? OBVIOUS.indexOf(names[a]) - OBVIOUS.indexOf(names[b]) : a - b));
-  return idx.map((i) => {
-    let v = p[i];
-    if (!dif.has(i) || !names) return `<span>${esc(v)}</span>`;   // span: a value never splits over two lines
-    if (names[i] === 'Size') v = sizeFmt(g)(bytes);
-    return `<span class="dif" title="${names[i]} differs between the copies in this group">${esc(v)}</span>`;
-  }).join(' · ');
-}
+      // Every file in a group has a Trash box, the suggested best one included.
+      // The details line of a similar file is "1280x720  h264  0:20  4.1 MiB  1.6 Mb/s"
+      // (an image: "4000x3000  jpg  2.1 MiB"). Fields that are not the same across a
+      // group's copies are highlighted on every tile of it; bitrate only when it is the
+      // one thing that differs.
+      const FIELDS = { 6: ["Resolution", "Codec", "Length", "Size", "Bitrate", "Format"], 3: ["Resolution", "Format", "Size"] }
+      const OBVIOUS = ["Length", "Resolution", "Size", "Format", "Codec", "Bitrate"] // most noticeable difference first
+      const extOf = (p) => (/\.([^./]+)$/.exec(p) || [, "?"])[1].toLowerCase()
+      // a video's line gets its container (mp4, mkv, mov) added, so copies that differ
+      // only there still show what differs
+      function parts(info, path, video) {
+        const a = (info || "").trim().split(/\s{2,}/)
+        if (video && a.length === 5) a.push(extOf(path))
+        return a
+      }
+      // exact size, for when two copies round to the same "1.7 MiB": the coarsest
+      // format that still tells the group's different sizes apart
+      const SIZE_FMT = [(b) => (b / 1048576).toFixed(2) + " MiB", (b) => (b / 1024).toFixed(1) + " KiB", (b) => b.toLocaleString() + " bytes"]
+      function sizeFmt(g) {
+        const s = sizesOf(g),
+          n = new Set(s).size
+        return SIZE_FMT.find((f) => new Set(s.map(f)).size === n) || SIZE_FMT[2]
+      }
+      const sizesOf = (g) => [g.keep_size, ...g.remove.map((r) => r.size)]
+      const diffCache = new WeakMap()
+      function differs(g) {
+        if (diffCache.has(g)) return diffCache.get(g)
+        const out = new Set()
+        if (g.kind !== "exact") {
+          const video = g.media === "video"
+          const rows = [parts(g.keep_info, g.keep, video), ...g.remove.map((r) => parts(r.info, r.path, video))]
+          const n = rows[0].length
+          if (FIELDS[n] && rows.every((r) => r.length === n))
+            for (let i = 0; i < n; i++) {
+              const vals = rows.map((r) => r[i])
+              if (FIELDS[n][i] === "Bitrate")
+                continue // judged last, below
+              else if (FIELDS[n][i] === "Size") {
+                const s = sizesOf(g)
+                if (new Set(s).size > 1) out.add(i)
+              } else if (new Set(vals).size > 1) out.add(i)
+            }
+          // bitrate only matters when nothing else tells the copies apart
+          const bi = FIELDS[n] ? FIELDS[n].indexOf("Bitrate") : -1
+          if (bi >= 0 && !out.size && new Set(rows.map((r) => r[bi])).size > 1) out.add(bi)
+        }
+        diffCache.set(g, out)
+        return out
+      }
+      function infoHTML(g, info, path, bytes) {
+        const p = parts(info, path, g.media === "video"),
+          dif = differs(g),
+          names = FIELDS[p.length]
+        // what differs leads, the most noticeable first; the rest keep their order
+        const idx = p.map((v, i) => i)
+        if (names) idx.sort((a, b) => dif.has(b) - dif.has(a) || (dif.has(a) ? OBVIOUS.indexOf(names[a]) - OBVIOUS.indexOf(names[b]) : a - b))
+        return idx
+          .map((i) => {
+            let v = p[i]
+            if (!dif.has(i) || !names) return `<span>${esc(v)}</span>` // span: a value never splits over two lines
+            if (names[i] === "Size") v = sizeFmt(g)(bytes)
+            return `<span class="dif" title="${names[i]} differs between the copies in this group">${esc(v)}</span>`
+          })
+          .join(" · ")
+      }
 
-// Trashing every copy of a group is allowed; the confirm step warns about it.
-function tile(gi, fi) {
-  const g = report.groups[gi], f = fileOf(g, fi);
-  const exact = g.kind === 'exact', r = f.r, p = f.path;
-  const gone = isGone(p), off = groupOff(gi);
-  const extra = [];
-  // [text, tooltip]
-  if (r && r.mirrored) extra.push(['mirrored', 'A left-right flipped copy']);
-  if (r && r.clip_at) extra.push([`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`, 'Where this clip sits inside the longer video, in seconds']);
-  const info = exact ? human(g.size) : r ? r.info : g.keep_info;
-  const sound = r ? r.sound : null;
-  const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
-  // 0.0 says only "same pictures", which the match % already does
-  const dist = r && !exact && r.distance.toFixed(1) !== '0.0'
-    ? `<div class="tags left"><span class="badge b-dist" title="Picture difference from the kept copy: how many of 64 fingerprint bits differ on average">diff ${r.distance.toFixed(1)}</span></div>` : '';
-  const c = r ? conf(g, r) : null;
-  const damage = f.best ? g.keep_damage : r?.damage;
-  const unchecked = f.best && !exact && !g.keep_checked;
-  const bad = damage ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
-    : unchecked ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>' : '';
-  const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
-  return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
-    <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
-      ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div>${dist}</div>
+      // Trashing every copy of a group is allowed; the confirm step warns about it.
+      function tile(gi, fi) {
+        const g = report.groups[gi],
+          f = fileOf(g, fi)
+        const exact = g.kind === "exact",
+          r = f.r,
+          p = f.path
+        const gone = isGone(p),
+          off = groupOff(gi)
+        const extra = []
+        // [text, tooltip]
+        if (r && r.mirrored) extra.push(["mirrored", "A left-right flipped copy"])
+        if (r && r.clip_at)
+          extra.push([`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`, "Where this clip sits inside the longer video, in seconds"])
+        const info = exact ? human(g.size) : r ? r.info : g.keep_info
+        const sound = r ? r.sound : null
+        const snd = sound == null ? "" : `<span class="badge ${sound < +$("thr").value ? "b-low" : "b-ok"}">sound ${sound.toFixed(2)}</span> `
+        // 0.0 says only "same pictures", which the match % already does
+        const dist =
+          r && !exact && r.distance.toFixed(1) !== "0.0"
+            ? `<div class="tags left"><span class="badge b-dist" title="Picture difference from the kept copy: how many of 64 fingerprint bits differ on average">diff ${r.distance.toFixed(1)}</span></div>`
+            : ""
+        const c = r ? conf(g, r) : null
+        const damage = f.best ? g.keep_damage : r?.damage
+        const unchecked = f.best && !exact && !g.keep_checked
+        const bad = damage
+          ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
+          : unchecked
+            ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>'
+            : ""
+        const cb = c == null ? "" : `<span class="badge b-conf ${c < 0.7 ? "lo" : ""}">match ${Math.round(c * 100)}%</span> `
+        return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
+    <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
+      ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ""}${cb}${snd}</div>${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
-      <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : '', ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(' · ')}</div>
+      <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
     </div>
     <div class="acts">
-      ${gone ? '' : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
-      ${gone || off ? '' : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
+      ${gone ? "" : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
+      ${gone || off ? "" : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
 
-    </div></div>`;
-}
+    </div></div>`
+      }
 
-// Ticks live here, not in the checkboxes, which are redrawn on every re-sort.
-let ticks = new Map(), order = [], missing = new Set();
-// folded groups: foldAll is the default (set by Collapse/Expand all), folds holds
-// the groups toggled one by one away from it; kept across re-sorts, reset per report
-let foldAll = false, folds = new Set();
-const isFolded = (gi) => foldAll !== folds.has(gi);
-function setFold(sec, gi) {
-  const f = isFolded(gi);
-  sec.classList.toggle('collapsed', f);
-  sec.querySelector('.fold')?.setAttribute('aria-expanded', String(!f));
-  if (report) guessStyle(sec, sizeGuess());
-}
-const keepOf = (g) => [].concat(g.keep);
-const isGone = (p) => missing.has(p);
-const key = (gi, fi) => gi + ':' + fi;
-// a group's files: the suggested keeper(s) first, then the suggested removals
-const nFiles = (g) => keepOf(g).length + g.remove.length;
-const biggest = (g) => g.kind === 'exact' ? g.size : Math.max(g.keep_size, ...g.remove.map((r) => r.size));
-function fileOf(g, fi) {
-  const k = keepOf(g);
-  if (fi < k.length) return { path: k[fi], size: g.kind === 'exact' ? g.size : g.keep_size, best: true, r: null };
-  const r = g.remove[fi - k.length];
-  return typeof r === 'string' ? { path: r, size: g.size, best: false, r: null }
-    : { path: r.path, size: r.size, best: false, r };
-}
-function eachFile(fn) { report.groups.forEach((g, gi) => { for (let fi = 0; fi < nFiles(g); fi++) fn(g, gi, fi, fileOf(g, fi)); }); }
-const present = (g, gi) => [...Array(nFiles(g)).keys()].filter((fi) => !isGone(fileOf(g, fi).path));
-// nothing to clean up when fewer than two copies are still there
-const groupOff = (gi) => present(report.groups[gi], gi).length < 2;
-const usable = (gi, fi) => !groupOff(gi) && !isGone(fileOf(report.groups[gi], fi).path);
-const keepsOne = (gi) => present(report.groups[gi], gi).some((fi) => !ticks.get(key(gi, fi)));
+      // Ticks live here, not in the checkboxes, which are redrawn on every re-sort.
+      let ticks = new Map(),
+        order = [],
+        missing = new Set()
+      // folded groups: foldAll is the default (set by Collapse/Expand all), folds holds
+      // the groups toggled one by one away from it; kept across re-sorts, reset per report
+      let foldAll = false,
+        folds = new Set()
+      const isFolded = (gi) => foldAll !== folds.has(gi)
+      function setFold(sec, gi) {
+        const f = isFolded(gi)
+        sec.classList.toggle("collapsed", f)
+        sec.querySelector(".fold")?.setAttribute("aria-expanded", String(!f))
+        if (report) guessStyle(sec, sizeGuess())
+      }
+      const keepOf = (g) => [].concat(g.keep)
+      const isGone = (p) => missing.has(p)
+      const key = (gi, fi) => gi + ":" + fi
+      // a group's files: the suggested keeper(s) first, then the suggested removals
+      const nFiles = (g) => keepOf(g).length + g.remove.length
+      const biggest = (g) => (g.kind === "exact" ? g.size : Math.max(g.keep_size, ...g.remove.map((r) => r.size)))
+      function fileOf(g, fi) {
+        const k = keepOf(g)
+        if (fi < k.length) return { path: k[fi], size: g.kind === "exact" ? g.size : g.keep_size, best: true, r: null }
+        const r = g.remove[fi - k.length]
+        return typeof r === "string" ? { path: r, size: g.size, best: false, r: null } : { path: r.path, size: r.size, best: false, r }
+      }
+      function eachFile(fn) {
+        report.groups.forEach((g, gi) => {
+          for (let fi = 0; fi < nFiles(g); fi++) fn(g, gi, fi, fileOf(g, fi))
+        })
+      }
+      const present = (g, gi) => [...Array(nFiles(g)).keys()].filter((fi) => !isGone(fileOf(g, fi).path))
+      // nothing to clean up when fewer than two copies are still there
+      const groupOff = (gi) => present(report.groups[gi], gi).length < 2
+      const usable = (gi, fi) => !groupOff(gi) && !isGone(fileOf(report.groups[gi], fi).path)
+      const keepsOne = (gi) => present(report.groups[gi], gi).some((fi) => !ticks.get(key(gi, fi)))
 
-// the Sort buttons stand in for the hidden select, which the saved settings use
-function syncSort() { $('sortseg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === $('sort').value)); }
-$('sortseg').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  $('sort').value = b.dataset.s; syncSort();
-  if (report) render(false);
-});
-function render(retick) {
-  syncSort();
-  if (retick || !ticks.size) autoTick(false);
-  order = report.groups.map((g, gi) => gi);
-  const by = $('sort').value;
-  const k = {
-    conf: (g) => [-groupConf(g), -g.reclaimable],
-    bytes: (g) => [-g.reclaimable, 0],
-    biggest: (g) => [-biggest(g), -g.reclaimable],
-    count: (g) => [-nFiles(g), -g.reclaimable],
-    name: (g) => [rel(keepOf(g)[0]).toLowerCase(), 0],
-  }[by];
-  const keys = order.map((gi) => k(report.groups[gi]));
-  order.sort((a, b) => {
-    const ka = keys[a], kb = keys[b];
-    return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1];
-  });
-  // every group is in the page at once, so the scrollbar is the real length;
-  // content-visibility skips laying out groups off screen, and each one's
-  // estimated height stands in until it is first drawn
-  const est = sizeGuess();
-  io.disconnect(); far.disconnect();           // let the old tiles go
-  $('out').innerHTML = order.map((gi, pos) => groupHTML(gi, pos, est)).join('');
-  syncTiles();
-  loadThumbs();
-  requestAnimationFrame(calibrate);
-  setTimeout(calibrate, 300);                  // again once the first groups are fully laid out
-}
-// height of a group before it is drawn (contain-intrinsic-size: the content box,
-// so no padding or border): the header plus rows of tiles. A first guess from
-// the zoom and window width, then measured from a drawn group (calibrate), so
-// the scrollbar barely moves as groups come into view.
-let meas = null;
-function firstGuess(tile, width) {
-  const compact = tile < 210, gap = compact ? 8 : 12;
-  return { tile, width, cols: Math.max(1, Math.floor((width + gap) / (tile + gap))),
-    tileH: tile * 0.625 + (compact ? 60 : 105), gap, head: 34 + (compact ? 8 : 12), folded: 34 };
-}
-function sizeGuess() {
-  const tile = +$('zoom').value || 240, compact = tile < 210, gap = compact ? 8 : 12;
-  const width = Math.max(200, $('out').clientWidth - 36 - 2 * (compact ? 10 : 14) - 2);
-  const m = meas && meas.tile === tile && meas.width === width ? meas : firstGuess(tile, width);
-  return (n, folded) => {
-    const rows = Math.ceil(n / m.cols);
-    return folded ? m.folded : m.head + rows * m.tileH + (rows - 1) * m.gap;
-  };
-}
-function guessStyle(sec, est) {
-  const g = report.groups[+sec.dataset.g];
-  sec.style.containIntrinsicSize = `auto ${est(nFiles(g), sec.classList.contains('collapsed')).toFixed(2)}px`;
-}
-// measure one drawn open group (and a folded one, if any), then re-guess all
-const hOf = (el) => el.getBoundingClientRect().height;   // fractional, unlike offsetHeight
-const contentH = (el) => { const c = getComputedStyle(el); return hOf(el) - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - parseFloat(c.borderTopWidth) - parseFloat(c.borderBottomWidth); };
-function calibrate() {
-  if (!report) return;
-  const tile = +$('zoom').value || 240;
-  const width = Math.max(200, $('out').clientWidth - 36 - 2 * (tile < 210 ? 10 : 14) - 2);
-  const open = [...document.querySelectorAll('#out .g:not(.collapsed):not(.off)')].find((s) => s.querySelector('.f')?.offsetHeight);
-  const shut = [...document.querySelectorAll('#out .g.collapsed:not(.off)')].find((s) => s.offsetHeight);
-  if (!open && !shut) return;
-  const prev = meas && meas.tile === tile && meas.width === width ? meas : null;
-  const m = { ...(prev || firstGuess(tile, width)) };
-  if (open) {
-    const files = open.querySelector('.files'), cs = getComputedStyle(files);
-    m.cols = cs.gridTemplateColumns.split(' ').length;
-    m.tileH = hOf(files.querySelector('.f'));
-    m.gap = parseFloat(cs.rowGap) || 0;
-    m.head = contentH(open) - hOf(files);
-  }
-  if (shut) m.folded = contentH(shut);
-  meas = m;
-  const est = sizeGuess();
-  document.querySelectorAll('#out .g').forEach((s) => guessStyle(s, est));
-}
+      // the Sort buttons stand in for the hidden select, which the saved settings use
+      function syncSort() {
+        $("sortseg")
+          .querySelectorAll("button")
+          .forEach((b) => b.classList.toggle("on", b.dataset.s === $("sort").value))
+      }
+      $("sortseg").addEventListener("click", (e) => {
+        const b = e.target.closest("button")
+        if (!b) return
+        $("sort").value = b.dataset.s
+        syncSort()
+        if (report) render(false)
+      })
+      function render(retick) {
+        syncSort()
+        if (retick || !ticks.size) autoTick(false)
+        order = report.groups.map((g, gi) => gi)
+        const by = $("sort").value
+        const k = {
+          conf: (g) => [-groupConf(g), -g.reclaimable],
+          bytes: (g) => [-g.reclaimable, 0],
+          biggest: (g) => [-biggest(g), -g.reclaimable],
+          count: (g) => [-nFiles(g), -g.reclaimable],
+          name: (g) => [rel(keepOf(g)[0]).toLowerCase(), 0],
+        }[by]
+        const keys = order.map((gi) => k(report.groups[gi]))
+        order.sort((a, b) => {
+          const ka = keys[a],
+            kb = keys[b]
+          return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1]
+        })
+        // every group is in the page at once, so the scrollbar is the real length;
+        // content-visibility skips laying out groups off screen, and each one's
+        // estimated height stands in until it is first drawn
+        const est = sizeGuess()
+        io.disconnect()
+        far.disconnect() // let the old tiles go
+        $("out").innerHTML = order.map((gi, pos) => groupHTML(gi, pos, est)).join("")
+        syncTiles()
+        loadThumbs()
+        requestAnimationFrame(calibrate)
+        setTimeout(calibrate, 300) // again once the first groups are fully laid out
+      }
+      // height of a group before it is drawn (contain-intrinsic-size: the content box,
+      // so no padding or border): the header plus rows of tiles. A first guess from
+      // the zoom and window width, then measured from a drawn group (calibrate), so
+      // the scrollbar barely moves as groups come into view.
+      let meas = null
+      function firstGuess(tile, width) {
+        const compact = tile < 210,
+          gap = compact ? 8 : 12
+        return {
+          tile,
+          width,
+          cols: Math.max(1, Math.floor((width + gap) / (tile + gap))),
+          tileH: tile * 0.625 + (compact ? 60 : 105),
+          gap,
+          head: 34 + (compact ? 8 : 12),
+          folded: 34,
+        }
+      }
+      function sizeGuess() {
+        const tile = +$("zoom").value || 240,
+          compact = tile < 210,
+          gap = compact ? 8 : 12
+        const width = Math.max(200, $("out").clientWidth - 36 - 2 * (compact ? 10 : 14) - 2)
+        const m = meas && meas.tile === tile && meas.width === width ? meas : firstGuess(tile, width)
+        return (n, folded) => {
+          const rows = Math.ceil(n / m.cols)
+          return folded ? m.folded : m.head + rows * m.tileH + (rows - 1) * m.gap
+        }
+      }
+      function guessStyle(sec, est) {
+        const g = report.groups[+sec.dataset.g]
+        sec.style.containIntrinsicSize = `auto ${est(nFiles(g), sec.classList.contains("collapsed")).toFixed(2)}px`
+      }
+      // measure one drawn open group (and a folded one, if any), then re-guess all
+      const hOf = (el) => el.getBoundingClientRect().height // fractional, unlike offsetHeight
+      const contentH = (el) => {
+        const c = getComputedStyle(el)
+        return hOf(el) - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - parseFloat(c.borderTopWidth) - parseFloat(c.borderBottomWidth)
+      }
+      function calibrate() {
+        if (!report) return
+        const tile = +$("zoom").value || 240
+        const width = Math.max(200, $("out").clientWidth - 36 - 2 * (tile < 210 ? 10 : 14) - 2)
+        const open = [...document.querySelectorAll("#out .g:not(.collapsed):not(.off)")].find((s) => s.querySelector(".f")?.offsetHeight)
+        const shut = [...document.querySelectorAll("#out .g.collapsed:not(.off)")].find((s) => s.offsetHeight)
+        if (!open && !shut) return
+        const prev = meas && meas.tile === tile && meas.width === width ? meas : null
+        const m = { ...(prev || firstGuess(tile, width)) }
+        if (open) {
+          const files = open.querySelector(".files"),
+            cs = getComputedStyle(files)
+          m.cols = cs.gridTemplateColumns.split(" ").length
+          m.tileH = hOf(files.querySelector(".f"))
+          m.gap = parseFloat(cs.rowGap) || 0
+          m.head = contentH(open) - hOf(files)
+        }
+        if (shut) m.folded = contentH(shut)
+        meas = m
+        const est = sizeGuess()
+        document.querySelectorAll("#out .g").forEach((s) => guessStyle(s, est))
+      }
 
-function groupHTML(gi, pos, est) {
-  const g = report.groups[gi];
-  const exact = g.kind === 'exact';
-  const title = exact ? 'Identical files' : g.hold ? 'Sharper clip of a longer video · both kept' : g.remove.some((r) => r.clip_at) ? 'Clips cut from a longer video' : `Similar ${g.media}s`;
-  const off = groupOff(gi);
-  const why = 'Nothing to clean up: fewer than two of these copies still exist.';
-  const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi));
-  const fold = isFolded(gi);
-  const guess = est ? ` style="contain-intrinsic-size: auto ${Math.round(est(nFiles(g), fold))}px"` : '';
-  return `<section class="g ${off ? 'off' : ''} ${fold ? 'collapsed' : ''}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ''}
+      function groupHTML(gi, pos, est) {
+        const g = report.groups[gi]
+        const exact = g.kind === "exact"
+        const title = exact
+          ? "Identical files"
+          : g.hold
+            ? "Sharper clip of a longer video · both kept"
+            : g.remove.some((r) => r.clip_at)
+              ? "Clips cut from a longer video"
+              : `Similar ${g.media}s`
+        const off = groupOff(gi)
+        const why = "Nothing to clean up: fewer than two of these copies still exist."
+        const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi))
+        const fold = isFolded(gi)
+        const guess = est ? ` style="contain-intrinsic-size: auto ${Math.round(est(nFiles(g), fold))}px"` : ""
+        return `<section class="g ${off ? "off" : ""} ${fold ? "collapsed" : ""}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ""}
     <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
       <span class="wipetag">Whole group goes to Trash</span>
-      ${off ? '' : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
-    <div class="files">${files.join('')}</div></section>`;
-}
+      ${off ? "" : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
+    <div class="files">${files.join("")}</div></section>`
+      }
 
+      // sure enough to tick without asking: identical bytes always; a similar copy
+      // only with a match at the "Auto-tick match" level, sound that agrees (when there
+      // is sound), not mirrored, and not a sharper clip of a longer video; nothing in
+      // a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
+      function sure(g, f) {
+        if (g.kind === "exact" || !f.r) return true
+        if (g.keep_damage || !g.keep_checked) return false
+        const r = f.r
+        return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$("sure").value && !(r.sound != null && r.sound < +$("thr").value)
+      }
+      // automatic choice for one group: keep the best copy, trash the others we are
+      // sure of; if the best copy is gone, keep the best one still there
+      function autoGroup(gi) {
+        const g = report.groups[gi]
+        for (let fi = 0; fi < nFiles(g); fi++) {
+          const f = fileOf(g, fi)
+          ticks.set(key(gi, fi), !f.best && usable(gi, fi) && sure(g, f))
+        }
+        if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
+      }
+      function autoTick(sync = true) {
+        ticks = new Map()
+        report.groups.forEach((g, gi) => autoGroup(gi))
+        if (sync) syncTiles()
+      }
+      // "Tick all" ticks every suggested removal; the suggested keeper and sharper
+      // clips (which nothing suggests removing) stay
+      function setAll(v) {
+        eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !f.r?.sharper && usable(gi, fi)))
+        report.groups.forEach((g, gi) => {
+          if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
+        })
+        syncTiles()
+        saveTicks()
+      }
 
-// sure enough to tick without asking: identical bytes always; a similar copy
-// only with a match at the "Auto-tick match" level, sound that agrees (when there
-// is sound), not mirrored, and not a sharper clip of a longer video; nothing in
-// a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
-function sure(g, f) {
-  if (g.kind === 'exact' || !f.r) return true;
-  if (g.keep_damage || !g.keep_checked) return false;
-  const r = f.r;
-  return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$('sure').value
-    && !(r.sound != null && r.sound < +$('thr').value);
-}
-// automatic choice for one group: keep the best copy, trash the others we are
-// sure of; if the best copy is gone, keep the best one still there
-function autoGroup(gi) {
-  const g = report.groups[gi];
-  for (let fi = 0; fi < nFiles(g); fi++) {
-    const f = fileOf(g, fi);
-    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && sure(g, f));
-  }
-  if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false);
-}
-function autoTick(sync = true) {
-  ticks = new Map();
-  report.groups.forEach((g, gi) => autoGroup(gi));
-  if (sync) syncTiles();
-}
-// "Tick all" ticks every suggested removal; the suggested keeper and sharper
-// clips (which nothing suggests removing) stay
-function setAll(v) {
-  eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !f.r?.sharper && usable(gi, fi)));
-  report.groups.forEach((g, gi) => { if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false); });
-  syncTiles(); saveTicks();
-}
+      // ticks are saved with the results (by path) shortly after each change, and
+      // put back when the results are loaded again
+      let saveT
+      function saveTicks() {
+        clearTimeout(saveT)
+        saveT = setTimeout(() => {
+          if (!report) return
+          const o = {}
+          eachFile((g, gi, fi, f) => (o[f.path] = !!ticks.get(key(gi, fi))))
+          api.saveTicks(o)
+        }, 400)
+      }
+      function restoreTicks(saved) {
+        eachFile((g, gi, fi, f) => {
+          const v = saved[f.path]
+          if (v !== undefined) ticks.set(key(gi, fi), v && usable(gi, fi))
+        })
+        report.groups.forEach((g, gi) => {
+          if (!groupOff(gi) && !keepsOne(gi)) autoGroup(gi)
+        })
+        syncTiles()
+      }
 
-// ticks are saved with the results (by path) shortly after each change, and
-// put back when the results are loaded again
-let saveT;
-function saveTicks() {
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    if (!report) return;
-    const o = {};
-    eachFile((g, gi, fi, f) => (o[f.path] = !!ticks.get(key(gi, fi))));
-    api.saveTicks(o);
-  }, 400);
-}
-function restoreTicks(saved) {
-  eachFile((g, gi, fi, f) => {
-    const v = saved[f.path];
-    if (v !== undefined) ticks.set(key(gi, fi), v && usable(gi, fi));
-  });
-  report.groups.forEach((g, gi) => { if (!groupOff(gi) && !keepsOne(gi)) autoGroup(gi); });
-  syncTiles();
-}
+      // make the drawn tiles match the model: red = goes to the Trash, green = stays
+      function syncTiles() {
+        // a group with no copy left to keep turns red
+        document.querySelectorAll(".g[data-g]").forEach((sec) => {
+          const gi = +sec.dataset.g
+          sec.classList.toggle("wipe", !groupOff(gi) && !keepsOne(gi))
+        })
+        document.querySelectorAll(".rm").forEach((c) => {
+          c.checked = !!ticks.get(key(c.dataset.g, c.dataset.f))
+          const t = c.closest(".f")
+          t.classList.toggle("trash", c.checked)
+          t.classList.toggle("keep", !c.checked && !t.classList.contains("gone") && !groupOff(+c.dataset.g))
+        })
+        updateSum()
+      }
 
-// make the drawn tiles match the model: red = goes to the Trash, green = stays
-function syncTiles() {
-  // a group with no copy left to keep turns red
-  document.querySelectorAll('.g[data-g]').forEach((sec) => {
-    const gi = +sec.dataset.g;
-    sec.classList.toggle('wipe', !groupOff(gi) && !keepsOne(gi));
-  });
-  document.querySelectorAll('.rm').forEach((c) => {
-    c.checked = !!ticks.get(key(c.dataset.g, c.dataset.f));
-    const t = c.closest('.f');
-    t.classList.toggle('trash', c.checked);
-    t.classList.toggle('keep', !c.checked && !t.classList.contains('gone') && !groupOff(+c.dataset.g));
-  });
-  updateSum();
-}
+      // thumbnails load as tiles scroll into view
+      // (one request per file per session: a re-sort or zoom reuses it at once)
+      const thumbOf = new Map() // path -> Promise<png path | null>
+      function paint(el, t) {
+        if (!t || !el.isConnected) return
+        el.style.backgroundImage = `url("file://${encodeURI(t)}")`
+        el.querySelector(".ico").textContent = ""
+      }
+      // made only as tiles come near the screen (newest request first, in main.js),
+      // and dropped again far off screen so a long list holds few decoded images
+      const io = new IntersectionObserver(
+        (entries) =>
+          entries.forEach(async (e) => {
+            const p = e.target.dataset.thumb
+            if (!e.isIntersecting) return
+            if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p))
+            const t = await thumbOf.get(p)
+            if (!t)
+              io.unobserve(e.target) // nothing to show for this file
+            else paint(e.target, t)
+          }),
+        { root: $("out"), rootMargin: "300px" },
+      )
+      const far = new IntersectionObserver(
+        (entries) =>
+          entries.forEach((e) => {
+            if (!e.isIntersecting && e.target.style.backgroundImage) e.target.style.backgroundImage = ""
+          }),
+        { root: $("out"), rootMargin: "3000px" },
+      )
+      function loadThumbs() {
+        document.querySelectorAll(".thumb[data-thumb]:not([data-seen])").forEach((t) => {
+          t.dataset.seen = 1
+          io.observe(t)
+          far.observe(t)
+        })
+      }
 
-// thumbnails load as tiles scroll into view
-// (one request per file per session: a re-sort or zoom reuses it at once)
-const thumbOf = new Map();   // path -> Promise<png path | null>
-function paint(el, t) {
-  if (!t || !el.isConnected) return;
-  el.style.backgroundImage = `url("file://${encodeURI(t)}")`;
-  el.querySelector('.ico').textContent = '';
-}
-// made only as tiles come near the screen (newest request first, in main.js),
-// and dropped again far off screen so a long list holds few decoded images
-const io = new IntersectionObserver((entries) => entries.forEach(async (e) => {
-  const p = e.target.dataset.thumb;
-  if (!e.isIntersecting) return;
-  if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p));
-  const t = await thumbOf.get(p);
-  if (!t) io.unobserve(e.target);              // nothing to show for this file
-  else paint(e.target, t);
-}), { root: $('out'), rootMargin: '300px' });
-const far = new IntersectionObserver((entries) => entries.forEach((e) => {
-  if (!e.isIntersecting && e.target.style.backgroundImage) e.target.style.backgroundImage = '';
-}), { root: $('out'), rootMargin: '3000px' });
-function loadThumbs() { document.querySelectorAll('.thumb[data-thumb]:not([data-seen])').forEach((t) => { t.dataset.seen = 1; io.observe(t); far.observe(t); }); }
+      function updateSum() {
+        $("results").hidden = !report
+        $("foot").hidden = !report && !busy
+        $("foot").classList.toggle("busy", busy)
+        if (!report) {
+          $("del").disabled = true
+          return
+        }
+        let all = 0,
+          n = 0,
+          bytes = 0
+        eachFile((g, gi, fi, f) => {
+          all++
+          if (ticks.get(key(gi, fi))) {
+            n++
+            bytes += f.size
+          }
+        })
+        const groups = report.groups.length
+        $("freed").textContent = human(bytes)
+        const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
+        $("sum").innerHTML =
+          `${groups} group${groups === 1 ? "" : "s"} · ${n} of ${all} files ticked` +
+          (wiped ? ` · <b class="wipesum">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
+        $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to Trash` : "Move to Trash"
+        $("del").disabled = busy || !n
+      }
 
-function updateSum() {
-  $('results').hidden = !report;
-  $('foot').hidden = !report && !busy;
-  $('foot').classList.toggle('busy', busy);
-  if (!report) { $('del').disabled = true; return; }
-  let all = 0, n = 0, bytes = 0;
-  eachFile((g, gi, fi, f) => { all++; if (ticks.get(key(gi, fi))) { n++; bytes += f.size; } });
-  const groups = report.groups.length;
-  $('freed').textContent = human(bytes);
-  const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length;
-  $('sum').innerHTML = `${groups} group${groups === 1 ? '' : 's'} · ${n} of ${all} files ticked` + (wiped ? ` · <b class="wipesum">${wiped} group${wiped === 1 ? '' : 's'} fully trashed</b>` : '');
-  $('del').textContent = n ? `Move ${n} file${n === 1 ? '' : 's'} to Trash` : 'Move to Trash';
-  $('del').disabled = busy || !n;
-}
+      function changed(gi) {
+        const sec = document.querySelector(`.g[data-g="${gi}"]`)
+        if (sec) sec.querySelectorAll(".rm").forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f))))
+        syncTiles()
+        saveTicks()
+      }
 
-function changed(gi) {
-  const sec = document.querySelector(`.g[data-g="${gi}"]`);
-  if (sec) sec.querySelectorAll('.rm').forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f))));
-  syncTiles(); saveTicks();
-}
+      $("thr").onchange = $("sure").onchange = () => {
+        if (report) {
+          render(true)
+          saveTicks()
+        }
+      }
+      $("sort").onchange = () => report && render(false)
+      $("autotick").onclick = () => {
+        if (report) {
+          autoTick()
+          saveTicks()
+        }
+      }
+      $("tickall").onclick = () => report && setAll(true)
+      $("untick").onclick = () => report && setAll(false)
+      function foldEvery(v) {
+        if (!report) return
+        foldAll = v
+        folds = new Set()
+        // redrawn rather than toggled: groups off screen remember their old height,
+        // which would leave the scrollbar the wrong length
+        render(false)
+      }
+      // tile size from the zoom slider; once moved it is remembered, otherwise
+      // results with more than SMALL_AT files start at the smallest size
+      const SMALL_AT = 500,
+        ZOOM_DEF = 240
+      let zoomSet = null
+      try {
+        zoomSet = +localStorage.getItem("zoom") || null
+      } catch {}
+      function setZoom(px) {
+        $("zoom").value = px
+        $("out").style.setProperty("--tile", px + "px")
+        $("out").classList.toggle("compact", px < 210)
+      }
+      function autoZoom(files) {
+        setZoom(zoomSet || (files > SMALL_AT ? +$("zoom").min : ZOOM_DEF))
+      }
+      $("zoom").oninput = () => {
+        zoomSet = +$("zoom").value
+        setZoom(zoomSet)
+        try {
+          localStorage.setItem("zoom", zoomSet)
+        } catch {}
+      }
+      // on release, redraw so groups off screen get heights for the new size
+      $("zoom").onchange = () => {
+        if (report) render(false)
+      }
+      let resizeT
+      addEventListener("resize", () => {
+        clearTimeout(resizeT)
+        resizeT = setTimeout(calibrate, 200)
+      })
+      // one button: collapses everything, then offers to expand everything again
+      const foldLabel = () => {
+        $("foldall").textContent = foldAll ? "Expand all" : "Collapse all"
+      }
+      $("foldall").onclick = () => {
+        foldEvery(!foldAll)
+        foldLabel()
+      }
+      $("out").addEventListener("change", (e) => {
+        const c = e.target
+        if (!c.classList.contains("rm")) return
+        const gi = +c.dataset.g
+        ticks.set(key(gi, c.dataset.f), c.checked)
+        changed(gi)
+      })
+      $("out").addEventListener("keydown", (e) => {
+        const t = e.target.classList?.contains("f") ? e.target : null
+        if (!t) return
+        if (e.key === " ") {
+          e.preventDefault()
+          const c = t.querySelector(".rm")
+          if (c && !c.disabled) {
+            c.checked = !c.checked
+            c.dispatchEvent(new Event("change", { bubbles: true }))
+          }
+        }
+        if (e.key === "Enter") api.open(t.dataset.path)
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          // move between tiles
+          const all = [...document.querySelectorAll(".g:not(.collapsed) .f[tabindex]")],
+            i = all.indexOf(t)
+          all[Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowRight" ? 1 : -1)))]?.focus()
+        }
+      })
+      $("out").addEventListener("dblclick", (e) => {
+        const t = e.target.closest(".f")
+        if (t && !t.classList.contains("gone") && !e.target.closest("button, .thumb")) api.open(t.dataset.path) // the thumbnail opened on the first click
+      })
+      $("out").addEventListener("click", (e) => {
+        let ga = e.target.closest("[data-ga]")?.dataset.ga
+        // a click on a group's header (not its buttons) folds it too
+        if (!ga && e.target.closest(".g > h3") && !e.target.closest("button")) ga = "fold"
+        if (ga === "fold") {
+          const sec = e.target.closest(".g"),
+            gi = +sec.dataset.g
+          folds.has(gi) ? folds.delete(gi) : folds.add(gi)
+          return setFold(sec, gi)
+        }
+        if (ga) {
+          const gi = +e.target.closest(".g").dataset.g,
+            g = report.groups[gi]
+          if (ga === "auto") autoGroup(gi)
+          if (ga === "none" || ga === "all") for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), ga === "all" && usable(gi, fi))
+          return changed(gi)
+        }
+        const a = e.target.closest("[data-a]")?.dataset.a
+        const t = e.target.closest(".f"),
+          p = t?.dataset.path
+        // a click on the thumbnail opens the file in its default app; anywhere else on a tile
+        // toggles its Trash box; the badge and the buttons keep their own actions
+        if (!a && t && !e.target.closest("button, input")) {
+          if (e.target.closest("label.pick")) return // the label toggles its own box
+          if (e.target.closest(".tags")) return // badges only explain, they do nothing
+          if (e.target.closest(".thumb[data-thumb]")) {
+            if (e.detail === 1) api.open(p)
+            return
+          }
+          const c = t.querySelector(".rm")
+          if (c && !c.disabled) {
+            c.checked = !c.checked
+            c.dispatchEvent(new Event("change", { bubbles: true }))
+          }
+          return
+        }
+        if (!a || !p) return
+        if (a === "only") {
+          const gi = +t.dataset.g,
+            g = report.groups[gi]
+          for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), fi !== +t.dataset.f && usable(gi, fi))
+          return changed(gi)
+        }
+        if (a === "open") api.open(p)
+        if (a === "reveal") api.reveal(p)
+        if (a === "copy") {
+          api.copy(p)
+          toast("Copied: " + p)
+        }
+      })
 
-$('thr').onchange = $('sure').onchange = () => { if (report) { render(true); saveTicks(); } };
-$('sort').onchange = () => report && render(false);
-$('autotick').onclick = () => { if (report) { autoTick(); saveTicks(); } };
-$('tickall').onclick = () => report && setAll(true);
-$('untick').onclick = () => report && setAll(false);
-function foldEvery(v) {
-  if (!report) return;
-  foldAll = v; folds = new Set();
-  // redrawn rather than toggled: groups off screen remember their old height,
-  // which would leave the scrollbar the wrong length
-  render(false);
-}
-// tile size from the zoom slider; once moved it is remembered, otherwise
-// results with more than SMALL_AT files start at the smallest size
-const SMALL_AT = 500, ZOOM_DEF = 240;
-let zoomSet = null;
-try { zoomSet = +localStorage.getItem('zoom') || null; } catch {}
-function setZoom(px) {
-  $('zoom').value = px;
-  $('out').style.setProperty('--tile', px + 'px');
-  $('out').classList.toggle('compact', px < 210);
-}
-function autoZoom(files) { setZoom(zoomSet || (files > SMALL_AT ? +$('zoom').min : ZOOM_DEF)); }
-$('zoom').oninput = () => {
-  zoomSet = +$('zoom').value; setZoom(zoomSet);
-  try { localStorage.setItem('zoom', zoomSet); } catch {}
-};
-// on release, redraw so groups off screen get heights for the new size
-$('zoom').onchange = () => { if (report) render(false); };
-let resizeT;
-addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(calibrate, 200); });
-// one button: collapses everything, then offers to expand everything again
-const foldLabel = () => { $('foldall').textContent = foldAll ? 'Expand all' : 'Collapse all'; };
-$('foldall').onclick = () => { foldEvery(!foldAll); foldLabel(); };
-$('out').addEventListener('change', (e) => {
-  const c = e.target;
-  if (!c.classList.contains('rm')) return;
-  const gi = +c.dataset.g;
-  ticks.set(key(gi, c.dataset.f), c.checked);
-  changed(gi);
-});
-$('out').addEventListener('keydown', (e) => {
-  const t = e.target.classList?.contains('f') ? e.target : null;
-  if (!t) return;
-  if (e.key === ' ') { e.preventDefault(); const c = t.querySelector('.rm'); if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); } }
-  if (e.key === 'Enter') api.open(t.dataset.path);
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {   // move between tiles
-    const all = [...document.querySelectorAll('.g:not(.collapsed) .f[tabindex]')], i = all.indexOf(t);
-    all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]?.focus();
-  }
-});
-$('out').addEventListener('dblclick', (e) => {
-  const t = e.target.closest('.f');
-  if (t && !t.classList.contains('gone') && !e.target.closest('button, .thumb')) api.open(t.dataset.path);   // the thumbnail opened on the first click
-});
-$('out').addEventListener('click', (e) => {
-  let ga = e.target.closest('[data-ga]')?.dataset.ga;
-  // a click on a group's header (not its buttons) folds it too
-  if (!ga && e.target.closest('.g > h3') && !e.target.closest('button')) ga = 'fold';
-  if (ga === 'fold') {
-    const sec = e.target.closest('.g'), gi = +sec.dataset.g;
-    folds.has(gi) ? folds.delete(gi) : folds.add(gi);
-    return setFold(sec, gi);
-  }
-  if (ga) {
-    const gi = +e.target.closest('.g').dataset.g, g = report.groups[gi];
-    if (ga === 'auto') autoGroup(gi);
-    if (ga === 'none' || ga === 'all') for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), ga === 'all' && usable(gi, fi));
-    return changed(gi);
-  }
-  const a = e.target.closest('[data-a]')?.dataset.a;
-  const t = e.target.closest('.f'), p = t?.dataset.path;
-  // a click on the thumbnail opens the file in its default app; anywhere else on a tile
-  // toggles its Trash box; the badge and the buttons keep their own actions
-  if (!a && t && !e.target.closest('button, input')) {
-    if (e.target.closest('label.pick')) return;   // the label toggles its own box
-    if (e.target.closest('.tags')) return;        // badges only explain, they do nothing
-    if (e.target.closest('.thumb[data-thumb]')) { if (e.detail === 1) api.open(p); return; }
-    const c = t.querySelector('.rm');
-    if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }
-    return;
-  }
-  if (!a || !p) return;
-  if (a === 'only') {
-    const gi = +t.dataset.g, g = report.groups[gi];
-    for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), fi !== +t.dataset.f && usable(gi, fi));
-    return changed(gi);
-  }
-  if (a === 'open') api.open(p);
-  if (a === 'reveal') api.reveal(p);
-  if (a === 'copy') { api.copy(p); toast('Copied: ' + p); }
-});
-
-$('del').onclick = async () => {
-  // send every group's final split: what stays and what goes to the Trash
-  let n = 0; const choice = {};
-  report.groups.forEach((g, gi) => {
-    const c = (choice[gi] = { keep: [], remove: [] });
-    for (let fi = 0; fi < nFiles(g); fi++) {
-      const t = !!ticks.get(key(gi, fi));
-      (t ? c.remove : c.keep).push(fileOf(g, fi).path);
-      if (t) n++;
-    }
-  });
-  const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length;
-  if (!confirm(`Move ${n} files to the Trash?` + (wiped
-    ? `\n\n${wiped} group${wiped === 1 ? '' : 's'} will keep no copy at all: every file in ${wiped === 1 ? 'it' : 'them'} goes to the Trash.` : ''))) return;
-  setBusy(true); $('del').disabled = true;
-  const res = await api.del(choice);
-  setBusy(false);
-  report = null; ticks = new Map(); $('out').innerHTML = '';
-  toast(res.error ? res.error : 'Moved to Trash. Scan again to refresh.');
-  updateSum();
-};
-</script>
-</body>
+      $("del").onclick = async () => {
+        // send every group's final split: what stays and what goes to the Trash
+        let n = 0
+        const choice = {}
+        report.groups.forEach((g, gi) => {
+          const c = (choice[gi] = { keep: [], remove: [] })
+          for (let fi = 0; fi < nFiles(g); fi++) {
+            const t = !!ticks.get(key(gi, fi))
+            ;(t ? c.remove : c.keep).push(fileOf(g, fi).path)
+            if (t) n++
+          }
+        })
+        const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
+        if (
+          !confirm(
+            `Move ${n} files to the Trash?` +
+              (wiped
+                ? `\n\n${wiped} group${wiped === 1 ? "" : "s"} will keep no copy at all: every file in ${wiped === 1 ? "it" : "them"} goes to the Trash.`
+                : ""),
+          )
+        )
+          return
+        setBusy(true)
+        $("del").disabled = true
+        const res = await api.del(choice)
+        setBusy(false)
+        report = null
+        ticks = new Map()
+        $("out").innerHTML = ""
+        toast(res.error ? res.error : "Moved to Trash. Scan again to refresh.")
+        updateSum()
+      }
+    </script>
+  </body>
 </html>

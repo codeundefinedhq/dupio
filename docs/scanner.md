@@ -68,16 +68,16 @@ Samples: `npm run samples` builds `samples/Damaged/` (cut and blotted MP4, AVI, 
 
 ## Options
 
-| Option | Default | Effect |
-| --- | --- | --- |
-| `--types` | `video,image,other` | what to scan |
-| `--min-size` / `--min-video-size` / `--min-image-size` | 1 MB / 1 MB / 100 KB | skip smaller files |
-| `--all` | off | include dotfiles, `.git`, `node_modules` |
-| `--video-distance` / `--image-distance` | 12 / 6 | how different pictures may be |
-| `--clips`, `--clip-tolerance` | off, 5 s | find clips in longer videos |
-| `--jobs`, `--io-threads` | every core, ≤ 8 | parallelism (reading files, matching videos) |
-| `-l`, `--text` | | only list; readable text instead of JSON |
-| `--delete [PLAN]` | | apply a saved plan: re-verify, then Trash |
+| Option                                                 | Default              | Effect                                       |
+| ------------------------------------------------------ | -------------------- | -------------------------------------------- |
+| `--types`                                              | `video,image,other`  | what to scan                                 |
+| `--min-size` / `--min-video-size` / `--min-image-size` | 1 MB / 1 MB / 100 KB | skip smaller files                           |
+| `--all`                                                | off                  | include dotfiles, `.git`, `node_modules`     |
+| `--video-distance` / `--image-distance`                | 12 / 6               | how different pictures may be                |
+| `--clips`, `--clip-tolerance`                          | off, 5 s             | find clips in longer videos                  |
+| `--jobs`, `--io-threads`                               | every core, ≤ 8      | parallelism (reading files, matching videos) |
+| `-l`, `--text`                                         |                      | only list; readable text instead of JSON     |
+| `--delete [PLAN]`                                      |                      | apply a saved plan: re-verify, then Trash    |
 
 Fingerprints are cached in `~/.cache/dedupe` (or the folder of `$DEDUPE_CACHE`); damage verdicts in `verified.json` beside them.
 

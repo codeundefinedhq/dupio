@@ -8,7 +8,10 @@ All colours come from custom properties on `:root` (`--bg`, `--panel`, `--chip`,
 
 ```css
 @media (prefers-color-scheme: dark) {
-  :root { --bg: ...; --panel: ...; }
+  :root {
+    --bg: ...;
+    --panel: ...;
+  }
 }
 ```
 
