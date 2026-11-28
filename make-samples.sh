@@ -76,6 +76,20 @@ blot "$S/Camera/match recording.ts" "$S/Damaged/match recording glitch.ts" 50 30
 ff -i "$S/Camera/match recording.ts" -c copy "$S/Downloads/match recording.mp4"
 ff -i "$S/Camera/match recording.ts" -vf scale=640:360 -c:v libx264 -b:v 600k -c:a aac "$S/Downloads/match recording (small).mp4"
 
+# damage only in the soundtrack: 20 audio packets overwritten, the picture intact
+cp "$S/Family Album/birthday party.mp4" "$S/Damaged/party bad sound.mp4"
+python3 - "$S/Damaged/party bad sound.mp4" <<'PY'
+import json, subprocess, sys
+f = sys.argv[1]
+out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                      "packet=pos,size", "-of", "json", f], capture_output=True, text=True).stdout
+pk = json.loads(out)["packets"]
+b = bytearray(open(f, "rb").read())
+for p in pk[len(pk) // 2:len(pk) // 2 + 20]:
+    pos, size = int(p["pos"]), int(p["size"])
+    b[pos + 4:pos + size] = b"\xff" * (size - 4)
+open(f, "wb").write(b)
+PY
 touch -t 202001010000 "$S/Damaged/"*
 
 # plain files over 1 MB

@@ -35,7 +35,7 @@ TIMEOUT = 3600
 # the rules above, as a cache key: change any of them and every file is checked again
 RULES = __import__("hashlib").blake2b(
     repr((PARSED, sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
-          CONCEAL.pattern, JOINED.pattern, KEYFRAME, "threads 1")).encode(),
+          CONCEAL.pattern, JOINED.pattern, KEYFRAME, "threads 1", "audio")).encode(),
     digest_size=4).hexdigest()
 FIELD = f"damage-{RULES}"
 _verdict = {}        # path -> reason or None: every file checked by this process
@@ -56,11 +56,12 @@ def command(v):
         ext = os.path.splitext(v["path"])[1].lower()
         how = KEYS_ONLY if v.get("codec") in PARSED and ext in LENGTH_PREFIXED else SMALL
         # showinfo logs each decoded keyframe (one info line each): see damage()
-        pick, level = ["-map", "0:v:0", "-vf", r"select=eq(pict_type\,PICT_TYPE_I),showinfo"], "level+info"
+        # and the first soundtrack, decoded in full: damage there counts too
+        pick, level = ["-map", "0:v:0", "-map", "0:a:0?", "-vf", r"select=eq(pict_type\,PICT_TYPE_I),showinfo"], "level+info"
     # one decoder thread: with more, h264 reports a broken keyframe with no line at
     # all (tested, ffmpeg 8.1). Files are checked side by side instead.
     return (["ffmpeg", "-nostdin", "-loglevel", level, "-threads", "1"]
-            + how + ["-i", v["path"]] + pick + ["-an", "-sn", "-dn", "-f", "null", "-"])
+            + how + ["-i", v["path"]] + pick + (["-an"] if v.get("image") else []) + ["-sn", "-dn", "-f", "null", "-"])
 
 
 def damage(cmd):
