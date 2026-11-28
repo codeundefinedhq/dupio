@@ -24,11 +24,17 @@ def inset(crop, m, grid):
     return (t + dy, b + dy, l + dx, r + dx)
 
 
-def windows(grid, smallest):
-    """Every square-proportioned crop of a grid-px frame down to `smallest` px a
-    side, at every whole-pixel position: (top, bottom, left, right)."""
-    return [(y, grid - s - y, x, grid - s - x) for s in range(grid, smallest - 1, -1)
-            for y in range(grid - s + 1) for x in range(grid - s + 1)]
+def windows(grid, smallest, shape=1.0):
+    """Every crop of a grid-px frame whose width is `shape` x its height, its
+    longer side down to `smallest` px, at every whole-pixel position:
+    (top, bottom, left, right). Shape 1 keeps the frame's own proportions."""
+    out = []
+    for s in range(grid, smallest - 1, -1):
+        h, w = (s, round(s * shape)) if shape <= 1 else (round(s / shape), s)
+        if min(w, h) >= 4:
+            out += [(y, grid - h - y, x, grid - w - x)
+                    for y in range(grid - h + 1) for x in range(grid - w + 1)]
+    return out
 
 
 def best_window(clip, trios, wins, maxd, match, shortlist=60):

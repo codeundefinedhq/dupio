@@ -28,8 +28,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                             | ✅     |
 | Clips cut mid-scene or encoded with other keyframes (checked on frames decoded at exact times)        | ✅     |
 | Clips cropped evenly by up to about 30% (marked cropped, never auto-ticked)                           | ✅     |
-| Clips cropped off-centre, or with fewer than 3 keyframes, found by their sound (when they kept it)    | ✅     |
-| Clips cropped by over a third, to another shape (16:9 to square or 9:16), or off-centre without sound | ⬜     |
+| Clips cropped off-centre or to another shape (9:16, 1:1), or with under 3 keyframes, found by sound   | ✅     |
+| Clips cropped by over a third, or off-centre or to another shape without their sound                  | ⬜     |
 | Clips with fewer than 3 keyframes and no sound are not looked for                                     | ⬜     |
 | Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                      | ✅     |
 

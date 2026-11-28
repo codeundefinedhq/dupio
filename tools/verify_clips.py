@@ -31,6 +31,8 @@ EXPECT = {
         "o3_crop20_offcentre_small.mp4": ("long.mp4", 64, False),
         "o4_crop10_left_mirrored.mp4": ("long.mp4", 33, True),
         "o5_crop30_offcentre.mp4": ("long.mp4", 88, False),
+        "o6_vertical_9x16.mp4": ("long.mp4", 6, False),
+        "o7_square.mp4": ("long.mp4", 100, False),
     },
 }
 

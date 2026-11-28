@@ -84,7 +84,7 @@ Decisions:
 
 ### Clips placed by sound
 
-A clip the pictures place nowhere is looked for by its sound, then confirmed on its pictures at any crop size and position. This finds crops away from the centre (a corner, one side) and clips with fewer than 3 keyframes, as long as the clip kept its sound. It is marked `cropped` when the matching window is not the whole frame.
+A clip the pictures place nowhere is looked for by its sound, then confirmed on its pictures at any crop size and position. This finds crops away from the centre (a corner, one side), crops to another shape (9:16 or 1:1 cut from 16:9), and clips with fewer than 3 keyframes, as long as the clip kept its sound. It is marked `cropped` when the matching window is not the whole frame.
 
 **Where it lives**: `soundclip.py` reads each video's loudness timeline (`timeline()`, stored as `snd` with the keyframes), indexes it (`SoundIndex`), places a clip (`locate()`) and sharpens the offset (`refine()`). In `dedupe.py`, `sound_clip_homes()` runs it for clips with no picture home, and `_window_distance()` confirms each place with `picturehash.best_window()`.
 
@@ -102,9 +102,10 @@ Decisions:
 - **Sound finds the place; the picture decides.** A crop changes the picture but never the sound. Covering every crop position in the picture index would take about 285 hashes per keyframe (4 GB of index for the synthetic library); one loudness timeline is 10 bytes a second. Sound alone is never enough: the same song under other footage (`x1` in the test set) is placed by sound and rejected on the picture (its best frame is 18 bits off, against a limit of 12).
 - **Keys are which way the loudness moves**: 16 comparisons of 0.3 s means, 4.8 s of sound. That survives re-encoding and volume changes. A step under 1 dB may go either way, so both are probed (keys with more than 2 such steps are skipped: silence, a hum). The index keeps every 2nd position to halve its memory. 4 votes at one offset (to 0.2 s) earn a correlation check of the whole timeline. Repeating sound (a chorus) gives several places; the picture check settles which one.
 - **The clip's own frames, not its keyframes.** Both files are decoded at 6 evenly spaced times. An encoder can give a 14 s clip only 2 keyframes, and that clip would otherwise never be checked.
+- **A window has the clip's shape.** The clip's picture (inside its black bars) is width/height of its file; the window's width over height is that over the long video's (`_content_aspect()`). Within 5% (`IMAGE_ASPECT`) it counts as the same shape. A crop to another shape costs no wider search: only size and position vary. A phone video whose size is stored before rotation gives the wrong shape, and its check fails safe (not found).
 - **One window for the whole clip**, as with centred crops. The first frame ranks all 5,525 windows (×2 orientations), and the best 60 are tried on every frame. About 1.4 s per place, cached per pair of file states (`soundchecks.marshal`).
 - **Only clips nothing else placed** go through it, and at most 3 places each. A clip with no sound, or with its sound replaced (`x2`), is not found this way.
-- **Measured** (`scratch/clipset-offcentre`, `tools/verify_clips.py`): 10% from a corner, 15% from the other corner, 20% off-centre at a smaller size, 10% at one side mirrored, and 30% off-centre are all found at their offsets. Both decoys are not matched. The first scan of that set takes 25.5 s; a rescan takes 0.3 s. Samples are unchanged. Reading sound costs 0.14 s for a 120 s video, against 0.64 s for its keyframes. The sound index has not been measured on a real library.
+- **Measured** (`scratch/clipset-offcentre`, `tools/verify_clips.py`): 10% from a corner, 15% from the other corner, 20% off-centre at a smaller size, 10% at one side mirrored, 30% off-centre, 9:16 cut from 16:9 and a square cut off-centre are all found at their offsets. Both decoys are not matched. The first scan of that set takes 41.6 s; a rescan takes 0.3 s. Samples are unchanged. Reading sound costs 0.14 s for a 120 s video, against 0.64 s for its keyframes. The sound index has not been measured on a real library.
 
 ## Damaged files
 

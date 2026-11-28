@@ -51,6 +51,8 @@ cut 20 15 "crop=iw*0.85:ih*0.85:iw*0.15:ih*0.15,scale=1280:720" o2_crop15_other_
 cut 64 12 "crop=iw*0.8:ih*0.8:iw*0.04:ih*0.15,scale=960:540" o3_crop20_offcentre_small.mp4 &
 cut 33 16 "crop=iw*0.9:ih*0.9:0:ih*0.05,hflip,scale=1280:720" o4_crop10_left_mirrored.mp4 &
 cut 88 14 "crop=iw*0.7:ih*0.7:iw*0.25:ih*0.05,scale=1280:720" o5_crop30_offcentre.mp4 &
+cut 6 14 "crop=ih*9/16:ih:iw*0.6:0,scale=720:1280" o6_vertical_9x16.mp4 &
+cut 100 13 "crop=ih*0.9:ih*0.9:iw*0.1:ih*0.05,scale=720:720" o7_square.mp4 &
 wait
 # not clips of long.mp4: other footage with the same sound, and an off-centre crop whose sound was replaced
 ff -ss 40 -t 14 -i long.mp4 -f lavfi -i "testsrc2=size=1280x720:rate=25" -map 1:v -map 0:a -t 14 -c:v libx264 -c:a aac x1_same_sound_other_picture.mp4 &
