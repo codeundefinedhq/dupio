@@ -7,6 +7,8 @@ import numpy as np
 if not hasattr(np, "bitwise_count"):        # numpy < 2.0
     raise ImportError("numpy too old")
 
+PEEK = 3        # frames tested first: 3 misses of 12 already fail a pair (MATCH 0.8)
+
 
 class FrameIndex:
     def __init__(self, vids, frames, static_dist, match):
@@ -50,11 +52,23 @@ class FrameIndex:
         both = self.bits[I] & self.bits[J]
         near = np.bitwise_count(both).astype(np.int64)
         misses = np.bitwise_count(self.bits[I] ^ self.bits[J]).astype(np.int64)
+        need = self.match * (near + misses)
         enough = near >= self.frames // 3
-        frame_ok = np.zeros(len(I), bool)
+        # the first PEEK frames first: a pair failing there more than its slack
+        # allows can't pass on all frames, and nearly every pair fails there
+        live = np.zeros(len(I), bool)
         for hb in (self.h0, self.h1):           # as shot, and mirrored
-            d = np.bitwise_count(self.h0[I] ^ hb[J])
-            good = ((d <= limit[:, None]) & self.has[I] & self.has[J]).sum(1)
-            frame_ok |= enough & ~(good < self.match * (near + misses))
+            d = np.bitwise_count(self.h0[I, :PEEK] ^ hb[J, :PEEK])
+            fail = ((d > limit[:, None]) & self.has[I, :PEEK] & self.has[J, :PEEK]).sum(1)
+            live |= ~(near - fail < need)
+        live &= ok & enough
+        s = np.flatnonzero(live)
+        Is, Js, ls = I[s], J[s], limit[s]
+        bs = self.has[Is] & self.has[Js]
+        frame_ok = np.zeros(len(I), bool)
+        for hb in (self.h0, self.h1):
+            d = np.bitwise_count(self.h0[Is] ^ hb[Js])
+            good = ((d <= ls[:, None]) & bs).sum(1)
+            frame_ok[s] |= ~(good < need[s])
         keep = (ok & frame_ok) | self.odd[J] | self.odd[I]
         return np.split(J[keep], np.cumsum(np.bincount(P[keep], minlength=len(rows)))[:-1])
