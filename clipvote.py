@@ -3,7 +3,7 @@
 with enough votes come back most-voted first, ties in first-seen order.
 
 The index is CSR: every keyframe hash band (4 x 65536 keys) owns a slice of
-three flat arrays (video, time, video length), sorted longest video first.
+two flat arrays (video, time), sorted longest video first.
 Flat arrays are also what forked workers can share without copying."""
 import numpy as np
 
@@ -18,7 +18,7 @@ class ClipIndex:
         self.koff = np.concatenate(([0], np.cumsum(counts))).astype(np.int64)
         self.kt = np.fromiter((t for x in tl for t, _ in x), np.float64, n)
         self.kh = np.array([h for x in tl for _, h in x], dtype=np.uint64).reshape(n, 2)
-        durs = np.asarray(durs, np.float64)
+        self.dur = durs = np.asarray(durs, np.float64)
         vid = np.repeat(np.arange(len(tl), dtype=np.int32), counts)
         # every keyframe goes in under each of its four 16-bit bands
         keys = np.concatenate([b * KEYS + ((self.kh[:, 0] >> np.uint64(16 * b))
@@ -28,7 +28,6 @@ class ClipIndex:
         # by key, then longest video first, then the order the loop adds them in
         order = np.lexsort((pos, -durs[ev], keys))
         keys, self.ev, self.et = keys[order], ev[order], et[order]
-        self.ed = durs[self.ev]
         size = np.bincount(keys, minlength=BANDS * KEYS)
         self.start = np.concatenate(([0], np.cumsum(size)[:-1]))
         self.end = self.start + size
@@ -50,16 +49,21 @@ class ClipIndex:
         total = int(ln.sum())
         if total == 0:
             return []
-        probe = np.repeat(np.arange(len(pk)), ln)
-        idx = np.arange(total) - np.repeat(np.cumsum(ln) - ln, ln) + np.repeat(s, ln)
-        keep = (self.ev[idx] > ai) | (self.ed[idx] >= longer)
-        idx, probe = idx[keep], probe[keep]
-        if len(idx) == 0:
+        cum = np.cumsum(ln)
+        idx = np.arange(total) + np.repeat(s - (cum - ln), ln)
+        ev = self.ev[idx]
+        use = (ev > ai) | (self.dur[ev] >= longer)
+        # a key never has more votes than its video has hits: most videos get a
+        # stray hit or two, and dropping them first leaves less to sort
+        busy = np.flatnonzero(use & (np.bincount(ev[use], minlength=len(self.dur))[ev] >= need))
+        if len(busy) == 0:
             return []
+        idx = idx[busy]
+        probe = np.searchsorted(cum, busy, "right")
         q, mir = probe // (2 * BANDS), (probe // BANDS) % 2
         off = self.et[idx] - t[q]
         vbin = np.round(off / tol).astype(np.int64)   # half to even, like round()
-        vote = ((self.ev[idx].astype(np.int64) * 2 + mir) << 32) + (vbin + (1 << 31))
+        vote = ((ev[busy].astype(np.int64) * 2 + mir) << 32) + (vbin + (1 << 31))
         # q never decreases along the hits, so a stable sort by vote alone orders
         # them by (key, keyframe, hit): the 3-key lexsort cost 2x as much
         o = np.argsort(vote, kind="stable")
