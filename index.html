@@ -1723,7 +1723,10 @@
           if (v !== undefined) ticks.set(key(gi, fi), v && usable(gi, fi))
         })
         report.groups.forEach((g, gi) => {
-          if (!groupOff(gi) && !keepsOne(gi)) autoGroup(gi)
+          // a group left with no copy stays so only if every copy was ticked when saved;
+          // otherwise the copy kept went missing since, and the group is picked again
+          const chosen = [...Array(nFiles(g)).keys()].every((fi) => saved[fileOf(g, fi).path] === true)
+          if (!groupOff(gi) && !keepsOne(gi) && !chosen) autoGroup(gi)
         })
         syncTiles()
       }

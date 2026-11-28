@@ -7,7 +7,7 @@
 - `report` is the scan result; `report.groups[gi]` never changes order. `order` is the sorted list of `gi`.
 - **Ticks live in `ticks` (a Map keyed `gi:fi`), not in the checkboxes**: the DOM is redrawn on every re-sort, zoom release and Collapse/Expand all. Ticked = goes to the Trash.
 - File `fi` of a group: the kept copy (or copies) first, then `remove[]` (`fileOf()`).
-- Ticks are saved into the report shortly after each change (`saveTicks`) and restored on _Load saved results_.
+- Ticks are saved into the report shortly after each change (`saveTicks`) and restored on _Load saved results_. A group you ticked whole comes back whole; if instead the copy you kept went missing since, that group is picked again (keeping one copy), so a deletion elsewhere never turns into trashing every copy.
 
 ## Auto-tick (`sure()`, `autoGroup()`)
 
