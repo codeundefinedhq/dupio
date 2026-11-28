@@ -60,22 +60,21 @@ class ClipIndex:
         off = self.et[idx] - t[q]
         vbin = np.round(off / tol).astype(np.int64)   # half to even, like round()
         vote = ((self.ev[idx].astype(np.int64) * 2 + mir) << 32) + (vbin + (1 << 31))
-        pos = np.arange(len(idx))
+        # q never decreases along the hits, so a stable sort by vote alone orders
+        # them by (key, keyframe, hit): the 3-key lexsort cost 2x as much
+        o = np.argsort(vote, kind="stable")
+        sv, sq = vote[o], q[o]
         # one vote per keyframe per (video, offset bin, mirrored): its first hit
-        o = np.lexsort((pos, vote, q))
         first = np.ones(len(o), bool)
-        first[1:] = (q[o][1:] != q[o][:-1]) | (vote[o][1:] != vote[o][:-1])
-        rows = o[first]
-        # group the votes by key, each key's offsets in keyframe order
-        g = rows[np.lexsort((q[rows], vote[rows]))]
-        gv = vote[g]
+        first[1:] = (sv[1:] != sv[:-1]) | (sq[1:] != sq[:-1])
+        g, gv = o[first], sv[first]
         cut = np.flatnonzero(np.diff(gv)) + 1
         starts = np.concatenate(([0], cut))
         count = np.diff(np.concatenate((starts, [len(g)])))
         strong = np.flatnonzero(count >= need)
         if len(strong) == 0:
             return []
-        seen = np.minimum.reduceat(pos[g], starts)[strong]    # first sighting
+        seen = np.minimum.reduceat(g, starts)[strong]    # first sighting
         strong = strong[np.lexsort((seen, -count[strong]))]
         out = []
         for k in strong:
