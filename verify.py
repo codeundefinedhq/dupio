@@ -34,7 +34,7 @@ TIMEOUT = 3600
 
 # the rules above, as a cache key: change any of them and every file is checked again
 RULES = __import__("hashlib").blake2b(
-    repr((PARSED, sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
+    repr((sorted(PARSED), sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
           CONCEAL.pattern, JOINED.pattern, KEYFRAME, "threads 1", "audio")).encode(),
     digest_size=4).hexdigest()
 FIELD = f"damage-{RULES}"
