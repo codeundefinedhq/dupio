@@ -17,7 +17,9 @@ src/scanner/clips.py        # clips of a longer video (keyframes, exact times, s
 src/scanner/present.py      # showing groups: text lines, links, tags, the JSON report
 src/scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
 src/scanner/plan.py         # dedupe-plan.json and dedupe-report.json
-src/scanner/trashing.py     # the Trash step: re-verify every file, then move it to the macOS Trash
+src/scanner/trashing.py     # the Trash step: re-verify every file, then hand it to recycle.py
+src/scanner/recycle.py      # moving files to the system Trash or Recycle Bin
+src/scanner/platforms.py    # file locks, low priority and console encoding per system
 src/scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
 src/scanner/clipvote.py     # clip voting with numpy, from a flat keyframe index
 src/scanner/vidmatch.py     # video matching's frame test with numpy, a batch of videos at a time
@@ -81,6 +83,25 @@ Every check that guards a removal fails safe: when it cannot answer, the file st
 
 The user can still choose: ticking a copy in the app is their decision and is carried out.
 
+## Platforms
+
+Everything that differs between systems sits in a few places:
+
+| What                     | macOS                                    | Linux           | Windows                                | Where                   |
+| ------------------------ | ---------------------------------------- | --------------- | -------------------------------------- | ----------------------- |
+| Trash                    | Finder (`~/.Trash` if it can't be asked) | `gio trash`     | `IFileOperation`                       | `recycle.py`            |
+| File locks, low priority | `flock`, `nice`                          | `flock`, `nice` | `msvcrt.locking`, below-normal class   | `platforms.py`          |
+| Matching workers         | forked                                   | forked          | spawned, each with a copy of the index | `runtime.shared_pool()` |
+| Python the app runs      | `python3`, Homebrew and python.org first | `python3`       | `python`                               | `src/app/main.ts`       |
+| Cancel                   | SIGINT to the process group              | the same        | `taskkill /T /F`                       | `src/app/main.ts`       |
+| Thumbnails               | `qlmanage`                               | ffmpeg          | ffmpeg                                 | `thumbCommand()`        |
+
+- **Windows never deletes for good.** With "allow undo" alone, Windows deletes outright what the Recycle Bin can't hold (network or removable drive, file too big). The progress sink in `recycle.py` refuses such an item before it is touched.
+- **No fallback on Linux.** Moving a file into a folder of our own would not be the desktop's Trash, so without `gio` the file stays.
+- **Windows Cancel is a hard stop**: there is no SIGINT to send. The cache is written by rename, so it can't be corrupted; only what was read since the last periodic save is read again.
+- **On Windows** the cache's `ctime` is the creation time, so an edit that keeps size and modification time is not noticed by the caches. The Trash step still re-reads every file.
+- **No dictionary file** (Windows, some Linux installs): names are compared by the other naming rules only.
+
 ## window.api (src/app/preload.ts)
 
 | Call                                       | Does                                                                                                                            |
@@ -91,8 +112,8 @@ The user can still choose: ticking a copy in the app is their decision and is ca
 | `cancel()`                                 | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
 | `saveChoices({ticks, view, folds})`        | stores `{path: ticked}`, the folded groups and the view settings in the report                                                  |
 | `del(choice)`                              | `{groupIndex: {keep, remove}}` → plan → Trash                                                                                   |
-| `thumb(path)`                              | Quick Look thumbnail PNG path, cached; newest request first                                                                     |
-| `open(path)`, `reveal(path)`, `copy(text)` | default app, Finder, clipboard                                                                                                  |
+| `thumb(path)`                              | thumbnail PNG path, cached; newest request first                                                                                |
+| `open(path)`, `reveal(path)`, `copy(text)` | default app, file manager, clipboard                                                                                            |
 
 ## Report Format (dedupe-report.json)
 

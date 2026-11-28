@@ -17,6 +17,7 @@ One command runs every check side by side and prints one line each, with the ful
 - **README screenshots**: `npm run screenshots` opens the dev app (headed, port 9333, the repo-local cache), scans `samples/` with clips on and saves `results`, `videos` and `options` in light and dark into `screenshots/`. The folder box is set to `~/Pictures` before the shots so no home path is published. Retake them after a visible UI change.
 - **The UI test is a snapshot.** After a deliberate UI change, `node tools/test_ui.mts --update` writes the new states; read the diff of `tools/ui.expected.txt` before committing it. A bug the safety net hides (one copy is always kept) changes nothing visible, so the steps aim at what the user would see. Checked: a planted bug that let auto-tick take mirrored copies failed 14 of 28 steps.
 - **Headless by design.** The suite opens its window hidden (`DEDUPE_HIDDEN=1`, timers unthrottled) on port 9339, so it never drives a window someone is using. Checking a change by eye stays headed (Driving the app, below).
+- **Every system**: `.github/workflows/test.yml` runs the tests, a real Trash round trip (`tools/verify_trash.py`) and the build on macOS (Intel and Apple Silicon), Linux (x64 and arm64) and Windows. With `CI` set, the UI test does not compare file sizes, which differ between ffmpeg builds.
 - **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too.
 - **Needs** `npm run samples` and `tools/make_clipset.sh` once; both write into git-ignored folders.
 

@@ -6,13 +6,13 @@
 </h1>
 
 <p align="center">
-  <b>Find duplicate files, photos and videos on your Mac, even the ones that aren't byte-for-byte copies.</b><br />
+  <b>Find duplicate files, photos and videos on your computer, even the ones that aren't byte-for-byte copies.</b><br />
   Re-encoded, resized, converted, mirrored, trimmed, or a clip cut from a longer video: Dupio finds them, picks the best copy to keep, and moves the rest to the Trash.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" /></a>
-  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" />
+  <img alt="Platforms: macOS, Linux, Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" />
   <img alt="Python 3" src="https://img.shields.io/badge/python-3-3776AB.svg" />
   <img alt="Electron" src="https://img.shields.io/badge/app-Electron-47848F.svg" />
 </p>
@@ -36,7 +36,7 @@ Most duplicate finders only catch files with identical bytes. Real libraries are
 
 ## It never deletes anything
 
-- **Everything goes to the macOS Trash.** Finder's _Put Back_ restores any file.
+- **Everything goes to the Trash** (the Recycle Bin on Windows), where you can restore it. A file that can't be trashed, such as one on a network drive with no bin, stays where it is.
 - **You decide.** Dupio ticks only what it is sure about: identical bytes, or a near-certain match with the same sound. Everything else waits for you.
 - **It checks again before trashing.** Each file is compared with what was scanned; a file that changed since is left alone.
 - **It keeps the best copy.** It prefers the sharpest, undamaged, best-named file in the folder you'd expect it in.
@@ -50,14 +50,26 @@ Most duplicate finders only catch files with identical bytes. Real libraries are
 
 ### 1. Install what it needs
 
-You need macOS, [Homebrew](https://brew.sh), Node.js and Python 3.
+You need Node.js 24, Python 3 with numpy, and ffmpeg.
+
+**macOS** (Intel and Apple Silicon), with [Homebrew](https://brew.sh):
 
 ```bash
 brew install node python ffmpeg
+python3 -m pip install numpy
 ```
 
+**Linux** (Ubuntu or Debian; get Node.js from [nodejs.org](https://nodejs.org)):
+
 ```bash
-python3 -m pip install numpy
+sudo apt install python3 python3-numpy ffmpeg libglib2.0-bin
+```
+
+**Windows**, in PowerShell (tick "Add python.exe to PATH" if the installer asks):
+
+```powershell
+winget install OpenJS.NodeJS.LTS Python.Python.3.13 Gyan.FFmpeg
+python -m pip install numpy
 ```
 
 ### 2. Get Dupio
@@ -92,7 +104,17 @@ Your ticks are saved with the results (`dedupe-report.json` in the scanned folde
 npm run build
 ```
 
-The app is written to `dist/Dupio-darwin-x64/Dupio.app`. Drag it to Applications. It still uses the `python3` and `ffmpeg` installed above.
+The app is written to `dist/Dupio-<system>-<chip>/`: `Dupio.app` on macOS (drag it to Applications), `Dupio` on Linux, `Dupio.exe` on Windows. It still uses the Python, numpy and ffmpeg installed above. `npm run build -- --arch=universal` on a Mac makes one app for Intel and Apple Silicon.
+
+The apps are not signed with a developer certificate. A copy you download from somewhere else is held back on first start: on macOS allow it under System Settings → Privacy & Security, on Windows choose _More info → Run anyway_.
+
+### What differs by system
+
+|                     | macOS                | Linux               | Windows                              |
+| ------------------- | -------------------- | ------------------- | ------------------------------------ |
+| Removed files go to | Trash                | Trash (`gio trash`) | Recycle Bin                          |
+| Thumbnails          | Quick Look: any file | videos and images   | videos and images                    |
+| Cancel              | saves what was read  | saves what was read | keeps what was saved during the scan |
 
 ## Options
 
@@ -106,7 +128,7 @@ The app is written to `dist/Dupio-darwin-x64/Dupio.app`. Drag it to Applications
 | **Skip small files**             | Ignore videos, images or other files under a size.                                                        |
 | **Video / Image strictness**     | Lower numbers match only closer copies.                                                                   |
 | **Same-folder copies**           | Which copy to keep when both sit in the same folder (for example the more readable name).                 |
-| **High performance**             | Uses every core. Turn it off to keep the Mac responsive while it scans.                                   |
+| **High performance**             | Uses every core. Turn it off to keep the computer responsive.                                             |
 | **Find clips in longer videos**  | Finds a short video cut out of a longer one. Slower: it reads every video's keyframes.                    |
 | **Also find cropped clips**      | Finds clips cropped off-centre or re-cut to 9:16 or square, placed by their sound. Slower still.          |
 | **Check every frame for damage** | Decodes all of each video it would keep, not only its keyframes, to catch damage in between. Much slower. |

@@ -4,12 +4,12 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Report a bug or ask for a feature
 
-Open an [issue](https://github.com/codeundefinedhq/dupio/issues/new/choose) and pick a template. For a bug, include your macOS version, the steps, and the scan log (**Log** in the app). Leave out paths or names you don't want public.
+Open an [issue](https://github.com/codeundefinedhq/dupio/issues/new/choose) and pick a template. For a bug, include your system and its version, the steps, and the scan log (**Log** in the app). Leave out paths or names you don't want public.
 
 ## Set up
 
 ```bash
-brew install node python ffmpeg
+brew install node python ffmpeg   # Linux and Windows: see the README
 python3 -m pip install numpy
 npm install
 npm run samples      # test duplicates in samples/

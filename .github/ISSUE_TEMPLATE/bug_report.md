@@ -15,7 +15,7 @@ labels: bug
 
 **Setup**
 
-- macOS version:
+- System and version (macOS, Linux, Windows) and chip:
 - Dupio version or commit:
 - Scan type (Videos + Images, Videos, Images, Other files) and options turned on:
 
