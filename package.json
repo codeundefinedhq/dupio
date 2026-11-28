@@ -31,7 +31,8 @@
     "format": "prettier --write .",
     "typecheck": "pyright && tsc -p . --noEmit && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.tools.json",
     "test": "node tools/test.mts",
-    "test:full": "node tools/test.mts --full"
+    "test:full": "node tools/test.mts --full",
+    "screenshots": "npm run compile && node tools/screenshots.mts"
   },
   "type": "commonjs",
   "devDependencies": {
