@@ -538,7 +538,10 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
             homes = [c for c in contained[ai] if c[0] not in removed and c[0] not in bad]
             if not homes:
                 continue
-            bi, off, d, mir, crop = max(homes, key=lambda c: (vids[c[0]]["dur"], -c[2]))
+            # a video it is a plain copy of beats one it is sharper than: a longer, blurrier
+            # look-alike would otherwise hold it as "both kept" and it would never be offered
+            bi, off, d, mir, crop = max(homes, key=lambda c: (not better_clip(vids[ai], vids[c[0]]),
+                                                              vids[c[0]]["dur"], -c[2]))
             start = max(0.0, off)
             clip = with_damage(vids[ai], dist=d, mirrored=mir, cropped=crop > 0,
                                at=(start, start + vids[ai]["dur"]))

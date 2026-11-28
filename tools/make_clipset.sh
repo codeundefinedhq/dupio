@@ -3,7 +3,8 @@
 # scratch/clipset-trim/ (a keeper trimmed shorter than the copy it replaces).
 # scratch/clipset-offcentre/ (crops away from the centre, found by their sound),
 # scratch/clipset-reframe/ (the whole video re-cut to 9:16 or square),
-# scratch/clipset-fewkeys/ (silent clips with one or two keyframes, read in full).
+# scratch/clipset-fewkeys/ (silent clips with one or two keyframes, read in full),
+# scratch/clipset-twohomes/ (a clip of a sharp video that a longer, blurrier video also holds).
 # tools/verify_clips.py checks what the scanner finds in both.
 set -e
 cd "$(dirname "$0")/.."
@@ -11,7 +12,7 @@ cd "$(dirname "$0")/.."
 # between runs (random noise once made one clip come and go). Not gradients: its
 # seed=4 still gives other frames each run (ffmpeg 8.1)
 ff() { ffmpeg -v error -y -fflags +bitexact "${@:1:$#-1}" -flags +bitexact "${@: -1}"; }
-mkdir -p scratch/clipset scratch/clipset-trim scratch/clipset-offcentre scratch/clipset-reframe scratch/clipset-fewkeys
+mkdir -p scratch/clipset scratch/clipset-trim scratch/clipset-offcentre scratch/clipset-reframe scratch/clipset-fewkeys scratch/clipset-twohomes
 cd scratch/clipset
 # 20 scenes of 6 s from different sources, so it has scene cuts
 srcs=("testsrc2=size=1280x720:rate=25" "mandelbrot=size=1280x720:rate=25:start_scale=2" "cellauto=size=1280x720:rate=25:rule=30:seed=1"
@@ -71,4 +72,12 @@ cp ../clipset/long.mp4 .
 ff -ss 40 -t 8 -i long.mp4 -an -c:v libx264 -crf 14 -x264-params keyint=300:scenecut=0 k1_8s_one_key.mp4 &
 ff -ss 75 -t 15 -i long.mp4 -an -vf scale=960:540 -c:v libx264 -x264-params keyint=200:scenecut=0 k2_15s_two_keys.mp4 &
 ff -ss 101 -t 7 -i long.mp4 -an -vf hflip -c:v libx264 -crf 12 -x264-params keyint=300:scenecut=0 k3_7s_one_key_mirrored.mp4 &
+wait
+# a plain copy of part of source.mp4; wider.mp4 holds the same footage, longer but
+# smaller, so the clip is sharper than it: the clip belongs to source.mp4
+cd ../clipset-twohomes
+# silent: cutting long.mp4's AAC mid-stream leaves broken audio, which the damage check rejects
+ff -ss 20 -t 30 -i ../clipset/long.mp4 -an -c:v libx264 -crf 20 -g 50 source.mp4
+ff -ss 20 -t 60 -i ../clipset/long.mp4 -an -vf scale=640:360 -c:v libx264 -crf 26 -g 50 wider.mp4 &
+ff -ss 8 -t 12 -i source.mp4 -an -c:v libx264 -crf 20 -g 50 piece.mp4 &
 wait

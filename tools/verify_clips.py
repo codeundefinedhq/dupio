@@ -12,7 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCRATCH = os.path.join(ROOT, "scratch")
-# set -> {clip: (container, start s, mirrored)}; a clip missing here must not be found
+# set -> {clip: (container, start s, mirrored[, sharper])}; a clip missing here must not be
+# found. Sharper (default False): the clip is the better copy, listed to keep beside its container
 EXPECT = {
     "clipset": {
         "c1_plain.mp4": ("long.mp4", 30, False),
@@ -45,8 +46,10 @@ EXPECT = {
     "clipset-fewkeys": {
         "k1_8s_one_key.mp4": ("long.mp4", 40, False),
         "k2_15s_two_keys.mp4": ("long.mp4", 75, False),
-        "k3_7s_one_key_mirrored.mp4": ("long.mp4", 101, True),
+        "k3_7s_one_key_mirrored.mp4": ("long.mp4", 101, True, True),
     },
+    # piece is also inside wider.mp4, which is longer but blurrier: it goes to source.mp4
+    "clipset-twohomes": {"piece.mp4": ("source.mp4", 8, False), "source.mp4": ("wider.mp4", 0, False, True)},
 }
 
 
@@ -63,7 +66,8 @@ def scan(folder, cache):
 
 
 def clips(report):
-    return {os.path.basename(f["path"]): (os.path.basename(g["keep"]), f["clip_at"][0], f["mirrored"])
+    """{clip: (container, start, mirrored, sharper)}; a sharper clip is listed to keep, not to trash."""
+    return {os.path.basename(f["path"]): (os.path.basename(g["keep"]), f["clip_at"][0], f["mirrored"], bool(f.get("sharper")))
             for g in report["groups"] for f in g["remove"] if f.get("clip_at")}
 
 
@@ -100,7 +104,8 @@ for name, expect in EXPECT.items():
         print(f"BAD  {name}: the second scan found something else than the first")
     for clip in sorted(set(expect) | set(found)):
         want, got = expect.get(clip), found.get(clip)
-        ok = got is not None and want is not None and got[0] == want[0] and abs(got[1] - want[1]) <= 1.0 and got[2] == want[2]
+        ok = (got is not None and want is not None and got[0] == want[0] and abs(got[1] - want[1]) <= 1.0
+              and got[2] == want[2] and got[3] == (want[3] if len(want) > 3 else False))
         wrong += not ok
         print(f"{'ok ' if ok else 'BAD'}  {name}/{clip:26} want {want}  got {got}")
     print(f"     {name}: {'cold' if FULL else 'matching'} {t_cold:.1f} s, warm {t_warm:.1f} s")
