@@ -1,0 +1,1042 @@
+// typed as inputs so .value, .checked and .dataset check; every id and class is
+// fixed in index.html or the HTML built below
+const $ = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ (document.getElementById(id))
+/** @param {string} sel @param {ParentNode} [root] */
+const $$ = (sel, root = document) => /** @type {HTMLInputElement[]} */ ([...root.querySelectorAll(sel)])
+/** the nearest match for `sel` from where an event happened @param {Event} e @param {string} sel */
+const up = (e, sel) => /** @type {HTMLInputElement | null} */ (/** @type {Element} */ (e.target).closest(sel))
+/** @typedef {{ path: string, size: number, best: boolean, r: Removal | null }} FileInfo */
+/** @typedef {(n: number, folded: boolean) => number} Est */
+/** @typedef {{ tile: number, width: number, cols: number, tileH: number, gap: number, head: number, folded: number }} Meas */
+const ESC = /** @type {Record<string, string>} */ ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })
+const esc = (/** @type {unknown} */ s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
+const human = (/** @type {number} */ n) => {
+  const u = ["B", "KB", "MB", "GB", "TB"]
+  let i = 0
+  while (n >= 1024 && i < 4) {
+    n /= 1024
+    i++
+  }
+  return (i ? n.toFixed(1) : n) + " " + u[i]
+}
+const ICON = (/** @type {string} */ p) =>
+  /\.(mp4|m4v|mov|mkv|avi|wmv|flv|webm|mpe?g|3gp|ts|mts|m2ts|vob|ogv)$/i.test(p)
+    ? "🎬"
+    : /\.(jpe?g|png|gif|bmp|webp|tiff?|heic|heif|avif)$/i.test(p)
+      ? "🖼"
+      : "📄"
+/** @type {Report | null} */
+let report = null,
+  busy = false
+/** @type {number | undefined} */
+let toastT
+// the results on screen, for code that only runs while some are shown
+const shown = () => {
+  if (!report) throw new Error("no results shown")
+  return report
+}
+/** @param {string} msg */
+function toast(msg) {
+  const t = $("toast")
+  t.textContent = msg
+  t.hidden = false
+  clearTimeout(toastT)
+  toastT = setTimeout(() => (t.hidden = true), 3500)
+}
+
+// log lines arrive in batches; keep the last LOG_MAX and redraw once per frame
+const LOG_MAX = 2000
+/** @type {string[]} */
+let logLines = [],
+  logDirty = false
+api.onLog((lines) => {
+  logLines.push(...lines)
+  if (logLines.length > LOG_MAX) logLines = logLines.slice(-LOG_MAX)
+  if (!logDirty) {
+    logDirty = true
+    requestAnimationFrame(drawLog)
+  }
+})
+function drawLog() {
+  logDirty = false
+  if ($("log").hidden) return
+  const el = $("log")
+  el.textContent = logLines.join("\n")
+  el.scrollTop = el.scrollHeight
+}
+function clearLog() {
+  logLines = []
+  $("log").textContent = ""
+}
+$("logbtn").onclick = () => {
+  $("log").hidden = !$("log").hidden
+  $("logbtn").classList.toggle("on", !$("log").hidden)
+  drawLog()
+}
+$("types").addEventListener("click", (e) => {
+  const b = up(e, "button")
+  if (!b || busy) return
+  $$("button", $("types")).forEach((x) => x.classList.toggle("on", x === b))
+  applyTypes()
+})
+// options that only apply to videos (or only to images) are greyed out on the other tab
+function applyTypes() {
+  const t = $$(".on", $("types"))[0].dataset.t ?? ""
+  const vid = t.includes("video"),
+    img = t.includes("image")
+  ;["clips", "minvid", "vd"].forEach((id) => ($(id).disabled = !vid))
+  ;["minimg", "id"].forEach((id) => ($(id).disabled = !img))
+  $("minsize").disabled = !$("other").checked
+}
+$("other").addEventListener("change", applyTypes)
+applyTypes()
+$("optbtn").onclick = () => {
+  $("opts").hidden = !$("opts").hidden
+  $("optbtn").classList.toggle("on", !$("opts").hidden)
+}
+
+// progress: the latest update is drawn once per frame, however fast lines arrive
+/** @type {Progress | null} */
+let pending = null,
+  scanRoot = ""
+api.onProgress((p) => {
+  if (!pending) requestAnimationFrame(drawProgress)
+  pending = p
+})
+function drawProgress() {
+  const p = pending
+  pending = null
+  if (!p || !busy) return
+  $("pphase").textContent = p.phase
+  const known = p.total > 0
+  const pct = known ? Math.min(100, Math.floor((p.n / p.total) * 100)) : 0
+  $("pcount").textContent = known ? `${p.n.toLocaleString()} / ${p.total.toLocaleString()} · ${pct}%` : p.n ? `${p.n.toLocaleString()} files` : ""
+  $("pfill").classList.toggle("indet", !known)
+  $("pfill").style.width = pct + "%"
+  const r = scanRoot.replace(/\/$/, "") + "/"
+  $("pfile").textContent = p.file ? (p.file.startsWith(r) ? p.file.slice(r.length) : p.file) : ""
+}
+
+/** @param {boolean} b */
+function setBusy(b) {
+  busy = b
+  $("prog").hidden = !b
+  if (b) {
+    $("pphase").textContent = "Starting…"
+    $("pcount").textContent = ""
+    $("pfile").textContent = ""
+    $("pfill").style.width = "0"
+    $("pfill").classList.add("indet")
+  }
+  $("scan").disabled = b
+  $("cancel").disabled = !b
+  $("cancel").hidden = !b
+  $("cancel").textContent = "Cancel"
+  $("pick").disabled = b
+  updateSum()
+}
+
+// the settings a scan used are saved with its results and restored on load
+const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "perf", "all", "thr", "sure", "sort"]
+function getSettings() {
+  /** @type {UiSettings} */
+  const o = { types: $$(".on", $("types"))[0].dataset.t ?? "" }
+  SETTINGS.forEach((id) => (o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value))
+  return o
+}
+/** @param {UiSettings | undefined} o */
+function applySettings(o) {
+  if (!o) return
+  SETTINGS.forEach((id) => {
+    if (id in o) $(id).type === "checkbox" ? ($(id).checked = !!o[id]) : ($(id).value = String(o[id]))
+  })
+  const tab = $$(":scope > *", $("types")).find((b) => b.dataset.t === o.types)
+  if (tab) $$("button", $("types")).forEach((x) => x.classList.toggle("on", x === tab))
+  applyTypes()
+}
+const DEFAULTS = getSettings() // as the page first loads: what "Start fresh" goes back to
+
+// choosing a folder that was scanned before offers its saved results.
+// Returns 'new' (never scanned), 'loaded', 'fresh', or nothing (cancelled/failed).
+/** @param {string} root */
+async function chose(root) {
+  if (!root || busy) return
+  const r = await api.saved(root)
+  if ("error" in r) {
+    toast(r.error)
+    return
+  }
+  if ("none" in r) return "new"
+  if ("report" in r) {
+    clearLog()
+    applySettings(r.report.ui)
+    missing = new Set(r.missing || [])
+    show(r.report, "Loaded saved results.")
+    const gone = shown().groups.filter((g, gi) => groupOff(gi)).length
+    toast(
+      `Loaded saved results${r.report.ui ? " and their settings" : ""}` +
+        (gone ? ` · ${gone} group${gone === 1 ? "" : "s"} already cleaned up or changed` : ""),
+    )
+    return "loaded"
+  } else if ("fresh" in r) {
+    clearLog()
+    report = null
+    ticks = new Map()
+    missing = new Set()
+    applySettings(DEFAULTS)
+    $("out").innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>'
+    updateSum()
+    toast("Folder ready · default settings")
+    return "fresh"
+  }
+}
+$("pick").onclick = async () => {
+  const p = await api.pick()
+  if (p) {
+    $("root").value = p
+    chose(p)
+  }
+}
+$("root").addEventListener("change", () => chose($("root").value.trim()))
+// one click is enough: the button waits while the scan saves what it has
+$("cancel").onclick = () => {
+  $("cancel").disabled = true
+  $("cancel").textContent = "Stopping…"
+  api.cancel()
+}
+
+/** @param {Report | null} rep @param {string} msg */
+function show(rep, msg) {
+  report = rep
+  // saved folds by group number: the report keeps its group order (see the plan)
+  const sf = rep?.folds
+  foldAll = sf?.all === true
+  folds = new Set((Array.isArray(sf?.flip) ? sf.flip : []).filter((gi) => Number.isInteger(gi) && gi >= 0 && gi < (rep?.groups.length ?? 0)))
+  foldLabel()
+  if (report) autoZoom(report.groups.reduce((n, g) => n + nFiles(g), 0))
+  if (!report) {
+    $("out").innerHTML = '<div class="empty">No duplicates found.</div>'
+    updateSum()
+    return
+  }
+  ticks = new Map()
+  render(true)
+  if (report.ticks) restoreTicks(report.ticks)
+}
+
+$("scan").onclick = () => scan()
+async function scan() {
+  let root = $("root").value.trim()
+  // no folder yet: Scan asks for one, then scans it (unless its saved results
+  // were loaded instead, or the picker / saved-results prompt was cancelled)
+  if (!root) {
+    const p = await api.pick()
+    if (!p) return
+    $("root").value = root = p
+    const r = await chose(p)
+    if (r !== "new" && r !== "fresh") return
+  }
+  scanRoot = root
+  const flags = [
+    "--min-size",
+    $("minsize").value || "0",
+    "--min-video-size",
+    $("minvid").value || "0",
+    "--min-image-size",
+    $("minimg").value || "0",
+    "--video-distance",
+    $("vd").value,
+    "--image-distance",
+    $("id").value,
+    "--same-folder",
+    $("sf").value,
+  ]
+  const types = $$(".on", $("types"))[0].dataset.t + ($("other").checked ? ",other" : "")
+  flags.push("--types", types)
+  if ($("clips").checked && !$("clips").disabled) flags.push("--clips")
+  if (!$("perf").checked) flags.push("--gentle")
+  if ($("all").checked) flags.push("--all")
+  clearLog()
+  $("out").innerHTML = ""
+  report = null
+  ticks = new Map()
+  setBusy(true)
+  missing = new Set()
+  const r = await api.scan(root, flags, getSettings())
+  setBusy(false)
+  if ("cancelled" in r) {
+    toast("Scan cancelled")
+    return
+  }
+  if ("error" in r) {
+    toast(r.error)
+    return
+  }
+  show(r.report, "Scan finished.")
+}
+
+// how sure we are a copy is the same thing: 100% for identical bytes; for similar
+// media, picture distance against the current limit, scaled down by poor sound
+/** @param {Group} g @param {Removal} r */
+function conf(g, r) {
+  if (g.kind === "exact") return 1
+  const limit = g.media === "image" ? +$("id").value : +$("vd").value
+  let c = Math.max(0, 1 - (r.distance || 0) / (limit + 1))
+  if (r.sound != null) c *= 0.5 + 0.5 * Math.max(0, r.sound)
+  return c
+}
+const groupConf = (/** @type {Group} */ g) => (g.kind === "exact" ? 1 : Math.min(...g.remove.map((r) => conf(g, r))))
+
+const rel = (/** @type {string} */ p) => {
+  const r = shown().root.replace(/\/$/, "") + "/"
+  return p.startsWith(r) ? p.slice(r.length) : p
+}
+
+// Every file in a group has a Trash box, the suggested best one included.
+// The details line of a similar file is "1280x720  h264  0:20  4.1 MiB  1.6 Mb/s"
+// (an image: "4000x3000  jpg  2.1 MiB"). Fields that are not the same across a
+// group's copies are highlighted on every tile of it; bitrate only when it is the
+// one thing that differs.
+const FIELDS = /** @type {Record<number, string[]>} */ ({
+  6: ["Resolution", "Codec", "Length", "Size", "Bitrate", "Format"],
+  3: ["Resolution", "Format", "Size"],
+})
+const OBVIOUS = ["Length", "Resolution", "Size", "Format", "Codec", "Bitrate"] // most noticeable difference first
+const extOf = (/** @type {string} */ p) => (/\.([^./]+)$/.exec(p) || [, "?"])[1].toLowerCase()
+// a video's line gets its container (mp4, mkv, mov) added, so copies that differ
+// only there still show what differs
+/** @param {string | undefined} info @param {string} path @param {boolean} video */
+function parts(info, path, video) {
+  const a = (info || "").trim().split(/\s{2,}/)
+  if (video && a.length === 5) a.push(extOf(path))
+  return a
+}
+// exact size, for when two copies round to the same "1.7 MiB": the coarsest
+// format that still tells the group's different sizes apart
+const SIZE_FMT = [
+  (/** @type {number} */ b) => (b / 1048576).toFixed(2) + " MiB",
+  (/** @type {number} */ b) => (b / 1024).toFixed(1) + " KiB",
+  (/** @type {number} */ b) => b.toLocaleString() + " bytes",
+]
+/** @param {SimilarGroup} g */
+function sizeFmt(g) {
+  const s = sizesOf(g),
+    n = new Set(s).size
+  return SIZE_FMT.find((f) => new Set(s.map(f)).size === n) || SIZE_FMT[2]
+}
+const sizesOf = (/** @type {SimilarGroup} */ g) => [g.keep_size, ...g.remove.map((r) => r.size)]
+/** @type {WeakMap<Group, Set<number>>} */
+const diffCache = new WeakMap()
+/** @param {Group} g @returns {Set<number>} */
+function differs(g) {
+  const known = diffCache.get(g)
+  if (known) return known
+  /** @type {Set<number>} */
+  const out = new Set()
+  if (g.kind !== "exact") {
+    const video = g.media === "video"
+    const rows = [parts(g.keep_info, g.keep, video), ...g.remove.map((r) => parts(r.info, r.path, video))]
+    const n = rows[0].length
+    if (FIELDS[n] && rows.every((r) => r.length === n))
+      for (let i = 0; i < n; i++) {
+        const vals = rows.map((r) => r[i])
+        if (FIELDS[n][i] === "Bitrate")
+          continue // judged last, below
+        else if (FIELDS[n][i] === "Size") {
+          const s = sizesOf(g)
+          if (new Set(s).size > 1) out.add(i)
+        } else if (new Set(vals).size > 1) out.add(i)
+      }
+    // bitrate only matters when nothing else tells the copies apart
+    const bi = FIELDS[n] ? FIELDS[n].indexOf("Bitrate") : -1
+    if (bi >= 0 && !out.size && new Set(rows.map((r) => r[bi])).size > 1) out.add(bi)
+  }
+  diffCache.set(g, out)
+  return out
+}
+/** @param {SimilarGroup} g @param {string} info @param {string} path @param {number} bytes */
+function infoHTML(g, info, path, bytes) {
+  const p = parts(info, path, g.media === "video"),
+    dif = differs(g),
+    names = FIELDS[p.length]
+  // what differs leads, the most noticeable first; the rest keep their order
+  const idx = p.map((v, i) => i)
+  if (names) idx.sort((a, b) => +dif.has(b) - +dif.has(a) || (dif.has(a) ? OBVIOUS.indexOf(names[a]) - OBVIOUS.indexOf(names[b]) : a - b))
+  return idx
+    .map((i) => {
+      let v = p[i]
+      if (!dif.has(i) || !names) return `<span>${esc(v)}</span>` // span: a value never splits over two lines
+      if (names[i] === "Size") v = sizeFmt(g)(bytes)
+      return `<span class="dif" title="${names[i]} differs between the copies in this group">${esc(v)}</span>`
+    })
+    .join(" · ")
+}
+
+// Trashing every copy of a group is allowed; the confirm step warns about it.
+/** @param {number} gi @param {number} fi */
+function tile(gi, fi) {
+  const g = shown().groups[gi],
+    f = fileOf(g, fi),
+    sim = g.kind === "similar" ? g : null
+  const exact = g.kind === "exact",
+    r = f.r,
+    p = f.path
+  const gone = isGone(p),
+    off = groupOff(gi)
+  /** @type {[string, string][]} */
+  const extra = []
+  // [text, tooltip]
+  if (r && r.mirrored) extra.push(["mirrored", "A left-right flipped copy"])
+  if (r && r.cropped) extra.push(["cropped", "Shows less of the picture than the longer video: its edges were cut off"])
+  const clip = r?.clip_at
+    ? `<span class="badge b-dist" title="Where this clip sits inside the longer video, in seconds">clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s</span>`
+    : r?.shared
+      ? `<span class="badge b-dist" title="The stretch of the first video that this one also holds, in seconds">shares ${r.shared[0].toFixed(0)}–${r.shared[1].toFixed(0)}s</span>`
+      : ""
+  const info = g.kind === "exact" ? human(g.size) : r ? r.info : g.keep_info
+  const sound = r ? r.sound : null
+  const snd = sound == null ? "" : `<span class="badge ${sound < +$("thr").value ? "b-low" : "b-ok"}">sound ${sound.toFixed(2)}</span> `
+  // 0.0 says only "same pictures", which the match % already does
+  const dist =
+    r && !exact && r.distance.toFixed(1) !== "0.0"
+      ? `<div class="tags left"><span class="badge b-dist" title="Picture difference from the kept copy: how many of 64 fingerprint bits differ on average">diff ${r.distance.toFixed(1)}</span></div>`
+      : ""
+  const c = r ? conf(g, r) : null
+  const damage = f.best ? sim?.keep_damage : r?.damage
+  const unchecked = f.best && sim && !sim.hold && !sim.keep_checked
+  const bad = damage
+    ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
+    : unchecked
+      ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>'
+      : ""
+  const cb = c == null ? "" : `<div class="tags top"><span class="badge b-conf ${c < 0.7 ? "lo" : ""}">match ${Math.round(c * 100)}%</span></div>`
+  return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
+    <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
+      ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.hold && !sim.overlap ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}</div>${cb}${dist}</div>
+    <div class="meta">
+      <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
+      <div class="info">${[info ? (g.kind === "exact" ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
+    </div>
+    <div class="acts">
+      ${gone ? "" : '<button data-a="open">Open</button><button data-a="reveal">Finder</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
+      ${gone || off ? "" : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
+
+    </div></div>`
+}
+
+// Ticks live here, not in the checkboxes, which are redrawn on every re-sort.
+/** @type {Map<string, boolean>} */
+let ticks = new Map()
+/** @type {number[]} */
+let order = []
+/** @type {Set<string>} */
+let missing = new Set()
+// folded groups: foldAll is the default (set by Collapse/Expand all), folds holds
+// the groups toggled one by one away from it; kept across re-sorts, reset per report
+let foldAll = false
+/** @type {Set<number>} */
+let folds = new Set()
+const isFolded = (/** @type {number} */ gi) => foldAll !== folds.has(gi)
+/** @param {HTMLElement} sec @param {number} gi */
+function setFold(sec, gi) {
+  const f = isFolded(gi)
+  sec.classList.toggle("collapsed", f)
+  sec.querySelector(".fold")?.setAttribute("aria-expanded", String(!f))
+  if (report) guessStyle(sec, sizeGuess())
+}
+const keepOf = (/** @type {Group} */ g) => [g.keep].flat()
+const isGone = (/** @type {string} */ p) => missing.has(p)
+// dataset values come as strings, loop indexes as numbers: both make the same key
+const key = (/** @type {number | string} */ gi, /** @type {number | string} */ fi) => gi + ":" + fi
+// a group's files: the suggested keeper(s) first, then the suggested removals
+const nFiles = (/** @type {Group} */ g) => keepOf(g).length + g.remove.length
+const biggest = (/** @type {Group} */ g) => (g.kind === "exact" ? g.size : Math.max(g.keep_size, ...g.remove.map((r) => r.size)))
+/** @param {Group} g @param {number} fi @returns {FileInfo} */
+function fileOf(g, fi) {
+  if (g.kind === "exact") return { path: [...g.keep, ...g.remove][fi], size: g.size, best: fi < g.keep.length, r: null }
+  if (fi === 0) return { path: g.keep, size: g.keep_size, best: true, r: null }
+  const r = g.remove[fi - 1]
+  return { path: r.path, size: r.size, best: false, r }
+}
+/** @param {(g: Group, gi: number, fi: number, f: FileInfo) => void} fn */
+function eachFile(fn) {
+  shown().groups.forEach((g, gi) => {
+    for (let fi = 0; fi < nFiles(g); fi++) fn(g, gi, fi, fileOf(g, fi))
+  })
+}
+const present = (/** @type {Group} */ g, /** @type {number} */ gi) => [...Array(nFiles(g)).keys()].filter((fi) => !isGone(fileOf(g, fi).path))
+// nothing to clean up when fewer than two copies are still there
+const groupOff = (/** @type {number} */ gi) => present(shown().groups[gi], gi).length < 2
+const usable = (/** @type {number} */ gi, /** @type {number} */ fi) => !groupOff(gi) && !isGone(fileOf(shown().groups[gi], fi).path)
+const keepsOne = (/** @type {number} */ gi) => present(shown().groups[gi], gi).some((fi) => !ticks.get(key(gi, fi)))
+
+// the Sort buttons stand in for the hidden select, which the saved settings use
+function syncSort() {
+  $$("button", $("sortseg")).forEach((b) => b.classList.toggle("on", b.dataset.s === $("sort").value))
+}
+$("sortseg").addEventListener("click", (e) => {
+  const b = up(e, "button")
+  if (!b) return
+  $("sort").value = b.dataset.s ?? ""
+  syncSort()
+  if (report) {
+    render(false)
+    saveChoices()
+  }
+})
+/** @param {boolean} retick */
+function render(retick) {
+  syncSort()
+  if (retick || !ticks.size) autoTick(false)
+  const groups = shown().groups
+  order = groups.map((g, gi) => gi)
+  const by = $("sort").value
+  // name sorts by text, the others by number
+  /** @type {Record<string, (g: Group) => [any, number]>} */
+  const sorts = {
+    conf: (g) => [-groupConf(g), -g.reclaimable],
+    bytes: (g) => [-g.reclaimable, 0],
+    biggest: (g) => [-biggest(g), -g.reclaimable],
+    count: (g) => [-nFiles(g), -g.reclaimable],
+    name: (g) => [rel(keepOf(g)[0]).toLowerCase(), 0],
+  }
+  const keys = order.map((gi) => sorts[by](groups[gi]))
+  order.sort((a, b) => {
+    const ka = keys[a],
+      kb = keys[b]
+    return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1]
+  })
+  // every group is in the page at once, so the scrollbar is the real length;
+  // content-visibility skips laying out groups off screen, and each one's
+  // estimated height stands in until it is first drawn
+  const est = sizeGuess()
+  io.disconnect()
+  far.disconnect() // let the old tiles go
+  $("out").innerHTML = order.map((gi, pos) => groupHTML(gi, pos, est)).join("")
+  syncTiles()
+  loadThumbs()
+  requestAnimationFrame(calibrate)
+  setTimeout(calibrate, 300) // again once the first groups are fully laid out
+}
+// height of a group before it is drawn (contain-intrinsic-size: the content box,
+// so no padding or border): the header plus rows of tiles. A first guess from
+// the zoom and window width, then measured from a drawn group (calibrate), so
+// the scrollbar barely moves as groups come into view.
+/** @type {Meas | null} */
+let meas = null
+/** @param {number} tile @param {number} width @returns {Meas} */
+function firstGuess(tile, width) {
+  const compact = tile < 210,
+    gap = compact ? 8 : 12
+  return {
+    tile,
+    width,
+    cols: Math.max(1, Math.floor((width + gap) / (tile + gap))),
+    tileH: tile * 0.625 + (compact ? 60 : 105),
+    gap,
+    head: 34 + (compact ? 8 : 12),
+    folded: 34,
+  }
+}
+function sizeGuess() {
+  const tile = +$("zoom").value || 240,
+    compact = tile < 210,
+    gap = compact ? 8 : 12
+  const width = Math.max(200, $("out").clientWidth - 36 - 2 * (compact ? 10 : 14) - 2)
+  const m = meas && meas.tile === tile && meas.width === width ? meas : firstGuess(tile, width)
+  /** @type {Est} */
+  return (n, folded) => {
+    const rows = Math.ceil(n / m.cols)
+    return folded ? m.folded : m.head + rows * m.tileH + (rows - 1) * m.gap
+  }
+}
+/** @param {HTMLElement} sec @param {Est} est */
+function guessStyle(sec, est) {
+  const g = shown().groups[+(sec.dataset.g ?? 0)]
+  sec.style.containIntrinsicSize = `auto ${est(nFiles(g), sec.classList.contains("collapsed")).toFixed(2)}px`
+}
+// measure one drawn open group (and a folded one, if any), then re-guess all
+const hOf = (/** @type {Element} */ el) => el.getBoundingClientRect().height // fractional, unlike offsetHeight
+const contentH = (/** @type {Element} */ el) => {
+  const c = getComputedStyle(el)
+  return hOf(el) - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - parseFloat(c.borderTopWidth) - parseFloat(c.borderBottomWidth)
+}
+function calibrate() {
+  if (!report) return
+  const tile = +$("zoom").value || 240
+  const width = Math.max(200, $("out").clientWidth - 36 - 2 * (tile < 210 ? 10 : 14) - 2)
+  const open = $$("#out .g:not(.collapsed):not(.off)").find((s) => $$(".f", s)[0]?.offsetHeight)
+  const shut = $$("#out .g.collapsed:not(.off)").find((s) => s.offsetHeight)
+  if (!open && !shut) return
+  const prev = meas && meas.tile === tile && meas.width === width ? meas : null
+  const m = { ...(prev || firstGuess(tile, width)) }
+  if (open) {
+    const files = $$(".files", open)[0],
+      cs = getComputedStyle(files)
+    m.cols = cs.gridTemplateColumns.split(" ").length
+    m.tileH = hOf($$(".f", files)[0])
+    m.gap = parseFloat(cs.rowGap) || 0
+    m.head = contentH(open) - hOf(files)
+  }
+  if (shut) m.folded = contentH(shut)
+  meas = m
+  const est = sizeGuess()
+  $$("#out .g").forEach((s) => guessStyle(s, est))
+  if (holding) keepAnchor()
+}
+
+/** @param {number} gi @param {number} pos @param {Est | null} est */
+function groupHTML(gi, pos, est) {
+  const g = shown().groups[gi]
+  const exact = g.kind === "exact"
+  const title = exact
+    ? "Identical files"
+    : g.overlap
+      ? "Videos that share part of their footage · both kept"
+      : g.hold
+        ? "Sharper clip of a longer video · both kept"
+        : g.remove.some((r) => r.clip_at)
+          ? "Clips cut from a longer video"
+          : `Similar ${g.media}s`
+  const off = groupOff(gi)
+  const why = "Nothing to clean up: fewer than two of these copies still exist."
+  const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi))
+  const fold = isFolded(gi)
+  const guess = est ? ` style="contain-intrinsic-size: auto ${Math.round(est(nFiles(g), fold))}px"` : ""
+  return `<section class="g ${off ? "off" : ""} ${fold ? "collapsed" : ""}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ""}
+    <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
+      <span class="wipetag">Whole group goes to Trash</span>
+      ${off ? "" : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
+    <div class="files">${files.join("")}</div></section>`
+}
+
+// sure enough to tick without asking: identical bytes always; a similar copy
+// only with a match at the "Auto-tick match" level, sound that agrees (when there
+// is sound), not mirrored or cropped, and not a sharper clip of a longer video; nothing in
+// a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
+/** @param {Group} g @param {FileInfo} f */
+function sure(g, f) {
+  if (g.kind === "exact" || !f.r) return true
+  if (g.hold || g.keep_damage || !g.keep_checked) return false // hold: a keep-both group
+  const r = f.r
+  return !r.sharper && !r.mirrored && !r.cropped && conf(g, r) * 100 >= +$("sure").value && !(r.sound != null && r.sound < +$("thr").value)
+}
+// automatic choice for one group: keep the best copy, trash the others we are
+// sure of; if the best copy is gone, keep the best one still there
+/** @param {number} gi */
+function autoGroup(gi) {
+  const g = shown().groups[gi]
+  for (let fi = 0; fi < nFiles(g); fi++) {
+    const f = fileOf(g, fi)
+    ticks.set(key(gi, fi), !f.best && usable(gi, fi) && sure(g, f))
+  }
+  if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
+}
+function autoTick(sync = true) {
+  ticks = new Map()
+  shown().groups.forEach((g, gi) => autoGroup(gi))
+  if (sync) syncTiles()
+}
+// "Tick all" ticks every suggested removal; the suggested keeper and every file
+// in a keep-both group (a sharper clip, shared footage) stay
+/** @param {boolean} v */
+function setAll(v) {
+  eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !(g.kind === "similar" && g.hold) && usable(gi, fi)))
+  shown().groups.forEach((g, gi) => {
+    if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
+  })
+  syncTiles()
+  saveChoices()
+}
+
+// what the user chose is saved with the results shortly after each change and put
+// back when they are loaded again: ticks by path, folded groups, the view settings
+const VIEW = ["sort", "thr", "sure"]
+/** @type {number | undefined} */
+let saveT
+function saveChoices() {
+  clearTimeout(saveT)
+  saveT = setTimeout(() => {
+    if (!report) return
+    /** @type {Record<string, boolean>} */
+    const ticked = {}
+    /** @type {UiSettings} */
+    const view = {}
+    eachFile((g, gi, fi, f) => (ticked[f.path] = !!ticks.get(key(gi, fi))))
+    VIEW.forEach((id) => (view[id] = $(id).value))
+    api.saveChoices({ ticks: ticked, view, folds: { all: foldAll, flip: [...folds] } })
+  }, 400)
+}
+/** @param {Record<string, boolean>} saved */
+function restoreTicks(saved) {
+  eachFile((g, gi, fi, f) => {
+    const v = saved[f.path]
+    if (v !== undefined) ticks.set(key(gi, fi), v && usable(gi, fi))
+  })
+  shown().groups.forEach((g, gi) => {
+    // a group left with no copy stays so only if every copy was ticked when saved;
+    // otherwise the copy kept went missing since, and the group is picked again
+    const chosen = [...Array(nFiles(g)).keys()].every((fi) => saved[fileOf(g, fi).path] === true)
+    if (!groupOff(gi) && !keepsOne(gi) && !chosen) autoGroup(gi)
+  })
+  syncTiles()
+}
+
+// make the drawn tiles match the model: red = goes to the Trash, green = stays
+function syncTiles() {
+  // a group with no copy left to keep turns red
+  $$(".g[data-g]").forEach((sec) => {
+    const gi = +(sec.dataset.g ?? 0)
+    sec.classList.toggle("wipe", !groupOff(gi) && !keepsOne(gi))
+  })
+  $$(".rm").forEach((c) => {
+    c.checked = !!ticks.get(key(c.dataset.g ?? "", c.dataset.f ?? ""))
+    const t = /** @type {HTMLElement} */ (c.closest(".f"))
+    t.classList.toggle("trash", c.checked)
+    t.classList.toggle("keep", !c.checked && !t.classList.contains("gone") && !groupOff(+(c.dataset.g ?? 0)))
+  })
+  updateSum()
+}
+
+// thumbnails load as tiles scroll into view
+// (one request per file per session: a re-sort or zoom reuses it at once)
+/** @type {Map<string, Promise<string | null>>} */
+const thumbOf = new Map()
+/** @param {HTMLElement} el @param {string | null} t */
+function paint(el, t) {
+  if (!t || !el.isConnected) return
+  el.style.backgroundImage = `url("file://${encodeURI(t)}")`
+  $$(".ico", el)[0].textContent = ""
+}
+// made only as tiles come near the screen (newest request first, in main.js),
+// and dropped again far off screen so a long list holds few decoded images
+const io = new IntersectionObserver(
+  (entries) =>
+    entries.forEach(async (e) => {
+      const el = /** @type {HTMLElement} */ (e.target),
+        p = el.dataset.thumb ?? ""
+      if (!e.isIntersecting) return
+      if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p))
+      const t = await thumbOf.get(p)
+      if (!t)
+        io.unobserve(el) // nothing to show for this file
+      else paint(el, t)
+    }),
+  { root: $("out"), rootMargin: "300px" },
+)
+const far = new IntersectionObserver(
+  (entries) =>
+    entries.forEach((e) => {
+      const el = /** @type {HTMLElement} */ (e.target)
+      if (!e.isIntersecting && el.style.backgroundImage) el.style.backgroundImage = ""
+    }),
+  { root: $("out"), rootMargin: "3000px" },
+)
+function loadThumbs() {
+  $$(".thumb[data-thumb]:not([data-seen])").forEach((t) => {
+    t.dataset.seen = "1"
+    io.observe(t)
+    far.observe(t)
+  })
+}
+
+function updateSum() {
+  $("results").hidden = !report
+  $("foot").hidden = !report && !busy
+  $("foot").classList.toggle("busy", busy)
+  if (!report) {
+    $("del").disabled = true
+    return
+  }
+  let all = 0,
+    n = 0,
+    bytes = 0
+  eachFile((g, gi, fi, f) => {
+    all++
+    if (ticks.get(key(gi, fi))) {
+      n++
+      bytes += f.size
+    }
+  })
+  const groups = report.groups.length
+  $("freed").textContent = human(bytes)
+  const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
+  $("sum").innerHTML =
+    `${groups} group${groups === 1 ? "" : "s"} · ${n} of ${all} files ticked` +
+    (wiped ? ` · <b class="wipesum" title="Click to go to each one in turn">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
+  $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to Trash` : "Move to Trash"
+  $("del").disabled = busy || !n
+}
+
+/** @param {number} gi */
+function changed(gi) {
+  const sec = $$(`.g[data-g="${gi}"]`)[0]
+  if (sec) $$(".rm", sec).forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f ?? ""))))
+  syncTiles()
+  saveChoices()
+}
+
+$("thr").onchange = $("sure").onchange = () => {
+  if (report) {
+    render(true)
+    saveChoices()
+  }
+}
+$("sort").onchange = () => report && render(false)
+$("autotick").onclick = () => {
+  if (report) {
+    autoTick()
+    saveChoices()
+  }
+}
+$("tickall").onclick = () => report && setAll(true)
+$("untick").onclick = () => report && setAll(false)
+/** @param {boolean} v */
+function foldEvery(v) {
+  if (!report) return
+  foldAll = v
+  folds = new Set()
+  // redrawn rather than toggled: groups off screen remember their old height,
+  // which would leave the scrollbar the wrong length
+  render(false)
+  saveChoices()
+}
+// tile size from the zoom slider; once moved it is remembered, otherwise
+// results with more than SMALL_AT files start at the smallest size
+const SMALL_AT = 500,
+  ZOOM_DEF = 240
+/** @type {number | null} */
+let zoomSet = null
+try {
+  zoomSet = +(localStorage.getItem("zoom") ?? 0) || null
+} catch {}
+/** @param {number} px */
+function setZoom(px) {
+  $("zoom").value = String(px)
+  $("out").style.setProperty("--tile", px + "px")
+  $("out").classList.toggle("compact", px < 210)
+}
+/** @param {number} files */
+function autoZoom(files) {
+  setZoom(zoomSet || (files > SMALL_AT ? +$("zoom").min : ZOOM_DEF))
+}
+$("zoom").oninput = () => {
+  zoomSet = +$("zoom").value
+  hold()
+  setZoom(zoomSet)
+  keepAnchor()
+  try {
+    localStorage.setItem("zoom", String(zoomSet))
+  } catch {}
+}
+// on release, redraw so groups off screen get heights for the new size
+$("zoom").onchange = () => {
+  if (!report) return
+  hold()
+  render(false)
+  keepAnchor()
+}
+// The tile (or group) at the middle of the list and how far its top sits from
+// the middle, kept by index so it survives a redraw. Taken while scrolling,
+// put back after anything that reflows the list (resize, zoom), so the view
+// stays where it was instead of drifting.
+/** @type {{ g: string | undefined, f: string | null, off: number } | null} */
+let anchor = null
+let holding = false,
+  holdT = 0,
+  anchorFrame = 0
+/** @param {HTMLElement} out */
+function middleOf(out) {
+  const r = out.getBoundingClientRect()
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+}
+function takeAnchor() {
+  const out = $("out"),
+    m = middleOf(out)
+  const el = /** @type {HTMLElement | null | undefined} */ (document.elementFromPoint(m.x, m.y)?.closest(".f, .g"))
+  anchor =
+    el && out.contains(el)
+      ? { g: /** @type {HTMLElement} */ (el.closest(".g")).dataset.g, f: el.dataset.f ?? null, off: el.getBoundingClientRect().top - m.y }
+      : null
+}
+function keepAnchor() {
+  if (!anchor) return
+  const out = $("out"),
+    sec = $$(`.g[data-g="${anchor.g}"]`, out)[0]
+  const el = anchor.f == null ? sec : sec && $$(`.f[data-f="${anchor.f}"]`, sec)[0]
+  if (el) out.scrollTop += el.getBoundingClientRect().top - middleOf(out).y - anchor.off
+}
+// call before a change that reflows the list; calibrate() re-applies the
+// anchor while holding, since its new height guesses move everything
+function hold() {
+  if (!holding && !anchor) takeAnchor()
+  if (!holding) {
+    // every frame while holding: groups near the view swap their height guess
+    // for their real height as they are drawn, which moves the anchor again
+    const pin = () => {
+      if (!holding) return
+      keepAnchor()
+      requestAnimationFrame(pin)
+    }
+    requestAnimationFrame(pin)
+  }
+  holding = true
+  clearTimeout(holdT)
+  holdT = setTimeout(() => {
+    keepAnchor()
+    holding = false
+  }, 600) // past render()'s second calibrate at 300 ms
+}
+$("out").addEventListener("scroll", () => {
+  if (holding || anchorFrame) return // our own correction is not a new position
+  anchorFrame = requestAnimationFrame(() => {
+    anchorFrame = 0
+    takeAnchor()
+  })
+})
+/** @type {number | undefined} */
+let resizeT
+addEventListener("resize", () => {
+  hold()
+  keepAnchor()
+  clearTimeout(resizeT)
+  resizeT = setTimeout(calibrate, 200)
+})
+// "N groups fully trashed" in the footer: each click goes to the next such
+// group below the middle of the list, back to the first after the last
+$("sum").addEventListener("click", (e) => {
+  if (!up(e, ".wipesum")) return
+  const secs = $$("#out .g.wipe")
+  if (!secs.length) return
+  const mid = middleOf($("out")).y
+  const next = secs.find((s) => s.getBoundingClientRect().top > mid + 1) || secs[0]
+  next.scrollIntoView({ block: "center" })
+  requestAnimationFrame(() => next.scrollIntoView({ block: "center" })) // its real height is known now
+  next.classList.remove("flash")
+  void next.offsetWidth
+  next.classList.add("flash")
+})
+// one button: collapses everything, then offers to expand everything again
+const foldLabel = () => {
+  $("foldall").textContent = foldAll ? "Expand all" : "Collapse all"
+}
+$("foldall").onclick = () => {
+  foldEvery(!foldAll)
+  foldLabel()
+}
+$("out").addEventListener("change", (e) => {
+  const c = /** @type {HTMLInputElement} */ (e.target)
+  if (!c.classList.contains("rm")) return
+  const gi = +(c.dataset.g ?? 0)
+  ticks.set(key(gi, c.dataset.f ?? ""), c.checked)
+  changed(gi)
+})
+$("out").addEventListener("keydown", (e) => {
+  const t = /** @type {HTMLElement} */ (e.target)
+  if (!t.classList?.contains("f")) return
+  if (e.key === " ") {
+    e.preventDefault()
+    const c = $$(".rm", t)[0]
+    if (c && !c.disabled) {
+      c.checked = !c.checked
+      c.dispatchEvent(new Event("change", { bubbles: true }))
+    }
+  }
+  if (e.key === "Enter") api.open(t.dataset.path ?? "")
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    // move between tiles
+    const all = $$(".g:not(.collapsed) .f[tabindex]"),
+      i = all.indexOf(/** @type {HTMLInputElement} */ (t))
+    all[Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowRight" ? 1 : -1)))]?.focus()
+  }
+})
+$("out").addEventListener("dblclick", (e) => {
+  const t = up(e, ".f")
+  if (t && !t.classList.contains("gone") && !up(e, "button, .thumb")) api.open(t.dataset.path ?? "") // the thumbnail opened on the first click
+})
+$("out").addEventListener("click", (e) => {
+  let ga = up(e, "[data-ga]")?.dataset.ga
+  // a click on a group's header (not its buttons) folds it too
+  if (!ga && up(e, ".g > h3") && !up(e, "button")) ga = "fold"
+  if (ga === "fold") {
+    const sec = /** @type {HTMLElement} */ (up(e, ".g")),
+      gi = +(sec.dataset.g ?? 0)
+    folds.has(gi) ? folds.delete(gi) : folds.add(gi)
+    saveChoices()
+    return setFold(sec, gi)
+  }
+  if (ga) {
+    const gi = +(up(e, ".g")?.dataset.g ?? 0),
+      g = shown().groups[gi]
+    if (ga === "auto") autoGroup(gi)
+    if (ga === "none" || ga === "all") for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), ga === "all" && usable(gi, fi))
+    return changed(gi)
+  }
+  const a = up(e, "[data-a]")?.dataset.a
+  const t = up(e, ".f"),
+    p = t?.dataset.path
+  // a click on the thumbnail opens the file in its default app; anywhere else on a tile
+  // toggles its Trash box; the badge and the buttons keep their own actions
+  if (!a && t && !up(e, "button, input")) {
+    if (up(e, "label.pick")) return // the label toggles its own box
+    if (up(e, ".tags")) return // badges only explain, they do nothing
+    if (up(e, ".thumb[data-thumb]")) {
+      if (e.detail === 1) api.open(p ?? "")
+      return
+    }
+    const c = $$(".rm", t)[0]
+    if (c && !c.disabled) {
+      c.checked = !c.checked
+      c.dispatchEvent(new Event("change", { bubbles: true }))
+    }
+    return
+  }
+  if (!a || !p || !t) return
+  if (a === "only") {
+    const gi = +(t.dataset.g ?? 0),
+      g = shown().groups[gi]
+    for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), fi !== +(t.dataset.f ?? -1) && usable(gi, fi))
+    return changed(gi)
+  }
+  if (a === "open") api.open(p)
+  if (a === "reveal") api.reveal(p)
+  if (a === "copy") {
+    api.copy(p)
+    toast("Copied: " + p)
+  }
+})
+
+$("del").onclick = async () => {
+  // send every group's final split: what stays and what goes to the Trash
+  let n = 0
+  /** @type {Record<number, Split>} */
+  const choice = {}
+  shown().groups.forEach((g, gi) => {
+    const c = (choice[gi] = { keep: /** @type {string[]} */ ([]), remove: /** @type {string[]} */ ([]) })
+    for (let fi = 0; fi < nFiles(g); fi++) {
+      const t = !!ticks.get(key(gi, fi))
+      ;(t ? c.remove : c.keep).push(fileOf(g, fi).path)
+      if (t) n++
+    }
+  })
+  const wiped = shown().groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
+  if (
+    !confirm(
+      `Move ${n} files to the Trash?` +
+        (wiped
+          ? `\n\n${wiped} group${wiped === 1 ? "" : "s"} will keep no copy at all: every file in ${wiped === 1 ? "it" : "them"} goes to the Trash.`
+          : ""),
+    )
+  )
+    return
+  setBusy(true)
+  $("del").disabled = true
+  const res = await api.del(choice)
+  setBusy(false)
+  report = null
+  ticks = new Map()
+  $("out").innerHTML = ""
+  toast("error" in res ? res.error : "Moved to Trash. Scan again to refresh.")
+  updateSum()
+}

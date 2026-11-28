@@ -1,6 +1,6 @@
 # App
 
-> The UI in index.html: groups, ticks, auto-tick, sorting, zoom, thumbnails, scrolling
+> The UI in index.html and app.js: groups, ticks, auto-tick, sorting, zoom, thumbnails, scrolling
 
 ## Model
 

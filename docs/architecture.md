@@ -31,10 +31,11 @@ verify.py         # damage check for the copy a similar group keeps
 filecache.py      # per-file results kept across scans; the marshal read/write every cache uses
 main.js           # Electron main process
 preload.js        # window.api bridge (contextBridge)
-index.html        # the whole UI: markup, <style>, <script>
+index.html        # the page: markup and <style>
+app.js            # the page's script (loaded by index.html; script-src 'self')
 make-samples.sh   # builds samples/ with ffmpeg
 types.d.ts          # the report, plan choices and window.api shapes, for the type check
-pyrightconfig.json, tsconfig.json   # npm run typecheck: pyright on the Python, tsc on main.js and preload.js
+pyrightconfig.json, tsconfig.json, tsconfig.app.json   # npm run typecheck: pyright on the Python, tsc on the app
 tools/bench.py    # short old-vs-new speed test on a cache slice (docs/performance.md)
 samples/          # test duplicates (git-ignored)
 screenshots/      # reference screenshots of the UI
@@ -44,15 +45,15 @@ dist/             # npm run build output (git-ignored)
 ## Data Flow
 
 ```
-index.html ──api.scan──▶ main.js ──spawn──▶ python3 dedupe.py ROOT --flags
+app.js ──api.scan──▶ main.js ──spawn──▶ python3 dedupe.py ROOT --flags
                                               │ stderr: log + "@progress" lines
                                               │ stdout: report JSON
                                               ▼
                       ROOT/dedupe-report.json   (what the app shows)
                       ROOT/dedupe-plan.json     (what --delete acts on)
 
-index.html ──api.saveChoices──▶ main.js: ticks, folds, view settings saved into dedupe-report.json
-index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks → plan)
+app.js ──api.saveChoices──▶ main.js: ticks, folds, view settings saved into dedupe-report.json
+app.js ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks → plan)
                                           ──▶ dedupe.py --delete PLAN (re-verify, Trash)
 ```
 

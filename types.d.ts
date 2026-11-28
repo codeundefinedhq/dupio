@@ -101,3 +101,6 @@ interface Api {
   onLog(f: (lines: string[]) => void): void
   onProgress(f: (p: Progress) => void): void
 }
+
+/** the bridge preload.js exposes to the page */
+declare var api: Api
