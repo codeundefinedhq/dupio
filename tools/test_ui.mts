@@ -158,7 +158,8 @@ async function drive(wsUrl: string) {
   await reload(`(()=>{const r=${JSON.stringify(bad)}; applySettings(r.ui); missing=new Set(); show(r, "")})()`)
   await step("loaded with a broken folds field", "")
   await step("scan a missing folder", `$("root").value="/nope/missing"; (async()=>{await scan(); return true})()`, 400)
-  await step("scan an empty folder", `$("root").value=${JSON.stringify(EMPTY)}; (async()=>{await scan(); return true})()`, 600)
+  // the last step's message would still show, or not, depending on how fast this one is
+  await step("scan an empty folder", `$("toast").hidden=true; $("root").value=${JSON.stringify(EMPTY)}; (async()=>{await scan(); return true})()`, 600)
   ws.close()
   return out.map((l) => l.split(ROOT).join("<repo>"))
 }

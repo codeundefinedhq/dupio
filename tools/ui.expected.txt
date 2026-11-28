@@ -53,4 +53,4 @@
 ## scan a missing folder
 {"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","empty":"","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":"not a folder: /nope/missing"}
 ## scan an empty folder
-{"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","empty":"No duplicates found.","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":"not a folder: /nope/missing"}
+{"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","empty":"No duplicates found.","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":""}
