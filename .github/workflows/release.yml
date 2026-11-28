@@ -64,6 +64,14 @@ jobs:
         with:
           path: downloads
           merge-multiple: true
+      # semantic-release publishes nothing from behind main. A docs-only push starts no run
+      # of its own, so step up to it; a newer code push has its own run, which releases
+      - name: Follow main past docs-only pushes
+        run: |
+          git fetch -q origin main
+          if git diff --quiet HEAD origin/main -- . ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)screenshots'; then
+            git merge -q --ff-only origin/main
+          fi
       - name: Tag and publish
         env:
           GITHUB_TOKEN: ${{ github.token }}

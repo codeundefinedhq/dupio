@@ -32,6 +32,8 @@ flowchart LR
 - **English only.** Electron's other languages are removed after packaging and before signing (Intel Mac app 251 → 203 MB, zip 101 → 91 MB).
 - **Ad-hoc signing** on macOS: Apple Silicon does not start an unsigned app. Downloads are still held back by Gatekeeper.
 
+- **A docs-only push during a run.** semantic-release saw `main` ahead of its checkout, published nothing and still succeeded, and the docs push had started no run to do it instead. The release job now steps up to `main` when only docs moved.
+
 ## Numbers (release 1.0.0)
 
 The run took 5.9 minutes: version 20 s, the slowest test job 281 s, publishing 42 s. In it, the Linux arm64 job spent 198 s waiting for the packaged app to quit after its 11 s test (`SIGTERM`; the test now uses `SIGKILL`), and the Mac jobs built their test media for about 2 minutes with an empty cache. Downloads are 90 to 163 MB, almost all Electron; the app's own files are about 1 MB. GitHub's standard runners are free for a public repository.
