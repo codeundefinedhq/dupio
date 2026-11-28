@@ -44,16 +44,17 @@ def best_window(clip, trios, wins, maxd, match, shortlist=60):
     only the best `shortlist` are tried on all of them, one window for all."""
     n = len(trios[0])
     pick = []
-    for w in wins:
-        hs = [h for h in hashes(trios[0], w) if h]
-        for mir in (0, 1):
-            if hs:
-                pick.append((min(bin(clip[0] ^ h[mir]).count("1") for h in hs), w, mir))
+    key = np.uint64(clip[0])
+    for c0, plain, mirror, blank in _window_bits(trios[0], wins):
+        seen = ~blank.all(axis=1)
+        for mir, hs in ((0, plain), (1, mirror)):
+            d = np.where(blank, 64, np.bitwise_count(hs ^ key)).min(axis=1)
+            pick += [(int(d[w]), wins[c0 + w], mir) for w in np.flatnonzero(seen)]
     pick.sort()
     flat = [px for trio in trios for px in trio]
+    tried = pick[:shortlist]
     best = None
-    for _, w, mir in pick[:shortlist]:
-        hb = hashes(flat, w)
+    for (_, w, mir), hb in zip(tried, window_hashes(flat, [w for _, w, _ in tried])):
         ds = [min([bin(h ^ x[mir]).count("1") for x in hb[i * n:(i + 1) * n] if x], default=64)
               for i, h in enumerate(clip)]
         close = [x for x in ds if x <= maxd]
@@ -72,26 +73,49 @@ def _bits(coef):
 def hashes(frames, crop):
     """[[hash, mirror-image hash] or None] for square greyscale frames (bytes,
     or None), each read inside `crop` in pixels; None for a blank frame."""
-    out: list[list[int] | None] = [None] * len(frames)
+    return window_hashes(frames, [crop])[0]
+
+
+def window_hashes(frames, crops):
+    """hashes(frames, crop) for every crop in `crops`: one running-sum image per
+    frame serves them all (a crop search tries thousands of windows)."""
+    out: list[list[list[int] | None]] = [[None] * len(frames) for _ in crops]
     have = [i for i, px in enumerate(frames) if px is not None]
-    if not have:
-        return out
+    for c0, plain, mirror, blank in _window_bits(frames, crops):
+        plain, mirror, blank = plain.tolist(), mirror.tolist(), blank.tolist()
+        for w in range(len(plain)):
+            row = out[c0 + w]
+            for j, i in enumerate(have):
+                if not blank[w][j]:
+                    row[i] = [plain[w][j], mirror[w][j]]
+    return out
+
+
+def _window_bits(frames, crops):
+    """(first crop, plain, mirror, blank) per batch of crops: [crop, present frame]
+    arrays of the hash, the mirror-image hash and whether the frame is blank."""
+    have = [i for i, px in enumerate(frames) if px is not None]
+    if not have or not crops:
+        return
     g = math.isqrt(len(frames[have[0]]))
     px = np.frombuffer(b"".join(frames[i] for i in have), np.uint8).reshape(-1, g, g)
     s = np.zeros((len(have), g + 1, g + 1), np.int64)
     s[:, 1:, 1:] = px.cumsum(1, dtype=np.int64).cumsum(2)
-    t, b, l, r = crop
     k = np.arange(N)
-    ya = t + k * (g - t - b) // N
-    yb = np.maximum(ya + 1, t + (k + 1) * (g - t - b) // N)
-    xa = l + k * (g - l - r) // N
-    xb = np.maximum(xa + 1, l + (k + 1) * (g - l - r) // N)
-    sums = (s[:, yb][:, :, xb] - s[:, ya][:, :, xb] - s[:, yb][:, :, xa] + s[:, ya][:, :, xa])
-    img = sums / ((yb - ya)[:, None] * (xb - xa)[None, :])
-    coef = (_COS @ img @ _COS.T).reshape(-1, 64)
-    plain, mirror = _bits(coef).tolist(), _bits(coef * _MIRROR).tolist()
-    blank = (img.max(axis=(1, 2)) - img.min(axis=(1, 2)) < FLAT).tolist()
-    for j, i in enumerate(have):
-        if not blank[j]:
-            out[i] = [plain[j], mirror[j]]
-    return out
+    f = len(have)
+    step = max(1, 4096 // f)      # crops per batch: ~4k frames' worth of memory
+    for c0 in range(0, len(crops), step):
+        c = np.asarray(crops[c0:c0 + step], np.int64)
+        t, b, l, r = (c[:, i, None] for i in range(4))
+        ya = t + k * (g - t - b) // N
+        yb = np.maximum(ya + 1, t + (k + 1) * (g - t - b) // N)
+        xa = l + k * (g - l - r) // N
+        xb = np.maximum(xa + 1, l + (k + 1) * (g - l - r) // N)
+
+        def at(y, x):
+            return s[:, y[:, :, None], x[:, None, :]].transpose(1, 0, 2, 3)   # crop, frame, row, col
+        sums = at(yb, xb) - at(ya, xb) - at(yb, xa) + at(ya, xa)
+        img = np.ascontiguousarray(sums / ((yb - ya)[:, :, None] * (xb - xa)[:, None, :])[:, None])
+        coef = (_COS @ img @ _COS.T).reshape(-1, 64)
+        yield (c0, _bits(coef).reshape(len(c), f), _bits(coef * _MIRROR).reshape(len(c), f),
+               img.max(axis=(2, 3)) - img.min(axis=(2, 3)) < FLAT)

@@ -1,11 +1,12 @@
 """Clips cut from a longer video, and videos that share part of their footage."""
 
-from typing import Any
 import bisect
 import math
 import os
 import threading
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import filecache
 import overlaps
@@ -162,7 +163,6 @@ def exact_clip_checks(pending, jobs):
     away is footage too uniform to place, and counts as no match."""
     if not pending:
         return {}
-    from concurrent.futures import ThreadPoolExecutor
     tl, ts, durs, _, maxd, _ = _CLIPS
     paths = _CLIP_FILES[0]
     cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
@@ -246,11 +246,14 @@ def _window_distance(a, b, off):
         return None
     times = [lo + (hi - lo) * (i + 0.5) / EXACT_KEYS for i in range(EXACT_KEYS)]
     mid = len(EXACT_SLACK) // 2
-    own = picturehash.hashes([trio[mid] for trio in frames_near(paths[a], times)], bars[a])
-    keep = [i for i, h in enumerate(own) if h]
-    if len(keep) < CLIP_EXACT_MIN:
-        return None
-    trios = frames_near(paths[b], [times[i] + off for i in keep])
+    # both videos decode at once: b's frames at every moment, the few a shows blank dropped after
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        theirs = ex.submit(frames_near, paths[b], [t + off for t in times])
+        own = picturehash.hashes([trio[mid] for trio in frames_near(paths[a], times)], bars[a])
+        keep = [i for i, h in enumerate(own) if h]
+        if len(keep) < CLIP_EXACT_MIN:
+            return None
+        trios = [theirs.result()[i] for i in keep]
     # windows sit inside b's black bars, like every other hash of b
     t, bt, l, r = bars[b]
     sy, sx = (GRID - t - bt) / GRID, (GRID - l - r) / GRID
@@ -271,7 +274,6 @@ def sound_clip_homes(vids, homes, stand_in, jobs):
     """{clip: [(container, offset s, dist, mirrored, cropped)]} for clips the
     pictures placed nowhere: placed by their sound (soundclip.py), then confirmed
     on frames decoded there at any crop window. Cached per pair of file states."""
-    from concurrent.futures import ThreadPoolExecutor
     durs = _CLIPS[2]
     paths = _CLIP_FILES[0]
     lone = [ai for ai in homes if not homes[ai] and ai not in _CLIP_SKIP and vids[ai].get("snd")
