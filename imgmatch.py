@@ -11,8 +11,8 @@ if not hasattr(np, "bitwise_count"):        # numpy < 2.0
 
 
 def close_pairs(hashes, cuts, probes, maxd):
-    """(i, j, distance, mirrored) arrays for every candidate pair i != j whose
-    hashes are within maxd bits in the better orientation."""
+    """(i, j, distance, mirrored) arrays for every pair i != j whose hashes are
+    within maxd bits in the better orientation, by i then j."""
     n = len(hashes)
     h = np.array(hashes, dtype=np.uint64).reshape(n, 2)
     found = []
@@ -35,20 +35,18 @@ def close_pairs(hashes, cuts, probes, maxd):
                 i = np.repeat(np.arange(n), ln)
                 j = order[np.arange(ln.sum()) - np.repeat(np.cumsum(ln) - ln, ln)
                           + np.repeat(s, ln)]
-                found.append(i * n + j)
-    if not found:
-        empty = np.zeros(0, np.int64)
-        return empty, empty, empty, np.zeros(0, bool)
+                # the distance test here, not after the sort: nearly every
+                # candidate is a stray band collision, and sorting them cost most
+                near = np.minimum(np.bitwise_count(h[i, 0] ^ h[j, 0]),
+                                  np.bitwise_count(h[i, 0] ^ h[j, 1])) <= maxd
+                near &= i != j
+                found.append(i[near] * n + j[near])
     # sort and drop repeats: np.unique's hash table is ~50x slower here
-    pair = np.concatenate(found)
+    pair = np.concatenate(found) if found else np.zeros(0, np.int64)
     pair.sort()
-    pair = pair[np.concatenate(([True], pair[1:] != pair[:-1]))]
+    pair = pair[np.concatenate(([True], pair[1:] != pair[:-1]))] if len(pair) else pair
     i, j = pair // n, pair % n
-    keep = i != j
-    i, j = i[keep], j[keep]
     d0 = np.bitwise_count(h[i, 0] ^ h[j, 0])
     d1 = np.bitwise_count(h[i, 0] ^ h[j, 1])
     mirrored = d1 < d0                       # the loop keeps unmirrored on a tie
-    d = np.where(mirrored, d1, d0)
-    close = d <= maxd
-    return i[close], j[close], d[close], mirrored[close]
+    return i, j, np.where(mirrored, d1, d0), mirrored
