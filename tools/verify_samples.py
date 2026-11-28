@@ -15,7 +15,7 @@ for p in sorted(glob.glob("samples/**/*.*", recursive=True)):
     if ext not in d.VIDEO_EXT | d.IMAGE_EXT:
         continue
     v = {"path": p, "image": True} if ext in d.IMAGE_EXT else {"path": p, "codec": (d.probe(p) or {}).get("codec")}
-    reason = verify.damage(verify.command(v, 1))[0]
+    reason = verify.damage(verify.command(v))[0]
     ok = bool(reason) == (os.sep + "Damaged" + os.sep in p)
     wrong += not ok
     print(f"{'ok ' if ok else 'BAD'}  {(reason or 'sound')[:50]:50}  {p}")

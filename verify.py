@@ -19,6 +19,8 @@ KEYS_ONLY = ["-skip_frame", "nokey", "-skip_loop_filter", "all", "-flags2", "fas
 SMALL = ["-skip_loop_filter", "all", "-flags2", "fast", "-skip_idct", "all", "-lowres", "3"]
 # a cut AVI or MP4 says so only at warning level; every error-level line counts
 BROKEN = re.compile(r"corrupt|truncat|partial file|EOI missing|ended prematurely", re.I)
+# with frame threads, h264 reports a broken frame only as this info-level line
+CONCEAL = re.compile(r"concealing \d+ DC", re.I)
 # what a stream joined mid-way (a TV or IPTV recording, a cut .ts) prints until it
 # has a whole GOP; ignored only before the second keyframe, never after it
 JOINED = re.compile(r"non-existing PPS|no frame!|decode_slice_header error|SPS unavailable|"
@@ -33,7 +35,7 @@ TIMEOUT = 3600
 # the rules above, as a cache key: change any of them and every file is checked again
 RULES = __import__("hashlib").blake2b(
     repr((PARSED, sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
-          JOINED.pattern, KEYFRAME)).encode(),
+          CONCEAL.pattern, JOINED.pattern, KEYFRAME, "threads 1")).encode(),
     digest_size=4).hexdigest()
 FIELD = f"damage-{RULES}"
 _verdict = {}        # path -> reason or None: every file checked by this process
@@ -45,7 +47,7 @@ class Interrupted(Exception):
     """ffmpeg was stopped by a signal (Cancel): its silence proves nothing."""
 
 
-def command(v, threads):
+def command(v):
     """The ffmpeg read for one fingerprinted file (`v` has path, and codec or image)."""
     if v.get("image"):
         # no -map and no -vf: a HEIC's picture is a grid of streams that refuses -vf
@@ -55,7 +57,9 @@ def command(v, threads):
         how = KEYS_ONLY if v.get("codec") in PARSED and ext in LENGTH_PREFIXED else SMALL
         # showinfo logs each decoded keyframe (one info line each): see damage()
         pick, level = ["-map", "0:v:0", "-vf", r"select=eq(pict_type\,PICT_TYPE_I),showinfo"], "level+info"
-    return (["ffmpeg", "-nostdin", "-loglevel", level, "-threads", str(threads)]
+    # one decoder thread: with more, h264 reports a broken keyframe with no line at
+    # all (tested, ffmpeg 8.1). Files are checked side by side instead.
+    return (["ffmpeg", "-nostdin", "-loglevel", level, "-threads", "1"]
             + how + ["-i", v["path"]] + pick + ["-an", "-sn", "-dn", "-f", "null", "-"])
 
 
@@ -81,7 +85,7 @@ def damage(cmd):
                     found = pending
                     break
                 continue
-            hard = "[error]" in line or "[fatal]" in line
+            hard = "[error]" in line or "[fatal]" in line or bool(CONCEAL.search(line))
             if not (hard or ("[warning]" in line and BROKEN.search(line))):
                 continue
             if video and keys < 2 and JOINED.search(line):
@@ -133,12 +137,11 @@ def check(vs, cache, jobs, progress=None):
             todo.append(v)
     if todo:
         todo.sort(key=lambda v: -states[os.path.abspath(v["path"])][0])
-        threads = max(1, jobs // len(todo))     # few files: let each decode wider
         done = [0]
 
         def one(v):
             ap = os.path.abspath(v["path"])
-            r, final = damage(command(v, threads))
+            r, final = damage(command(v))
             with _lock:
                 done[0] += 1
                 if progress:
