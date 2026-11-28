@@ -7,7 +7,8 @@ same on every run.
     python3 tools/synth.py [videos] [images]    # default 20000 40000
 
 Writes scratch/synth/videos.json; bench it with
-DEDUPE_CACHE="$PWD/scratch/synth/videos.json" python3 tools/bench.py --size 20000"""
+DEDUPE_CACHE="$PWD/scratch/synth/videos.marshal" python3 tools/bench.py --size 20000
+(the .marshal path: the JSON beside it is converted once; the .json path is read as empty)"""
 import json
 import os
 import random
