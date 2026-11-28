@@ -918,8 +918,17 @@ def probe(path):
     # v:0, the stream frames_at() decodes: the first video stream, cover art or not
     v0 = next(s.get("index") for s in streams if s.get("codec_type") == "video")
     packets = [pk for pk in doc.get("packets") or [] if pk.get("stream_index") == v0]
+    keys, upto = [], 0.0
+    for pk in packets:
+        try:
+            t = float(pk["pts_time"]) - start
+        except (KeyError, ValueError):
+            continue
+        upto = max(upto, t)
+        if "K" in pk.get("flags", ""):
+            keys.append(t)
     return {"dur": dur, "w": w, "h": h, "codec": st.get("codec_name") or "?",
-            "off": lead_in(packets, start, dur),
+            "off": lead_in(packets, start, dur), "keys": keys, "upto": upto,
             "audio": any(s.get("codec_type") == "audio" for s in streams)}
 
 
@@ -1000,30 +1009,69 @@ def phash(px, crop):
     return [bits(coef), bits(mirror)]
 
 
-def frames_at(path, times, audio):
-    """Raw GRIDxGRID frames at `times` and the sound after each, from ONE ffmpeg
-    run (one process start, 12 cheap seeks). Falls back to one run per frame if
-    any seek comes back empty, so each frame stays tied to its own time."""
+def seek_groups(times, keys, upto, stream):
+    """`times` split into runs read from one seek each: a time joins the run
+    before it when no keyframe in `keys` (known up to `upto` s) lies between
+    them, or in a stream format when it is less than STREAM_PREROLL later."""
+    runs = []
+    for t in times:
+        if runs and ((stream and t - runs[-1][-1] < STREAM_PREROLL) or (
+                t <= upto and not any(runs[-1][-1] < k <= t for k in keys))):
+            runs[-1].append(t)
+        else:
+            runs.append([t])
+    return runs
+
+
+def frames_at(path, runs, audio):
+    """Raw GRIDxGRID frames at the times in `runs` (seek_groups()) and the sound
+    after each, from ONE ffmpeg run: one seek per run, decoding on to the rest of
+    it. If a frame comes back missing it tries a seek per time, then no sound,
+    then one ffmpeg per frame, so each frame stays tied to its own time."""
     import tempfile
+    times = [t for run in runs for t in run]
     n, G = len(times), GRID
     # a seek in a .ts can land past the time asked for, and the picture then waits
     # for the next keyframe: seek early, then cut to the exact time by timestamp
     pre = STREAM_PREROLL if os.path.splitext(path)[1].lower() in verify.STREAM else 0.0
-    seek = [max(0.0, t - pre) for t in times]
-    cut = [f"trim=start={t - s:.3f},setpts=PTS-STARTPTS," if pre else "" for t, s in zip(times, seek)]
+    seek = [max(0.0, run[0] - pre) for run in runs]
     cmd = ["ffmpeg", "-v", "error", "-nostdin"]
     for s in seek:
         cmd += DECODE + ["-threads", "1", "-ss", f"{s:.3f}", "-i", path]
-    fc = [f"[{i}:v:0]{cut[i]}trim=end_frame=1,scale={G}:{G}:flags=area,format=gray,setsar=1[v{i}]"
-          for i in range(n)]
-    fc.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vout]")
+
+    def ms(x):
+        return float(f"{x:.3f}")
+
+    def target(t):              # where a seek of its own would cut: -ss and trim in ms
+        own = max(0.0, t - pre)
+        return ms(own) + (ms(t - own) if pre else 0.0)
+    fc, i = [], 0
+    for r, (run, s) in enumerate(zip(runs, seek)):
+        rel = [ms(run[0] - s)] + [target(t) - ms(s) for t in run[1:]]   # after the seek point
+        head = f"trim=start={rel[0]:.3f},setpts=PTS-STARTPTS," if pre else ""
+        if len(run) > 1:
+            # trim's end stops the decoder (behind select alone it runs to the end of
+            # the file); 0.1 ms under each time, so a frame on it counts, as trim's >=
+            pick = "+".join(f"gte(t,{d - 1e-4:.4f})*lt(prev_t,{d - 1e-4:.4f})" for d in rel[1:])
+            head = (f"trim={f'start={rel[0]:.3f}:' if pre else ''}end={rel[-1] + 1:.3f},"
+                    f"select='isnan(prev_t)+{pick}',")
+        fc.append(f"[{r}:v:0]{head}trim=end_frame={len(run)},"
+                  f"scale={G}:{G}:flags=area,format=gray,setsar=1[v{r}]")
+        if audio:
+            src = [f"[{r}:a:0]"] if len(run) == 1 else [f"[s{r}_{k}]" for k in range(len(run))]
+            if len(run) > 1:
+                fc.append(f"[{r}:a:0]asplit={len(run)}" + "".join(src))
+            for k, d in enumerate(rel):
+                start = f"start={d:.3f}:" if pre or k else ""
+                fc.append(f"{src[k]}atrim={start}duration={AUDIO_WIN},"
+                          f"asetpts=PTS-STARTPTS,aresample={AUDIO_RATE},"
+                          f"aformat=sample_fmts=s16:channel_layouts=mono,"
+                          f"apad=whole_dur={AUDIO_WIN}[a{i}]")
+                i += 1
+    fc.append("".join(f"[v{r}]" for r in range(len(runs))) + f"concat=n={len(runs)}:v=1:a=0[vout]")
     tmp = None
     if audio:
-        fc += [f"[{i}:a:0]atrim={f'start={times[i] - seek[i]:.3f}:' if pre else ''}duration={AUDIO_WIN},"
-               f"asetpts=PTS-STARTPTS,aresample={AUDIO_RATE},"
-               f"aformat=sample_fmts=s16:channel_layouts=mono,"
-               f"apad=whole_dur={AUDIO_WIN}[a{i}]" for i in range(n)]
-        fc.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[aout]")
+        fc.append("".join(f"[a{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1[aout]")
         fd, tmp = tempfile.mkstemp(prefix="dedupe-", suffix=".pcm")
         os.close(fd)
     cmd += ["-filter_complex", ";".join(fc), "-map", "[vout]",
@@ -1044,10 +1092,14 @@ def frames_at(path, times, audio):
                 pass
     if r is not None and r.returncode == 0 and len(r.stdout) == n * G * G:
         return [r.stdout[i * G * G:(i + 1) * G * G] for i in range(n)], sound
+    if len(runs) < n:           # two times on one frame (under 1 fps), or no frame within 1 s
+        return frames_at(path, [[t] for t in times], audio)
     if audio:
-        return frames_at(path, times, False)    # maybe the sound was the problem
+        return frames_at(path, runs, False)    # maybe the sound was the problem
     out = []
-    for s, c in zip(seek, cut):
+    for t in times:
+        s = max(0.0, t - pre)
+        c = f"trim=start={t - s:.3f},setpts=PTS-STARTPTS," if pre else ""
         r = _run(["ffmpeg", "-v", "error", "-nostdin"] + DECODE +
                  ["-ss", f"{s:.3f}", "-i", path, "-an", "-sn", "-dn",
                   "-frames:v", "1", "-vf", f"{c}scale={G}:{G}:flags=area,format=gray",
@@ -1104,7 +1156,12 @@ def fingerprint(path):
         return None
     off = info["off"]
     times = [off + (info["dur"] - off) * (i + 0.5) / FRAMES for i in range(FRAMES)]
-    raw, sound = frames_at(path, times, info["audio"])
+    # every keyframe from the MP4 header, else those in ffprobe's first 15 s
+    keys = leadin.mp4_keyframes(path)
+    stream = os.path.splitext(path)[1].lower() in verify.STREAM
+    runs = seek_groups(times, *((keys, info["dur"]) if keys is not None
+                                else (info["keys"], info["upto"])), stream)
+    raw, sound = frames_at(path, runs, info["audio"])
     crop = bars(raw)
     hashes = [phash(px, crop) if px is not None else None for px in raw]
     return {"dur": info["dur"], "w": info["w"], "h": info["h"],

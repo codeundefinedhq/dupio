@@ -1,7 +1,6 @@
-"""How far into a video its first keyframe sits (the lead-in), measured the way
-ffprobe would: first video keyframe time minus the file's start time. Read from
-the MP4/MOV header in Python where it is plain, else from one ffprobe call.
-See docs/scanner.md, "Where sampling starts"."""
+"""Where a video's keyframes sit, as ffprobe would say (time minus the file's start):
+the first (the lead-in; else one ffprobe) and all of them, from the MP4/MOV header
+where it is plain. See docs/scanner.md and docs/performance.md."""
 import json
 import os
 import struct
@@ -39,8 +38,9 @@ def _payload(f, a, n):
 
 
 def _track(f, a, b):
-    """(handler, timescale, edit list, first sync sample, first composition offset)"""
-    t = {"edits": None, "sync1": None, "cts0": 0}
+    """(handler, timescale, edit list, sync samples, sample durations, first
+    composition offset)"""
+    t = {"edits": None, "sync": None, "stts": [], "cts0": 0}
 
     def walk(s, e):
         for typ, ps, pe in _boxes(f, s, e):
@@ -59,7 +59,10 @@ def _track(f, a, b):
                               for i in range(min(n, 8))]
             elif typ == b"stss":
                 n = struct.unpack(">I", _payload(f, ps + 4, 4))[0]
-                t["sync1"] = struct.unpack(">I", _payload(f, ps + 8, 4))[0] if n else 0
+                t["sync"] = struct.unpack(f">{n}I", _payload(f, ps + 8, 4 * n))
+            elif typ == b"stts":
+                n = struct.unpack(">I", _payload(f, ps + 4, 4))[0]
+                t["stts"] = struct.iter_unpack(">II", _payload(f, ps + 8, 8 * n))
             elif typ == b"ctts":
                 if struct.unpack(">I", _payload(f, ps + 4, 4))[0]:
                     t["cts0"] = struct.unpack(">i", _payload(f, ps + 12, 4))[0]
@@ -70,7 +73,38 @@ def _track(f, a, b):
 
 
 def mp4_offset(path):
-    """Lead-in in seconds from an MP4/MOV header. Raises Unsure for anything the
+    """Lead-in in seconds from an MP4/MOV header."""
+    return _mp4(path)[0]
+
+
+def mp4_keyframes(path):
+    """Every keyframe's time in seconds from the file's start, from an MP4/MOV
+    header, give or take a frame (decode order); None if it can't be read or every
+    frame is a keyframe."""
+    if os.path.splitext(path)[1].lower() not in MP4_FAMILY:
+        return None
+    try:
+        return _mp4(path)[1]
+    except (Unsure, OSError, struct.error):
+        return None
+
+
+def _keyframe_times(t, first):
+    if t["sync"] is None:
+        return None             # no stss: every frame is a keyframe
+    want, out, n, dts = iter(t["sync"]), [], 1, 0
+    k = next(want, None)
+    for count, delta in t["stts"]:
+        while k is not None and k < n + count:
+            out.append(first + (dts + (k - n) * delta) / t["ts"])
+            k = next(want, None)
+        n += count
+        dts += count * delta
+    return out
+
+
+def _mp4(path):
+    """(lead-in, keyframe times) from an MP4/MOV header. Raises Unsure for anything the
     fast path does not model: fragments, several picture tracks, a first sample
     that is not a keyframe, several non-empty edits, or no edit list with a
     composition offset (ffmpeg's own shifts apply there)."""
@@ -95,7 +129,7 @@ def mp4_offset(path):
                 raise Unsure("fragmented")
     if not mvhd:
         raise Unsure("no movie timescale")
-    starts, key = [], None
+    starts, key, keys = [], None, None
     for t in tracks:
         empty, media = 0.0, None
         for dur, mtime in (t["edits"] or []):
@@ -114,12 +148,13 @@ def mp4_offset(path):
         if t["kind"] == b"vide":
             if key is not None:
                 raise Unsure("several picture tracks")
-            if t["sync1"] not in (None, 1):
+            if t["sync"] is not None and t["sync"][:1] != (1,):
                 raise Unsure("first sample is not a keyframe")
-            key = first
+            key, keys = first, _keyframe_times(t, first)
     if key is None or not starts:
         raise Unsure("no picture track")
-    return key - min(starts)
+    lead = min(starts)
+    return key - lead, keys and [k - lead for k in keys]
 
 
 def probe_offset(path):

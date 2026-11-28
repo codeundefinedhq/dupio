@@ -34,18 +34,36 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 ## What makes each step fast
 
-| Step                      | How                                                                                                                                                                                                                              |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                                              |
-| Reading videos and images | `ffmpeg` over `--jobs` processes (every core); one ffprobe per video gives the stream facts and the first 15 s of packets (the lead-in), and `--clips` reuses its length: every ffmpeg or ffprobe start costs about 80 ms of CPU |
-| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                                    |
-| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                                                                  |
-| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                                                      |
-| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                                                                 |
-| Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files                 |
-| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                                        |
+| Step                      | How                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                                                                                                                                                              |
+| Reading videos and images | `ffmpeg` over `--jobs` processes (every core); the 12 frames come from one ffmpeg that seeks once per run of frames with no keyframe between them (see below); one ffprobe per video gives the stream facts and the first 15 s of packets (the lead-in), and `--clips` reuses its length: every ffmpeg or ffprobe start costs about 80 ms of CPU |
+| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                                                                                                                                                    |
+| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                                                                                                                                                                                  |
+| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                                                                                                                                                                      |
+| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                                                                                                                                                                                 |
+| Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files                                                                                                                                 |
+| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                                                                                                                                                        |
 
 Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
+
+## Reading a video's 12 frames
+
+```mermaid
+flowchart LR
+  F["fingerprint()"] --> P["probe(): one ffprobe<br/>facts, lead-in, keyframes in 15 s"]
+  F --> K["leadin.mp4_keyframes()<br/>every keyframe, MP4 header"]
+  P & K --> G["seek_groups(): runs of times"]
+  G --> A["frames_at(): one ffmpeg,<br/>one input per run"]
+```
+
+- **Where it lives**: `seek_groups()` and `frames_at()` in `dedupe.py`, keyframe times from `leadin.mp4_keyframes()` (MP4, MOV, M4V, 3GP header: `stss` and `stts`) or from `probe()`'s first 15 s of packets for other formats.
+- **Why**: a seek decodes from the keyframe before the time asked for. With x264's default 250-frame keyframe spacing (about 10 s) and 12 samples over a 20 s video, six seeks each decoded most of the same 10 s again. Now a time with no keyframe between it and the time before joins that run: the input seeks to the run's first time and decodes on, and `select` picks the first frame at or after each later time.
+- **Stream formats** (.ts and the rest of `verify.STREAM`) seek `STREAM_PREROLL` (10 s) early, so a time less than 10 s after the one before always joins its run: decoding on costs less than another 10 s preroll.
+- **Same frames as a seek of its own**: each later time is where its own seek would cut (`-ss` and the .ts trim are both in whole ms), less 0.1 ms so a frame exactly on it counts, as trim's `>=` does. Using the unrounded seek time picked the next frame on 14 of 40 test videos. Every hash on the samples, 40 generated 1080p videos and 6 edge cases (0.5 fps, open-GOP HEVC, VP9 WebM, MKV without sound, a 150 s .ts, times exactly on frames) is byte-identical to one seek per time. The sound around each frame differs by at most 0.002 (log10 RMS) where AAC is decoded on instead of after a seek; old against new correlates at 1.00.
+- **`trim=end` before `select`**: behind `select` alone ffmpeg decoded each grouped input to the end of the file (377 of 427 frames for one run); a trim 1 s past the run's last time stops it.
+- **When a run comes back short** (two times on one frame below 1 fps, or no frame within that 1 s), `frames_at()` tries again with a seek per time, then without sound, then one ffmpeg per frame.
+- **Header times are decode-order times**, within a frame of ffprobe's on every sample. They only decide which times share a seek, never which frame is picked: a wrong guess costs decoding, not a different frame.
 
 ## Caches
 
@@ -114,6 +132,7 @@ Decisions:
 | Cache load                         | 4.1 s (JSON)                      | 1.6 s                                             | the same                                                  |
 | Cancel                             | 11 s; a second click hung         | 0.3–2.5 s                                         | mid-scan                                                  |
 | ffprobe runs per video (`--clips`) | 3, 4.0 s CPU                      | 1, 1.5 s CPU                                      | the 25 sample videos                                      |
+| Decoding the 12 frames             | 44.1 s CPU; 200 s CPU             | 27.7 s; 159 s                                     | 25 sample videos; 40 generated 1080p videos (16 long-GOP) |
 
 ## Cancel
 
