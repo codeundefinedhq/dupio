@@ -117,10 +117,10 @@ The app is written to `dist/Dupio-darwin-x64/Dupio.app`. Drag it to Applications
 The scanner works without the app:
 
 ```bash
-python3 scanner/dedupe.py ~/Pictures --text -l
+python3 src/scanner/dedupe.py ~/Pictures --text -l
 ```
 
-`-l` only lists the groups; nothing is moved. Run `python3 scanner/dedupe.py --help` for every option, and see [docs/scanner.md](docs/scanner.md) for how matching works.
+`-l` only lists the groups; nothing is moved. Run `python3 src/scanner/dedupe.py --help` for every option, and see [docs/scanner.md](docs/scanner.md) for how matching works.
 
 ## How it works
 

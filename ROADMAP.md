@@ -8,7 +8,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ## Implementation Status
 
-### Scanner (`scanner/`: `dedupe.py` and its modules)
+### Scanner (`src/scanner/`: `dedupe.py` and its modules)
 
 | Feature                                                                                                                                 | Status |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -51,8 +51,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Build
 
-| Feature                                                                             | Status |
-| ----------------------------------------------------------------------------------- | ------ |
-| `npm run build` packages `Dupio.app`                                                | ✅     |
-| `npm test`: types, damage check, clips and the UI at once, about 45 s               | ✅     |
-| The app in TypeScript (`src/`), type-checked with the Python by `npm run typecheck` | ✅     |
+| Feature                                                                                 | Status |
+| --------------------------------------------------------------------------------------- | ------ |
+| `npm run build` packages `Dupio.app`                                                    | ✅     |
+| `npm test`: types, damage check, clips and the UI at once, about 45 s                   | ✅     |
+| The app in TypeScript (`src/app/`), type-checked with the Python by `npm run typecheck` | ✅     |

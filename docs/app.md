@@ -1,6 +1,6 @@
 # App
 
-> The UI in src/index.html and src/app.ts: groups, ticks, auto-tick, sorting, zoom, thumbnails, scrolling
+> The UI in src/app/index.html and src/app/app.ts: groups, ticks, auto-tick, sorting, zoom, thumbnails, scrolling
 
 ## Model
 
@@ -43,5 +43,5 @@ Never tick unless sure:
 
 ## Thumbnails
 
-- `src/main.ts` makes them with `qlmanage -t` (Quick Look), 4 at a time, **newest request first**, cached on disk by path + size + mtime.
+- `src/app/main.ts` makes them with `qlmanage -t` (Quick Look), 4 at a time, **newest request first**, cached on disk by path + size + mtime.
 - The page asks only for tiles within 300 px of the visible area (IntersectionObserver rooted on `#out`), caches each file's answer for the session, and drops the image again when a tile is more than 3,000 px away.

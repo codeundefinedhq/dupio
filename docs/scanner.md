@@ -181,7 +181,7 @@ Fingerprints are cached in `~/.cache/dedupe` (or the folder of `$DEDUPE_CACHE`);
 
 ## Confidence ("match %")
 
-Computed in the app (`conf()` in src/app.ts), not the scanner:
+Computed in the app (`conf()` in src/app/app.ts), not the scanner:
 
 - Identical bytes: 100%.
 - Similar: `1 − distance ÷ (limit + 1)`, where distance is the average number of differing bits (of 64) and limit is the current strictness (12 for video). At the default: 0 bits = 100%, 1.3 = 90%, 5 = 62%, 12 = 8%.

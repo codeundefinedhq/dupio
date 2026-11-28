@@ -5,7 +5,7 @@ import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 
-const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "scanner", "dedupe.py")
+const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "src", "scanner", "dedupe.py")
 // an app opened from Finder gets a bare PATH, where python3 is macOS's own old
 // 3.9 (slower, and without the packages installed for the user's Python): put
 // where the user's python3 and ffmpeg live first
@@ -355,7 +355,7 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
   if (!scanned) return { error: "scan first" }
   const planPath = path.join(path.resolve(scanned.root), PLAN_FILE)
   // edited in Python: the plan's nanosecond mtimes don't survive JS numbers
-  const ed = spawnSync("python3", [path.join(__dirname, "..", "scanner", "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
+  const ed = spawnSync("python3", [path.join(__dirname, "..", "src", "scanner", "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
     input: JSON.stringify(choice),
     encoding: "utf8",
   })
@@ -378,7 +378,7 @@ app.whenReady().then(() => {
     show: !hidden,
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: !hidden },
   })
-  win.loadFile(path.join("src", "index.html"))
+  win.loadFile(path.join("src", "app", "index.html"))
   // the built app takes its icon from the bundle; the dev app would show Electron's
   if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "brand", "Emblem", "Emblem With Background.png"))
 })

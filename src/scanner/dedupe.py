@@ -324,7 +324,7 @@ def main():
         apply_plan(plan_path, True, note)      # decided just now -- confirm once
     else:
         note(f"nothing changed. To carry it out: "
-             f"python3 scanner/dedupe.py --delete {plan_path}")
+             f"python3 src/scanner/dedupe.py --delete {plan_path}")
 
 
 if __name__ == "__main__":

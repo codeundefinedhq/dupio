@@ -1,6 +1,6 @@
 # Styling
 
-> CSS tokens, dark mode, and layout conventions in src/index.html
+> CSS tokens, dark mode, and layout conventions in src/app/index.html
 
 ## Tokens
 

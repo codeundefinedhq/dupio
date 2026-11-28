@@ -19,7 +19,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCANNER = os.path.join(HERE, "scanner")
+SCANNER = os.path.join(HERE, "src", "scanner")
 STAGES = ("sim", "clips", "images", "cache")
 
 # One stage in a child process: `dedupe` must be importable under that name so
@@ -128,10 +128,10 @@ def main():
         old_dir = os.path.join(tmp, "old")
         os.mkdir(old_dir)
         # every module of the old commit: dedupe.py alone would import the new helpers.
-        # They sit in scanner/, or at the top level in commits from before that folder.
+        # They sit in src/scanner/, or in scanner/ or the top level in older commits.
         names = subprocess.run(["git", "-C", HERE, "ls-tree", "-r", "--name-only", args.old],
                                capture_output=True, text=True, check=True).stdout.splitlines()
-        for name in (n for n in names if n.endswith(".py") and os.path.dirname(n) in ("", "scanner")):
+        for name in (n for n in names if n.endswith(".py") and os.path.dirname(n) in ("", "scanner", "src/scanner")):
             src = subprocess.run(["git", "-C", HERE, "show", f"{args.old}:{name}"],
                                  capture_output=True, text=True, check=True).stdout
             open(os.path.join(old_dir, os.path.basename(name)), "w").write(src)

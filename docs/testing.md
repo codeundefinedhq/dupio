@@ -44,7 +44,7 @@ One command runs every check side by side and prints one line each, with the ful
 
   ```bash
   git worktree add --detach scratch/wt-old HEAD
-  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 scanner/dedupe.py ../../samples --text -l --clips) > scratch/before.txt
+  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 src/scanner/dedupe.py ../../samples --text -l --clips) > scratch/before.txt
   git worktree remove --force scratch/wt-old
   ```
 

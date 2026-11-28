@@ -1,5 +1,5 @@
 // The shapes the scanner writes and the app reads (docs/architecture.md, "Report
-// Format"), and the window.api bridge src/preload.ts exposes. Checked by `npm run typecheck`.
+// Format"), and the window.api bridge src/app/preload.ts exposes. Checked by `npm run typecheck`.
 
 /** A copy suggested for removal from a similar group. */
 interface Removal {
@@ -102,5 +102,5 @@ interface Api {
   onProgress(f: (p: Progress) => void): void
 }
 
-/** the bridge src/preload.ts exposes to the page */
+/** the bridge src/app/preload.ts exposes to the page */
 declare var api: Api

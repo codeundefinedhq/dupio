@@ -1,6 +1,6 @@
 {
-  "include": ["scanner", "tools"],
-  "extraPaths": ["scanner"],
+  "include": ["src/scanner", "tools"],
+  "extraPaths": ["src/scanner"],
   "exclude": ["node_modules", "scratch", "dist", "samples"],
   "pythonVersion": "3.11",
   "typeCheckingMode": "basic",

@@ -5,63 +5,63 @@
 ## Files
 
 ```
-scanner/dedupe.py       # the scanner's entry point: options, the scan in order, --delete (CLI; the app runs it)
-scanner/runtime.py      # progress lines, thread and process pools, running ffmpeg, the numpy helpers
-scanner/exact.py        # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
-scanner/naming.py       # which file name reads like the original (dictionary, family words, copy marks)
-scanner/choose.py       # picking the copy to keep: folder rules, remembered answers, prompts
-scanner/media.py        # reading one video or image: probe, frames, sound, fingerprint, keyframes
-scanner/fpcache.py      # the fingerprint cache file (videos.marshal): load, save, prune
-scanner/library.py      # fingerprinting a scan's videos and images through the cache
-scanner/similar.py      # videos and images that show the same thing, grouped, best copy first
-scanner/clips.py        # clips of a longer video (keyframes, exact times, sound) and shared footage
-scanner/present.py      # showing groups: text lines, links, tags, the JSON report
-scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
-scanner/plan.py         # dedupe-plan.json and dedupe-report.json
-scanner/trashing.py     # the Trash step: re-verify every file, then move it to the macOS Trash
-scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
-scanner/clipvote.py     # clip voting with numpy, from a flat keyframe index
-scanner/vidmatch.py     # video matching's frame test with numpy, a batch of videos at a time
-scanner/imgmatch.py     # image matching's candidate pairs with numpy, all at once
-scanner/picturehash.py  # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
-scanner/soundclip.py    # where a clip sits in a longer video by its sound (loudness timeline, voted)
-scanner/overlaps.py     # videos that share part of their footage (with --clips)
-scanner/leadin.py       # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
-scanner/verify.py       # damage check for the copy a similar group keeps
-scanner/filecache.py    # per-file results kept across scans; the marshal read/write every cache uses
-src/main.ts             # Electron main process
-src/preload.ts          # window.api bridge (contextBridge)
-src/index.html          # the page: markup and <style>
-src/app.ts              # the page's script (src/index.html loads out/app.js; script-src 'self')
-out/                    # src/*.ts compiled by npm run compile (git-ignored)
-tools/make-samples.sh   # builds samples/ with ffmpeg
-src/types.d.ts          # the report, plan choices and window.api shapes, for the type check
+src/scanner/dedupe.py       # the scanner's entry point: options, the scan in order, --delete (CLI; the app runs it)
+src/scanner/runtime.py      # progress lines, thread and process pools, running ffmpeg, the numpy helpers
+src/scanner/exact.py        # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
+src/scanner/naming.py       # which file name reads like the original (dictionary, family words, copy marks)
+src/scanner/choose.py       # picking the copy to keep: folder rules, remembered answers, prompts
+src/scanner/media.py        # reading one video or image: probe, frames, sound, fingerprint, keyframes
+src/scanner/fpcache.py      # the fingerprint cache file (videos.marshal): load, save, prune
+src/scanner/library.py      # fingerprinting a scan's videos and images through the cache
+src/scanner/similar.py      # videos and images that show the same thing, grouped, best copy first
+src/scanner/clips.py        # clips of a longer video (keyframes, exact times, sound) and shared footage
+src/scanner/present.py      # showing groups: text lines, links, tags, the JSON report
+src/scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
+src/scanner/plan.py         # dedupe-plan.json and dedupe-report.json
+src/scanner/trashing.py     # the Trash step: re-verify every file, then move it to the macOS Trash
+src/scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
+src/scanner/clipvote.py     # clip voting with numpy, from a flat keyframe index
+src/scanner/vidmatch.py     # video matching's frame test with numpy, a batch of videos at a time
+src/scanner/imgmatch.py     # image matching's candidate pairs with numpy, all at once
+src/scanner/picturehash.py  # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
+src/scanner/soundclip.py    # where a clip sits in a longer video by its sound (loudness timeline, voted)
+src/scanner/overlaps.py     # videos that share part of their footage (with --clips)
+src/scanner/leadin.py       # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
+src/scanner/verify.py       # damage check for the copy a similar group keeps
+src/scanner/filecache.py    # per-file results kept across scans; the marshal read/write every cache uses
+src/app/main.ts             # Electron main process
+src/app/preload.ts          # window.api bridge (contextBridge)
+src/app/index.html          # the page: markup and <style>
+src/app/app.ts              # the page's script (src/app/index.html loads out/app.js; script-src 'self')
+out/                        # src/app/*.ts compiled by npm run compile (git-ignored)
+tools/make-samples.sh       # builds samples/ with ffmpeg
+src/app/types.d.ts          # the report, plan choices and window.api shapes, for the type check
 pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process, the page and the tools
-tools/test.mts          # npm test (docs/testing.md)
-tools/bench.py          # short old-vs-new speed test on a cache slice (docs/performance.md)
-samples/                # test duplicates (git-ignored)
-screenshots/            # reference screenshots of the UI
-dist/                   # npm run build output (git-ignored)
+tools/test.mts              # npm test (docs/testing.md)
+tools/bench.py              # short old-vs-new speed test on a cache slice (docs/performance.md)
+samples/                    # test duplicates (git-ignored)
+screenshots/                # reference screenshots of the UI
+dist/                       # npm run build output (git-ignored)
 ```
 
 ## Data Flow
 
 ```
-src/app.ts ──api.scan──▶ src/main.ts ──spawn──▶ python3 scanner/dedupe.py ROOT --flags
+src/app/app.ts ──api.scan──▶ src/app/main.ts ──spawn──▶ python3 src/scanner/dedupe.py ROOT --flags
                                               │ stderr: log + "@progress" lines
                                               │ stdout: report JSON
                                               ▼
                       ROOT/dedupe-report.json   (what the app shows)
                       ROOT/dedupe-plan.json     (what --delete acts on)
 
-src/app.ts ──api.saveChoices──▶ src/main.ts: ticks, folds, view settings saved into dedupe-report.json
-src/app.ts ──api.del(choice)──▶ src/main.ts ──▶ edit_plan.py (ticks → plan)
+src/app/app.ts ──api.saveChoices──▶ src/app/main.ts: ticks, folds, view settings saved into dedupe-report.json
+src/app/app.ts ──api.del(choice)──▶ src/app/main.ts ──▶ edit_plan.py (ticks → plan)
                                           ──▶ dedupe.py --delete PLAN (re-verify, Trash)
 ```
 
-- **Progress**: with `DEDUPE_PROGRESS=1`, the scanner prints `@progress<TAB>phase<TAB>n<TAB>total<TAB>path` on stderr. `src/main.ts` batches log and progress lines and sends the newest once per frame.
+- **Progress**: with `DEDUPE_PROGRESS=1`, the scanner prints `@progress<TAB>phase<TAB>n<TAB>total<TAB>path` on stderr. `src/app/main.ts` batches log and progress lines and sends the newest once per frame.
 - **Saved results**: choosing a folder that has both JSON files offers _Load saved results_ (groups, ticks, settings), _Start fresh_ (default settings, no scan) or _Cancel_.
-- **Older saved results**: a report that lacks something the current scanner writes is offered as _Update and load_ instead. `src/main.ts` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
+- **Older saved results**: a report that lacks something the current scanner writes is offered as _Update and load_ instead. `src/app/main.ts` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
 - **Gentle mode** (Options → "High performance" off): fewer jobs and I/O threads, lower process priority.
 
 ## Fail Safe
@@ -82,7 +82,7 @@ Every check that guards a removal fails safe: when it cannot answer, the file st
 
 The user can still choose: picking a copy by number in the terminal, or ticking it in the app, is their decision and is carried out.
 
-## window.api (src/preload.ts)
+## window.api (src/app/preload.ts)
 
 | Call                                       | Does                                                                                                                            |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |

@@ -4,10 +4,10 @@
     "target": "es2022",
     "skipLibCheck": true,
     "outDir": "out",
-    "rootDir": "src",
+    "rootDir": "src/app",
     "module": "commonjs",
     "lib": ["es2022", "dom"],
     "types": ["node"]
   },
-  "include": ["src/main.ts", "src/preload.ts", "src/types.d.ts"]
+  "include": ["src/app/main.ts", "src/app/preload.ts", "src/app/types.d.ts"]
 }
