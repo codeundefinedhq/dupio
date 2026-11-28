@@ -1,6 +1,7 @@
 // npm test: every check at once, one line each, the output of any that fails.
 //   --full   fingerprint the clip test sets from scratch too (tools/verify_clips.py --full)
 //   --quick  only what differs between systems: the damage check and the UI test
+//   --no-clips  leave out the clip check (CI, when the scanner is as last released)
 //   --build  also run the UI test on the packaged app in dist/ (npm run build first)
 import { spawn } from "node:child_process"
 import path from "node:path"
@@ -9,6 +10,7 @@ const ROOT = path.join(import.meta.dirname, "..")
 const PYTHON = process.platform === "win32" ? "python" : "python3"
 const full = process.argv.includes("--full"),
   quick = process.argv.includes("--quick"),
+  noClips = process.argv.includes("--no-clips"),
   build = process.argv.includes("--build")
 
 function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string; secs: number }> {
@@ -35,11 +37,9 @@ const checks: [string, Promise<{ ok: boolean; out: string; secs: number }>][] = 
   ["damage check (samples/)", run(PYTHON, ["tools/verify_samples.py"])],
   ["ui (dev app, hidden)", run("node", ["tools/test_ui.mts"])],
 ]
-if (!quick)
-  checks.unshift(
-    ["types (pyright, tsc)", run("npm", ["run", "--silent", "typecheck"])],
-    ["clips (scratch/clipset*)", run(PYTHON, ["tools/verify_clips.py", ...(full ? ["--full"] : [])])],
-  )
+if (!quick && !noClips) checks.unshift(["clips (scratch/clipset*)", run(PYTHON, ["tools/verify_clips.py", ...(full ? ["--full"] : [])])])
+if (!quick) checks.unshift(["types (pyright, tsc)", run("npm", ["run", "--silent", "typecheck"])])
+
 let failed = 0
 for (const [name, p] of checks) {
   const r = await p

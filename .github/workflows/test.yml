@@ -41,6 +41,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags say what was last released
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -51,14 +53,16 @@ jobs:
       - name: Install ffmpeg and numpy
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update && sudo apt-get install -y ffmpeg xvfb libglib2.0-bin
+            Linux) # rebuilding the manual pages' index takes longer than the install
+                   echo "set man-db/auto-update false" | sudo debconf-communicate >/dev/null
+                   sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg xvfb xauth libglib2.0-bin
                    # Ubuntu blocks the user namespaces Electron's sandbox needs
                    sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 ;;
-            macOS) brew install ffmpeg ;;
+            macOS) HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg ;;
             Windows) choco install ffmpeg -y ;;
           esac
           python -m pip install numpy
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       # minutes of encoding: kept until the scripts that make it change
       - name: Restore the test media
         id: media
@@ -75,7 +79,16 @@ jobs:
           if [ -z "${{ matrix.test }}" ]; then bash tools/make_clipset.sh; fi
       - name: Tests
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm test -- ${{ matrix.test }}; else npm test -- ${{ matrix.test }}; fi
+          flags="${{ matrix.test }}"
+          # the clip check is the slowest: only the scanner and its tests can change its
+          # result. Compared with the last release, not the last push, so a change whose
+          # release failed is still checked; with no release to compare with, it runs
+          last=$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null || true)
+          if [ -z "$flags" ] && [ -n "$last" ] && git diff --quiet "$last" HEAD -- src/scanner tools/verify_clips.py tools/make_clipset.sh .github/workflows; then
+            flags=--no-clips
+            echo "scanner unchanged since $last: clip check skipped"
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm test -- $flags; else npm test -- $flags; fi
       - name: Trash step
         run: python tools/verify_trash.py
       - name: Package
