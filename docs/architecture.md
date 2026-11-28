@@ -11,6 +11,7 @@ clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a window at a time
 imgmatch.py       # image matching's candidate pairs with numpy, all at once
 overlaps.py       # videos that share part of their footage (with --clips)
+leadin.py         # where a video's first keyframe sits, from the MP4 header or ffprobe
 verify.py         # damage check for the copy a similar group keeps
 filecache.py      # per-file results kept across scans, dropped when the file changes
 main.js           # Electron main process

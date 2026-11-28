@@ -40,6 +40,7 @@ import time
 from collections import defaultdict
 
 import filecache
+import leadin
 import overlaps
 import verify
 
@@ -1453,8 +1454,9 @@ def fingerprint_all(root, args, note):
             p = item[2]
             if os.path.splitext(p)[1].lower() in verify.STREAM:
                 return True
-            info = probe(p)
-            return bool(info and lead_in(p, info["start"], info["dur"]))
+            # from the header for the MP4 family (~0.4 ms, no process), else one ffprobe
+            off = leadin.offset(p)
+            return LEAD_MIN <= off < cache[p]["fp"]["dur"] / 2
         step = counted("Checking cached videos", len(unsure), lambda p, _: lead(byp[p]))
         byp = {it[1]: it for it in unsure}
         flags = pmap_jobs(step, [it[1] for it in unsure], args.jobs)
