@@ -39,6 +39,21 @@ One command runs every check side by side and prints one line each, with the ful
 | .ts recordings                        | A cut that isn't on a packet boundary gives a different file from a real recording                             | Cut with `tail -c`/`head -c` on 188-byte boundaries; joining mid-stream gives the real start-up errors                                                        |
 | Damage only in the sound              | Muxing a pre-broken AAC stream fails (`Error parsing ADTS frame header`)                                       | Overwrite audio packets in a clean file, found with `ffprobe -select_streams a:0 -show_entries packet=pos,size`                                               |
 
+## Traps across systems
+
+| Trap                          | What happened                                                                                                           | Do this                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A message that expires        | The UI test's last step expected the message of the step before; on a loaded machine its 3.5 s had passed               | Clear what a step doesn't assert before it runs                                            |
+| A failed scan in the UI test  | It showed only as a missing `dedupe-report.json`                                                                        | The test now prints the app's log; read that first                                         |
+| Another Python on macOS       | The app put Homebrew and python.org before every `PATH`, so on CI it ran one without numpy                              | Usual folders go first only for Finder's bare `PATH`                                       |
+| ffmpeg builds differ          | Generated files differ in size from machine to machine                                                                  | With `CI` set, the UI test does not compare sizes                                          |
+| Stream-cut AAC                | Cutting test media mid-stream left broken audio, which the damage check rightly rejected, so the clip was never offered | Make clip test media silent (`-an`) when sound isn't what is tested                        |
+| `./script.sh` in package.json | npm on Windows runs it with cmd, which can't                                                                            | `bash tools/...`, and `.gitattributes` keeps LF endings                                    |
+| Ubuntu's numpy                | `python3-numpy` on 24.04 is 1.26; the scanner needs 2                                                                   | Install with pip                                                                           |
+| No `fork`                     | Windows workers are spawned with a copy of the index                                                                    | On a Mac, set `runtime.CAN_FORK = False` on a set of 2,000+ videos and compare the results |
+
+A Linux run without CI: Docker `ubuntu:24.04`, a copy of the sources (never the Mac's `node_modules`), a non-root user and `xvfb-run`.
+
 ## Comparing with the code before the change
 
 - **Groupings**: run the old code from a detached worktree with its own cache on the same `samples/`, run the new code, and diff the `--text` output with paths stripped. Only the intended groups may differ.

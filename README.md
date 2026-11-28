@@ -175,6 +175,7 @@ Fingerprints and checks are cached per file, so a second scan only reads what ch
 | [App](docs/app.md)                   | Ticks, auto-tick, tiles, sorting, zoom                    |
 | [Performance](docs/performance.md)   | Caches and how the slow steps are made fast               |
 | [Testing](docs/testing.md)           | Test media, the test suite, driving the app               |
+| [Releasing](docs/releasing.md)       | CI, releases, packaging and what they cost                |
 | [Roadmap](ROADMAP.md)                | What is built and what is not yet                         |
 
 ## Contributing
