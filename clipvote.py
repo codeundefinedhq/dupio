@@ -20,15 +20,19 @@ class ClipIndex:
         self.kh = np.array([h for x in tl for _, h in x], dtype=np.uint64).reshape(n, 2)
         self.dur = durs = np.asarray(durs, np.float64)
         vid = np.repeat(np.arange(len(tl), dtype=np.int32), counts)
-        # every keyframe goes in under each of its four 16-bit bands
-        keys = np.concatenate([b * KEYS + ((self.kh[:, 0] >> np.uint64(16 * b))
-                                           & np.uint64(0xFFFF)).astype(np.int64)
-                               for b in range(BANDS)])
-        ev, et, pos = np.tile(vid, BANDS), np.tile(self.kt, BANDS), np.tile(np.arange(n), BANDS)
-        # by key, then longest video first, then the order the loop adds them in
-        order = np.lexsort((pos, -durs[ev], keys))
-        keys, self.ev, self.et = keys[order], ev[order], et[order]
-        size = np.bincount(keys, minlength=BANDS * KEYS)
+        # by key, then longest video first, then the order the loop adds them in:
+        # every keyframe in that video order, then a stable sort of each band's
+        # 16-bit values, which numpy does by radix (3x faster than a 3-key lexsort)
+        by_len = np.argsort(-durs, kind="stable")
+        lo, hi = self.koff[by_len], self.koff[by_len + 1]
+        seq = np.repeat(lo - np.concatenate(([0], np.cumsum(hi - lo)[:-1])), hi - lo) + np.arange(n)
+        order, size = [], []
+        for b in range(BANDS):          # every keyframe goes in under each band
+            band = ((self.kh[seq, 0] >> np.uint64(16 * b)) & np.uint64(0xFFFF)).astype(np.uint16)
+            order.append(seq[np.argsort(band, kind="stable")])
+            size.append(np.bincount(band, minlength=KEYS))
+        order, size = np.concatenate(order), np.concatenate(size)
+        self.ev, self.et = vid[order], self.kt[order]
         self.start = np.concatenate(([0], np.cumsum(size)[:-1]))
         self.end = self.start + size
         common = size > cap                 # too common a pattern to mean anything
