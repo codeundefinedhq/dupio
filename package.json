@@ -1,7 +1,27 @@
 {
   "name": "dedupe",
   "version": "1.0.0",
-  "description": "",
+  "description": "Find duplicate files, photos and videos on macOS, including re-encoded, resized, mirrored and trimmed copies, and move the extras to the Trash.",
+  "keywords": [
+    "duplicates",
+    "duplicate-finder",
+    "dedupe",
+    "macos",
+    "electron",
+    "video",
+    "photos",
+    "ffmpeg"
+  ],
+  "homepage": "https://github.com/codeundefinedhq/dedupe#readme",
+  "bugs": {
+    "url": "https://github.com/codeundefinedhq/dedupe/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codeundefinedhq/dedupe.git"
+  },
+  "license": "Apache-2.0",
+  "author": "codeundefined",
   "main": "out/main.js",
   "scripts": {
     "start": "npm run compile && electron .",
@@ -13,9 +33,6 @@
     "test": "node tools/test.mts",
     "test:full": "node tools/test.mts --full"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
     "@electron/packager": "^18.3.6",
