@@ -354,7 +354,9 @@ def _timed_frames(path, threads, keyonly):
     (keyonly=False) one frame per FULL_STEP seconds out of every frame."""
     G = GRID
     pre = ["-skip_frame", "nokey"] if keyonly else []
-    vf = "" if keyonly else f"fps=1/{FULL_STEP:g},"
+    # not fps=: each of its ticks takes the last frame before the next, labelled
+    # ~1 s early at 1/2 fps; select keeps every picked frame's own time
+    vf = "" if keyonly else f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{FULL_STEP:g})',"
     r = _run(["ffmpeg", "-v", "info", "-nostdin"] + pre + DECODE +
              ["-threads", str(threads), "-i", path, "-an", "-sn", "-dn",
               "-vf", f"{vf}showinfo,scale={G}:{G}:flags=area,format=gray",
@@ -414,6 +416,8 @@ def timeline_for(entry, gap):
     kf = entry["kf"]
     if kf and len(kf[0][1]) < 2 + len(picturehash.ZOOMS):
         return False
+    if entry.get("kf_full") and not entry.get("kf_pts"):
+        return False            # read in full through fps=, its times ~1 s early
     if not entry.get("kf_full") and entry.get("kf_gap", math.inf) > gap:
         return False
     return kf

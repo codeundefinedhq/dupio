@@ -105,6 +105,7 @@ def fingerprint_all(root, args, note, listing):
                     entry["snd"] = snd
                 if need_dense and dense is not None:
                     entry["kf"], entry["kf_full"] = dense
+                    entry["kf_pts"] = True
                     entry["kf_gap"] = gap
                     entry.pop("dense", None)
                     entry.pop("dense_iv", None)
