@@ -1841,6 +1841,7 @@ def _close_images(hashes, cuts, probes, maxd):
 
 _CLIPS = None       # the clip search's shared state, inherited by forked workers
 _CLIP_FILES = None  # (paths, black bars) of the same videos, for the exact-time check
+_CLIP_SKIP = None   # copies the similar step removes: containers only, never searched as clips
 
 
 def clip_index(vids):
@@ -1873,6 +1874,8 @@ def _clip_finds(ai):
     """(homes, overlaps) of video ai, from one vote over the index. Reads only
     the shared state, so any process can run it for any video."""
     tl, _, durs, index, _, tol = _CLIPS
+    if ai in _CLIP_SKIP:
+        return [], []
     x = tl[ai]
     # two votes are enough to look: the exact-time check, not the vote, decides
     homes_need = 2 if durs[ai] >= CLIP_MIN and len(x) >= CLIP_EXACT_MIN else math.inf
@@ -2089,7 +2092,7 @@ def all_clip_homes(vids, jobs):
     return out, over
 
 
-def find_clips(vids, maxd, tol, jobs=1, check=None):
+def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
     """Videos that are a cut-out of a longer one, and pairs that only share part
     of their footage: ([(container, [clips])], [held], [overlapping pairs]).
 
@@ -2099,21 +2102,43 @@ def find_clips(vids, maxd, tol, jobs=1, check=None):
     verified picture by picture: each clip keyframe against the longer video's
     keyframes within `tol` seconds of where it should be, in both orientations.
     The two files' keyframes never have to sit at the same moment."""
-    global _CLIPS, _CLIP_FILES
+    global _CLIPS, _CLIP_FILES, _CLIP_SKIP
+    at = {v["path"]: i for i, v in enumerate(vids)}
+    # removed copy -> (its keeper, mirrored against it)
+    stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
+    _CLIP_SKIP = set(stand_in)
     _CLIPS = clip_index(vids) + (maxd, tol)
     _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids])
     try:
         homes, shared = all_clip_homes(vids, jobs)
-        pending = [(ai, bi, off, mir) for ai in homes for bi, off, d, mir in homes[ai] if d is None]
-        exact = exact_clip_checks(pending, jobs) if pending else {}
+        exact = {}
+
+        def settled(ai):
+            # a match inside a removed copy is a match inside the copy that stays,
+            # but never the clip itself (a keeper trimmed shorter than its copy)
+            out = []
+            for bi, off, d, mir in homes[ai]:
+                d = exact.get((ai, bi, off, mir)) if d is None else d
+                if bi in stand_in:
+                    bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
+                if d is not None and bi != ai:
+                    out.append((bi, off, d, mir))
+            return out
+
+        def unsettled(inside):
+            return [(ai, bi, off, mir) for ai in homes for bi, off, d, mir in homes[ai]
+                    if d is None and inside(ai, bi)]
+        exact.update(exact_clip_checks(unsettled(lambda ai, bi: bi not in stand_in), jobs))
+        # a removed copy is decoded only for clips its keeper does not already hold
+        held = {ai: {h[0] for h in settled(ai)} for ai in homes}
+        exact.update(exact_clip_checks(unsettled(
+            lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
         for ai in homes:
-            found_in = [(bi, off, exact[(ai, bi, off, mir)] if d is None else d, mir)
-                        for bi, off, d, mir in homes[ai]]
-            homes[ai] = [h for h in found_in if h[2] is not None]
+            homes[ai] = settled(ai)
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
     finally:
-        _CLIPS = _CLIP_FILES = None     # free the index before grouping
+        _CLIPS = _CLIP_FILES = _CLIP_SKIP = None     # free the index before grouping
 
     def place(bad):
         # longest clips first, so a clip of a clip ends up attached to a video
@@ -2154,7 +2179,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None):
     out.sort(key=lambda g: sum(v["size"] for v in g[1]), reverse=True)
     held = [(with_damage(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
             for bi, clips in sharp_in.items() if bi not in removed]
-    return out, held, overlap_groups(vids, shared, removed)
+    return out, held, overlap_groups(vids, shared, removed | set(stand_in))
 
 
 def overlap_groups(vids, shared, removed):
@@ -2318,11 +2343,11 @@ def video_select(vids, args, note):
 
     if args.clips and not quit_:
         removed = {v["path"] for _, r in plan for v in r}
-        # clips only among what survives the duplicate step, and never inside a
-        # video that is about to be removed
-        survivors = [v for v in vids if v["path"] not in removed]
-        found, held, overlapping = find_clips(survivors, args.video_distance,
-                                              args.clip_tolerance, args.jobs, check)
+        # a copy about to be removed is never searched as a clip, but a clip found
+        # inside it belongs to the copy that stays (its group's keeper)
+        stays = {v["path"]: (k["path"], bool(v.get("mirrored"))) for k, r in plan for v in r}
+        found, held, overlapping = find_clips(vids, args.video_distance,
+                                              args.clip_tolerance, args.jobs, check, stays)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")
