@@ -29,13 +29,13 @@ JOINED = re.compile(r"non-existing PPS|no frame!|decode_slice_header error|SPS u
 # a recording stopped mid-frame ends in a broken last GOP; there an error counts
 # only once a later keyframe decodes, so damage mid-file is still caught
 STREAM = {".ts", ".mts", ".m2ts", ".m2t", ".mpg", ".mpeg", ".vob"}
-KEYFRAME = "Parsed_showinfo"
+KEYFRAME = re.compile(r"Parsed_showinfo.*\bn:\s*\d+ ")   # one line per frame; showinfo prints others too
 TIMEOUT = 3600
 
 # the rules above, as a cache key: change any of them and every file is checked again
 RULES = __import__("hashlib").blake2b(
     repr((sorted(PARSED), sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
-          CONCEAL.pattern, JOINED.pattern, KEYFRAME, "threads 1", "audio")).encode(),
+          CONCEAL.pattern, JOINED.pattern, KEYFRAME.pattern, "threads 1", "audio", "stream first GOP", "stream end 2")).encode(),
     digest_size=4).hexdigest()
 FIELD = f"damage-{RULES}"
 _verdict = {}        # path -> reason or None: every file checked by this process
@@ -77,12 +77,14 @@ def damage(cmd):
     timer.start()
     video = "-vf" in cmd
     stream = video and os.path.splitext(cmd[cmd.index("-i") + 1])[1].lower() in STREAM
-    keys, found, pending = 0, None, None
+    keys, found, pending, since = 0, None, None, 0
     try:
         for line in p.stderr:
-            if KEYFRAME in line:
+            if KEYFRAME.search(line):
                 keys += 1
-                if pending:                 # decoding went on past it: mid-file damage
+                # the first keyframe after the error can be the broken frame itself;
+                # one more means decoding went on past it: mid-file damage
+                if pending and keys >= since + 2:
                     found = pending
                     break
                 continue
@@ -91,9 +93,12 @@ def damage(cmd):
                 continue
             if video and keys < 2 and JOINED.search(line):
                 continue
+            if stream and keys < 2:
+                continue            # a recording joined mid-stream: its first GOP is half there
             why = re.sub(r"\[[^\]]*@ 0x[0-9a-f]+\] |\[(error|fatal|warning)\] ", "", line).strip()
             if stream and "[fatal]" not in line:
-                pending = pending or why
+                if not pending:
+                    pending, since = why, keys
                 continue
             found = why
             break

@@ -71,15 +71,21 @@ blot "$S/Damaged/ok.tmp.mp4" "$S/Damaged/fireworks glitch (1).mp4" 70 3000
 rm "$S/Damaged/ok.tmp.mp4"
 # TV-style .ts recordings: one joined mid-stream and stopped mid-frame (sound),
 # one with damage mid-file. tools/verify_samples.py checks them
-ff -f lavfi -i testsrc2=duration=30:size=1280x720:rate=25 -f lavfi -i "$(snd 620 1.1)" \
+# (its own footage: testsrc2 draws the same picture at the same time in every
+# file, so two cuts of it really are one recording)
+ff -f lavfi -i "cellauto=size=1280x720:rate=25:rule=90,format=yuv420p" -t 30 -f lavfi -i "$(snd 620 1.1)" \
    -c:v libx264 -g 50 -c:a aac -shortest -f mpegts "$S/Camera/rec.tmp.ts"
 z=$(stat -f %z "$S/Camera/rec.tmp.ts")
 tail -c +$(( (z / 20 / 188) * 188 + 1 )) "$S/Camera/rec.tmp.ts" | head -c $(( (z * 9 / 10 / 188) * 188 + 100 )) > "$S/Camera/match recording.ts"
 rm "$S/Camera/rec.tmp.ts"
 blot "$S/Camera/match recording.ts" "$S/Damaged/match recording glitch.ts" 50 3000
-# its copies: a stream copy keeps the lead-in before the first keyframe, a
-# re-encode drops it; all three must group (frames are sampled after the lead-in)
-ff -i "$S/Camera/match recording.ts" -c copy "$S/Downloads/match recording.mp4"
+# its copies, a stream copy from the first keyframe and a re-encode: all three
+# must group (frames are sampled after the .ts's lead-in)
+k=$(ffprobe -v quiet -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 "$S/Camera/match recording.ts" | grep K | head -1 | awk -F, '{print $1}')
+s=$(ffprobe -v quiet -show_entries format=start_time -of csv=p=0 "$S/Camera/match recording.ts")
+# from its first keyframe, as remux tools cut, and short of the half-cut last frame
+# (an MP4 with a broken last frame is flagged: only stream formats are let off)
+ff -ss "$(echo "$k - $s" | bc)" -i "$S/Camera/match recording.ts" -t 15 -c copy "$S/Downloads/match recording.mp4"
 ff -i "$S/Camera/match recording.ts" -vf scale=640:360 -c:v libx264 -b:v 600k -c:a aac "$S/Downloads/match recording (small).mp4"
 
 # damage only in the soundtrack: 20 audio packets overwritten, the picture intact
