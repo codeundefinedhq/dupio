@@ -1629,6 +1629,7 @@
         meas = m
         const est = sizeGuess()
         document.querySelectorAll("#out .g").forEach((s) => guessStyle(s, est))
+        if (holding) keepAnchor()
       }
 
       function groupHTML(gi, pos, est) {
@@ -1842,17 +1843,77 @@
       }
       $("zoom").oninput = () => {
         zoomSet = +$("zoom").value
+        hold()
         setZoom(zoomSet)
+        keepAnchor()
         try {
           localStorage.setItem("zoom", zoomSet)
         } catch {}
       }
       // on release, redraw so groups off screen get heights for the new size
       $("zoom").onchange = () => {
-        if (report) render(false)
+        if (!report) return
+        hold()
+        render(false)
+        keepAnchor()
       }
+      // The tile (or group) at the middle of the list and how far its top sits from
+      // the middle, kept by index so it survives a redraw. Taken while scrolling,
+      // put back after anything that reflows the list (resize, zoom), so the view
+      // stays where it was instead of drifting.
+      let anchor = null,
+        holding = false,
+        holdT = 0,
+        anchorFrame = 0
+      function middleOf(out) {
+        const r = out.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      }
+      function takeAnchor() {
+        const out = $("out"),
+          m = middleOf(out)
+        const el = document.elementFromPoint(m.x, m.y)?.closest(".f, .g")
+        anchor = el && out.contains(el) ? { g: el.closest(".g").dataset.g, f: el.dataset.f ?? null, off: el.getBoundingClientRect().top - m.y } : null
+      }
+      function keepAnchor() {
+        if (!anchor) return
+        const out = $("out"),
+          sec = out.querySelector(`.g[data-g="${anchor.g}"]`)
+        const el = anchor.f == null ? sec : sec?.querySelector(`.f[data-f="${anchor.f}"]`)
+        if (el) out.scrollTop += el.getBoundingClientRect().top - middleOf(out).y - anchor.off
+      }
+      // call before a change that reflows the list; calibrate() re-applies the
+      // anchor while holding, since its new height guesses move everything
+      function hold() {
+        if (!holding && !anchor) takeAnchor()
+        if (!holding) {
+          // every frame while holding: groups near the view swap their height guess
+          // for their real height as they are drawn, which moves the anchor again
+          const pin = () => {
+            if (!holding) return
+            keepAnchor()
+            requestAnimationFrame(pin)
+          }
+          requestAnimationFrame(pin)
+        }
+        holding = true
+        clearTimeout(holdT)
+        holdT = setTimeout(() => {
+          keepAnchor()
+          holding = false
+        }, 600) // past render()'s second calibrate at 300 ms
+      }
+      $("out").addEventListener("scroll", () => {
+        if (holding || anchorFrame) return // our own correction is not a new position
+        anchorFrame = requestAnimationFrame(() => {
+          anchorFrame = 0
+          takeAnchor()
+        })
+      })
       let resizeT
       addEventListener("resize", () => {
+        hold()
+        keepAnchor()
         clearTimeout(resizeT)
         resizeT = setTimeout(calibrate, 200)
       })

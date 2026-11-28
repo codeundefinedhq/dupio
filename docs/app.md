@@ -38,6 +38,7 @@ Never tick unless sure:
 - Every group is in the page at once (no paging), so the scrollbar is the real length. Only `#out` scrolls, between the fixed header and footer.
 - `content-visibility: auto` skips laying out groups off screen. Each group's `contain-intrinsic-size` is an estimate (`sizeGuess()`), re-measured from a drawn group by `calibrate()` (columns from the grid, tile and header heights, a folded header). 1,000 groups render in about 250 ms and the scroll length moves under 0.2% while scrolling.
 - Collapse/Expand all and zoom release redraw instead of toggling, because groups off screen remember their old height.
+- **The view stays put** when the list reflows: a window resize, a zoom drag and the redraw on its release. While scrolling, the tile (or group) at the middle of the list and its distance from the middle are noted by group and tile index, so they survive a redraw. `hold()` puts them back every frame for 600 ms after the change. That window covers `calibrate()`'s second pass at 300 ms and groups near the view swapping their height guess for their real height. Tested on 900 groups at three scroll positions: zoom 360, 170 and 240, then widths of 900 px, 1600 px and full, all with the same tile in the middle.
 
 ## Thumbnails
 
