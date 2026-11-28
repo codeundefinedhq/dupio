@@ -64,7 +64,7 @@ npm run format       # Prettier
 
 ## Releases
 
-Automatic. A change reaches `main` through a pull request with one approval (the maintainer can push directly). Every push to `main` is tested and packaged on every system and, when all pass, released by [semantic-release](https://semantic-release.gitbook.io): it tags the next version from the commit messages since the last release (`feat` raises the minor number, `type!:` or `BREAKING CHANGE` the major, any other type the patch) and publishes notes and downloads. The rules are in `.releaserc.json`. The tag is the version; `package.json` is not edited.
+Automatic. A change reaches `main` through a pull request with one approval (the maintainer can push directly). Every push to `main` that changes more than docs and screenshots is tested and packaged on every system and, when all pass, released by [semantic-release](https://semantic-release.gitbook.io): it tags the next version from the commit messages since the last release (`feat` raises the minor number, `type!:` or `BREAKING CHANGE` the major, any other type the patch) and publishes notes and downloads. The rules are in `.releaserc.json`. The tag is the version; `package.json` is not edited.
 
 ## License
 

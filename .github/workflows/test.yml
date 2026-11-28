@@ -3,6 +3,7 @@ name: test
 # Pull requests run it directly; pushes to main run it through release.yml.
 on:
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "screenshots/**"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -13,12 +14,24 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request stops the run it replaces
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        # the slow checks (types, clips) run once, on Linux x64; the others check
+        # what differs between systems
+        include:
+          - { os: ubuntu-latest, test: "" }
+          - { os: ubuntu-24.04-arm, test: --quick }
+          - { os: macos-latest, test: --quick }
+          - { os: macos-15-intel, test: --quick }
+          - { os: windows-latest, test: --quick }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -46,11 +59,23 @@ jobs:
           esac
           python -m pip install numpy
       - run: npm ci
-      - name: Test media
-        run: npm run samples && bash tools/make_clipset.sh
+      # minutes of encoding: kept until the scripts that make it change
+      - name: Restore the test media
+        id: media
+        uses: actions/cache@v4
+        with:
+          path: |
+            samples
+            scratch/clipset*
+          key: media-${{ runner.os }}-${{ runner.arch }}${{ matrix.test }}-${{ hashFiles('tools/make-samples.sh', 'tools/make_clipset.sh') }}
+      - name: Make the test media
+        if: steps.media.outputs.cache-hit != 'true'
+        run: |
+          npm run samples
+          if [ -z "${{ matrix.test }}" ]; then bash tools/make_clipset.sh; fi
       - name: Tests
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm test; else npm test; fi
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm test -- ${{ matrix.test }}; else npm test -- ${{ matrix.test }}; fi
       - name: Trash step
         run: python tools/verify_trash.py
       - name: Package
@@ -76,3 +101,4 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+          retention-days: 3 # the release keeps its own copy

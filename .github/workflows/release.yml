@@ -5,6 +5,8 @@ name: release
 on:
   push:
     branches: [main]
+    # nothing in the app changes: the commits are listed in the next release
+    paths-ignore: ["**.md", "docs/**", "screenshots/**"]
 
 permissions:
   contents: read
