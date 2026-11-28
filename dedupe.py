@@ -36,6 +36,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from collections import defaultdict
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
@@ -781,6 +782,7 @@ DECODE = ["-skip_loop_filter", "all", "-flags2", "fast"]
 CACHE = os.path.abspath(os.path.expanduser(
     os.environ.get("DEDUPE_CACHE") or "~/.cache/dedupe/videos.json"))
 CACHE_VERSION = 3
+CACHE_EVERY = 30     # seconds between cache saves while reading files
 INTERRUPTED = "interrupted"     # an ffmpeg was killed by a signal: don't cache
 
 # Rough bits needed for the same picture quality, relative to H.264. Used only to
@@ -1122,11 +1124,28 @@ def stop_pool(pool):
     pool.shutdown(wait=False, cancel_futures=True)
 
 
+# The cache file as this process last read or wrote it: (stat, entries dict).
+# While the file is unchanged on disk, a save can write the entries straight
+# out instead of re-reading 200 MB to merge into.
+_CACHE_SEEN = (None, None)
+
+
+def _cache_stat(f=None):
+    try:
+        st = os.fstat(f.fileno()) if f else os.stat(CACHE)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 def load_cache():
+    global _CACHE_SEEN
     try:
         with open(CACHE, encoding="utf-8") as f:
+            seen = _cache_stat(f)
             doc = json.load(f)
         if doc.get("version") == CACHE_VERSION and doc.get("frames") == FRAMES:
+            _CACHE_SEEN = (seen, doc["entries"])
             return doc["entries"]
     except (OSError, ValueError, KeyError, AttributeError):
         pass
@@ -1136,23 +1155,32 @@ def load_cache():
 def save_cache(entries, changed=(), removed=()):
     """Write only this scan's changes into the cache file. The file is re-read
     under a lock first, so scans running at the same time (or of different
-    folders) add to one cache instead of overwriting each other's entries."""
+    folders) add to one cache instead of overwriting each other's entries --
+    unless nobody touched it since this process last read or wrote it."""
+    global _CACHE_SEEN
     try:
         import fcntl
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
         with open(CACHE + ".lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            disk = load_cache()
-            for k in changed:
-                if k in entries:
-                    disk[k] = entries[k]
+            seen, mine = _CACHE_SEEN
+            if entries is mine and seen is not None and seen == _cache_stat():
+                disk = entries          # unchanged on disk: ours already holds it all
+            else:
+                disk = load_cache()
+                for k in changed:
+                    if k in entries:
+                        disk[k] = entries[k]
             for k in removed:
                 disk.pop(k, None)
             tmp = CACHE + f".{os.getpid()}.tmp"
+            # dumps (the C encoder) is ~5x faster than dump to a file
+            text = json.dumps({"version": CACHE_VERSION, "frames": FRAMES,
+                               "entries": disk}, separators=(",", ":"))
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": CACHE_VERSION, "frames": FRAMES, "entries": disk},
-                          f, separators=(",", ":"))
+                f.write(text)
             os.replace(tmp, CACHE)
+            _CACHE_SEEN = (_cache_stat(), disk)
     except OSError as e:
         print(f"cannot write cache {CACHE}: {e}", file=sys.stderr)
 
@@ -1307,6 +1335,7 @@ def fingerprint_all(root, args, note):
         # biggest files first, so one huge video doesn't start last and run alone
         todo.sort(key=lambda t: -t[0])
         pool = ProcessPoolExecutor(max_workers=workers, initializer=_worker_init)
+        saved_at = time.monotonic()
         try:
             futures = {pool.submit(_fingerprint_job, (ap, nf, nd, threads, gap)): item
                        for item in todo for _, _, ap, _, nf, nd in [item]}
@@ -1333,8 +1362,9 @@ def fingerprint_all(root, args, note):
                 cache[ap] = entry
                 changed.add(ap)
                 ready.append((size, p, ap, sig))
-                if n % 50 == 0:
+                if time.monotonic() - saved_at > CACHE_EVERY:
                     save_cache(cache, changed)  # a killed scan resumes from here
+                    saved_at = time.monotonic()
         except KeyboardInterrupt:
             stop_pool(pool)
             save_cache(cache, changed)
