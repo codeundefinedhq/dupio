@@ -55,6 +55,16 @@ run(
   ],
   { ...process.env, ELECTRON_RUN_AS_NODE: "1", ELECTRON_NO_ASAR: "1" },
 )
+// the app's interface is English only: Electron's other languages are 40 MB of nothing
+function keepEnglish(dir: string) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.name.endsWith(".lproj") && !/^(en([-_]\w+)?|Base)\.lproj$/.test(e.name)) fs.rmSync(p, { recursive: true })
+    else if (path.basename(dir) === "locales" && e.name.endsWith(".pak") && !e.name.startsWith("en")) fs.rmSync(p)
+    else if (e.isDirectory()) keepEnglish(p) // Dirent: a framework's symlinks are not followed
+  }
+}
+keepEnglish(out)
 // Apple Silicon refuses to start an unsigned app, and packaging changes Electron's
 // signature: sign it ad hoc (no developer account; downloads still need "Open Anyway")
 if (platform === "darwin" && process.platform === "darwin") run("codesign", ["--force", "--deep", "--sign", "-", path.join(out, "Dupio.app")])
