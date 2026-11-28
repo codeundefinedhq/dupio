@@ -46,6 +46,10 @@ Most duplicate finders only catch files with identical bytes. Real libraries are
   <img alt="Groups of similar videos with match, sound and diff scores; a damaged copy is marked Damaged and ticked for the Trash" src="screenshots/videos-light.png" />
 </picture>
 
+## Download
+
+Ready-made apps for macOS, Linux and Windows are on the [releases page](https://github.com/codeundefinedhq/dupio/releases). Install Python, numpy and ffmpeg first ([step 1](#1-install-what-it-needs)). To run from source instead, follow Get started.
+
 ## Get started
 
 ### 1. Install what it needs

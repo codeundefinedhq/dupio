@@ -1,10 +1,14 @@
 name: test
 
+# Pull requests run it directly; pushes to main run it through release.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: version to stamp into the packaged app
+        type: string
 
 permissions:
   contents: read
@@ -50,10 +54,18 @@ jobs:
       - name: Trash step
         run: python tools/verify_trash.py
       - name: Package
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
+          if [ -n "$VERSION" ]; then npm version "$VERSION" --no-git-tag-version --allow-same-version; fi
           if [ "${{ matrix.os }}" = macos-latest ]; then arch=universal; else arch=$(node -p process.arch); fi
           npm run build -- --arch=$arch
-          cd dist && dir=$(ls -d Dupio-*) && if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar -czf "$dir.tar.gz" "$dir"; fi
+          cd dist && dir=$(ls -d Dupio-*)
+          case "$RUNNER_OS" in
+            Linux) tar -czf "$dir.tar.gz" "$dir" ;;
+            macOS) ditto -c -k --keepParent "$dir/Dupio.app" "$dir.zip" ;;
+            Windows) 7z a "$dir.zip" "$dir" ;;
+          esac
       - name: Test the packaged app
         if: matrix.os != 'macos-latest'
         run: |

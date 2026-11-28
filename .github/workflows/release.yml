@@ -1,0 +1,70 @@
+name: release
+
+# Every push to main is tested and packaged on every system and, when all pass,
+# released by semantic-release (.releaserc.json): version, tag, notes and downloads.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# one release at a time, so two pushes can't take the same version
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # semantic-release checks it can tag, even in a dry run
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - id: next
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npx semantic-release --dry-run
+          echo "version=$(cat .next-version 2>/dev/null)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/test.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  release:
+    needs: [version, test]
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Tag and publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          (cd downloads && sha256sum Dupio-* > SHA256SUMS.txt)
+          npx semantic-release

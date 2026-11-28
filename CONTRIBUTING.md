@@ -62,6 +62,10 @@ npm run format       # Prettier
 - Commit messages: `type(scope): description`, for example `fix(scanner): keep sharper clips listed`. Types: `feat`, `fix`, `refactor`, `chore`, `docs`, `style`. Scopes: `scanner`, `app`, `plan`, `samples`, `build`, `docs`, `all`.
 - One change per pull request. Say what was wrong and what changed, with a before/after when there is something to see.
 
+## Releases
+
+Automatic. A change reaches `main` through a pull request with one approval (the maintainer can push directly). Every push to `main` is tested and packaged on every system and, when all pass, released by [semantic-release](https://semantic-release.gitbook.io): it tags the next version from the commit messages since the last release (`feat` raises the minor number, `type!:` or `BREAKING CHANGE` the major, any other type the patch) and publishes notes and downloads. The rules are in `.releaserc.json`. The tag is the version; `package.json` is not edited.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE), the same as the project.

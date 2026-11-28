@@ -10,3 +10,5 @@ dedupe-report.json
 scratch/
 out/
 .claude/
+.next-version
+downloads/

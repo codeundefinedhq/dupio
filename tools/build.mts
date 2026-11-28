@@ -16,6 +16,7 @@ const out = path.join(ROOT, "dist", `Dupio-${platform}-${arch}`)
 // what stays out of the app: everything that is not needed to run it
 const IGNORE = [
   "^/dist",
+  "^/node_modules", // no runtime packages: everything in package.json builds or tests
   "^/\\.claude",
   "^/samples",
   "^/scratch",
@@ -28,6 +29,7 @@ const IGNORE = [
   "\\.md$",
   "^/tsconfig",
   "^/pyrightconfig",
+  "^/\\.releaserc",
 ]
 
 function run(cmd: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
