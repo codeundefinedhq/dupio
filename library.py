@@ -22,6 +22,7 @@ def fingerprint_all(root, args, note, listing):
     note(f"media    {len(paths) - n_img} videos, {n_img} images")
     cache = load_cache()
     want_dense = args.clips
+    want_snd = args.clips and getattr(args, "cropped_clips", False)   # sound places cropped clips
     gap = kf_max_gap(args.clip_tolerance)
     todo, ready, seen, unsure = [], [], set(), []
     for size, p in paths:
@@ -35,10 +36,11 @@ def fingerprint_all(root, args, note, listing):
         is_video = os.path.splitext(p)[1].lower() in VIDEO_EXT
         need_dense = want_dense and is_video and (
             hit is None or (hit.get("fp") and timeline_for(hit, gap) is False))
+        need_snd = want_snd and is_video and (hit is None or "snd" not in hit)
         if hit and is_video and hit.get("fp") and "off" not in hit["fp"]:
-            unsure.append((size, p, ap, sig, need_dense))
-        elif need_fp or need_dense:
-            todo.append((size, p, ap, sig, need_fp, need_dense))
+            unsure.append((size, p, ap, sig, need_dense, need_snd))
+        elif need_fp or need_dense or need_snd:
+            todo.append((size, p, ap, sig, need_fp, need_dense, need_snd))
         else:
             ready.append((size, p, ap, sig))
     changed = set()
@@ -55,17 +57,19 @@ def fingerprint_all(root, args, note, listing):
         step = counted("Checking cached videos", len(unsure), lambda p, _: lead(byp[p]))
         byp = {it[1]: it for it in unsure}
         flags = pmap_jobs(step, [it[1] for it in unsure], args.jobs)
-        for (size, p, ap, sig, need_dense), stale in zip(unsure, flags):
+        for (size, p, ap, sig, need_dense, need_snd), stale in zip(unsure, flags):
             if stale:
-                todo.append((size, p, ap, sig, True, want_dense))
+                todo.append((size, p, ap, sig, True, want_dense, want_snd))
             else:
                 cache[ap] = dict(cache[ap], fp=dict(cache[ap]["fp"], off=0.0))
                 changed.add(ap)
-                (todo.append((size, p, ap, sig, False, True)) if need_dense
+                (todo.append((size, p, ap, sig, False, need_dense, need_snd)) if need_dense or need_snd
                  else ready.append((size, p, ap, sig)))
-    note(f"media    {len(paths) - len(todo)} cached, {len(todo)} to fingerprint"
-         + ("  (--clips reads keyframes only)" if want_dense and todo
-            else ""))
+    what = [f"{n} {name}" for name, n in (
+        ("fingerprints", sum(t[4] for t in todo)), ("keyframe timelines", sum(t[5] for t in todo)),
+        ("sound timelines", sum(t[6] for t in todo))) if n]
+    note(f"media    {len(paths) - len(todo)} cached, {len(todo)} to read"
+         + (f" ({', '.join(what)})" if what else ""))
 
     unreadable = []
     if todo:
@@ -80,8 +84,8 @@ def fingerprint_all(root, args, note, listing):
         saved_at = time.monotonic()
         try:
             futures = {pool.submit(_fingerprint_job, (
-                ap, nf, nd, threads, gap, None if nf else cache[ap]["fp"]["dur"])): item
-                for item in todo for _, _, ap, _, nf, nd in [item]}
+                ap, nf, nd, ns, threads, gap, None if nf else cache[ap]["fp"]["dur"])): item
+                for item in todo for _, _, ap, _, nf, nd, ns in [item]}
             # take results as they finish, so everything done is cached even
             # if a slow file is still running when the scan is stopped
             for n, fut in enumerate(as_completed(futures), 1):
@@ -93,12 +97,14 @@ def fingerprint_all(root, args, note, listing):
                     sys.stderr.flush()
                 if res == INTERRUPTED:
                     raise KeyboardInterrupt
-                size, p, ap, sig, need_fp, need_dense = futures[fut]
-                fp, dense = res
+                size, p, ap, sig, need_fp, need_dense, need_snd = futures[fut]
+                fp, dense, snd = res
                 entry = cache.get(ap) if not need_fp else None
                 entry = dict(entry) if entry else {"sig": sig, "fp": fp}
+                if need_snd:
+                    entry["snd"] = snd
                 if need_dense and dense is not None:
-                    entry["kf"], entry["kf_full"], entry["snd"] = dense
+                    entry["kf"], entry["kf_full"] = dense
                     entry["kf_gap"] = gap
                     entry.pop("dense", None)
                     entry.pop("dense_iv", None)
@@ -143,7 +149,7 @@ def fingerprint_all(root, args, note, listing):
             continue
         if want_dense:
             v["kf"] = timeline_for(entry, gap) or None
-            v["snd"] = entry.get("snd")
+            v["snd"] = entry.get("snd") if want_snd else None
         vids.append(v)
     if unreadable:
         note(f"videos   {len(unreadable)} unreadable as video "

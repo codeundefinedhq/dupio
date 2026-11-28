@@ -389,9 +389,8 @@ def timeline_for(entry, gap):
     """The cached keyframe timeline, False if it must be read, None if reading
     failed before (reading again won't help). A keyframes-only timeline accepted
     at a wider gap than `gap` may be too sparse now, so it is read again, and so
-    is one whose hashes lack the zoomed-in ones, or that lacks the sound timeline
-    (cropped clips go unfound without)."""
-    if not entry or "kf" not in entry or "snd" not in entry:
+    is one whose hashes lack the zoomed-in ones (cropped clips go unfound without)."""
+    if not entry or "kf" not in entry:
         return False
     kf = entry["kf"]
     if kf and len(kf[0][1]) < 2 + len(picturehash.ZOOMS):
@@ -403,17 +402,18 @@ def timeline_for(entry, gap):
 
 def _fingerprint_job(task):
     """Runs in a worker process, so hashing (pure Python) uses every core."""
-    path, need_fp, need_dense, threads, gap, dur = task
+    path, need_fp, need_dense, need_snd, threads, gap, dur = task
     is_image = os.path.splitext(path)[1].lower() in IMAGE_EXT
     try:
         fp = (image_fingerprint(path) if is_image else fingerprint(path)) \
             if need_fp else None
         if need_fp and need_dense:
             dur = fp["dur"] if fp else 0
-        dense = keyframes(path, threads, gap, dur) + (soundclip.timeline(path),) if need_dense else None
+        dense = keyframes(path, threads, gap, dur) if need_dense else None
+        snd = soundclip.timeline(path) if need_snd else None
     except Killed:
         return INTERRUPTED
-    return fp, dense
+    return fp, dense, snd
 
 
 def signature(path):

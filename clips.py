@@ -32,15 +32,23 @@ _CLIP_FILES: Any = None  # (paths, black bars, (w, h)) of the same videos, for t
 _CLIP_SKIP: Any = None   # copies the similar step removes: containers only, never searched as clips
 
 
-def clip_index(vids):
-    """(keyframes, their times, lengths, (index, zoomed-in index)) for the clip
-    search. The index is flat arrays, which forked workers share instead of
-    copying: a library's index passes 800 MB as Python tuples."""
+def clip_index(vids, cropped):
+    """(keyframes, their times, lengths, (index, zoomed-in index or None)) for the
+    clip search; the zoomed-in index only when looking for cropped clips. The index
+    is flat arrays, which forked workers share instead of copying: a library's
+    index passes 800 MB as Python tuples."""
     tl = [[(t, h) for t, h in (v.get("kf") or []) if h is not None] for v in vids]
     durs = [v["dur"] for v in vids]
     return (tl, [[t for t, _ in x] for x in tl], durs,
             (clipvote.ClipIndex(tl, durs, BUCKET_CAP),
-             clipvote.ClipIndex(tl, durs, BUCKET_CAP, slots=range(2, 2 + len(picturehash.ZOOMS)))))
+             clipvote.ClipIndex(tl, durs, BUCKET_CAP, slots=range(2, 2 + len(picturehash.ZOOMS)))
+             if cropped else None))
+
+
+def _margins():
+    """Crop margins the exact-time check tries: only the whole frame unless
+    cropped clips are looked for."""
+    return picturehash.MARGINS if _CLIPS[3][1] is not None else range(1)
 
 
 def _clip_verify(a, b, off, mir):
@@ -79,7 +87,8 @@ def _clip_finds(ai):
     plain = [c for c in votes if len(c[1]) >= homes_need and durs[c[0][0]] >= longer]
     # a cropped clip matches the long video zoomed in, never as it is. Random 2-vote
     # hits are 3x as common there, and each costs a decode: the best few only
-    cropped = [c for c in (zoomed.candidates(ai, tol, homes_need, longer) if homes_need < math.inf else [])
+    cropped = [c for c in (zoomed.candidates(ai, tol, homes_need, longer)
+                           if zoomed is not None and homes_need < math.inf else [])
                if durs[c[0][0]] >= longer and c[0] not in {k for k, _ in plain}][:ZOOM_KEYS]
     homes = _clip_homes(ai, [(c, True) for c in plain] + [(c, False) for c in cropped])
     shared = overlaps.of(ai, _CLIPS, MATCH, popcount,
@@ -112,7 +121,7 @@ def frames_near(path, times, threads=1):
 def _exact_distance(a, b, off, mir, threads=1):
     """[mean distance, crop margin] if clip a's keyframes match video b's frames
     decoded at exactly their times + off (one ffmpeg run) and cut in by one margin of
-    picturehash.MARGINS, else None. The keyframes checked land just after a keyframe of b."""
+    _margins(), else None. The keyframes checked land just after a keyframe of b."""
     tl, ts, durs, _, maxd, _ = _CLIPS
     paths, bars, _ = _CLIP_FILES
     keys = [(t, h) for t, h in tl[a] if 0 <= t + off <= durs[b] - 0.05]
@@ -129,7 +138,7 @@ def _exact_distance(a, b, off, mir, threads=1):
     n = len(EXACT_SLACK)
     # a crop is the same all through a clip: one margin. The cheapest keyframes that
     # alone can fail every margin go first, so a wrong candidate skips the costly rest
-    ds = {m: [] for m in picturehash.MARGINS}
+    ds = {m: [] for m in _margins()}
     first = len(keys) - need + 1
     for part in (keys[:first], keys[first:]):
         if not part:
@@ -170,7 +179,8 @@ def exact_clip_checks(pending, jobs):
 
     def cached(a, b, off, mir):
         sa, sb = filecache.state(paths[a]), filecache.state(paths[b])
-        field = f"{os.path.abspath(paths[b])}|{sb}|{off:.2f}|{mir}"
+        # the margins tried are part of the answer: a whole-frame "no" is no crop's "no"
+        field = f"{os.path.abspath(paths[b])}|{sb}|{off:.2f}|{mir}|{len(_margins())}"
         hit = cache.get(paths[a], field, sa)
         if hit is filecache.MISSING or not (hit is None or isinstance(hit, list)):
             # a bare distance has no crop margin: worked out again
@@ -393,7 +403,7 @@ def all_clip_homes(vids, jobs):
     return out, over
 
 
-def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, by_sound=False):
+def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
     """Videos that are a cut-out of a longer one, and pairs that only share part
     of their footage: ([(container, [clips])], [held], [overlapping pairs]).
 
@@ -408,7 +418,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, by_sound=False):
     # removed copy -> (its keeper, mirrored against it)
     stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
     _CLIP_SKIP = set(stand_in)
-    _CLIPS = clip_index(vids) + (maxd, tol)
+    _CLIPS = clip_index(vids, cropped) + (maxd, tol)
     _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids],
                    [(v["w"], v["h"]) for v in vids])
     try:
@@ -437,7 +447,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, by_sound=False):
             lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
         for ai in homes:
             homes[ai] = settled(ai)
-        if by_sound:        # --cropped-clips: slow, so the user's choice (see "Slow passes are options" in docs/performance.md)
+        if cropped:         # --cropped-clips: slow, so the user's choice (see "Slow passes are options" in docs/performance.md)
             homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
