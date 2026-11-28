@@ -10,24 +10,24 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Scanner (`dedupe.py`)
 
-| Feature                                                                                             | Status |
-| --------------------------------------------------------------------------------------------------- | ------ |
-| Identical files: size → head/tail → full hash → byte compare                                        | ✅     |
-| Similar videos: frame fingerprints, mirrored copies, black bars, soundtrack check                   | ✅     |
-| Similar images, across formats (HEIC/JPEG/PNG/WebP)                                                 | ✅     |
-| Clips cut from a longer video (`--clips`)                                                           | ✅     |
-| Sharper clips kept and listed as their own group                                                    | ✅     |
-| Keeper choice: quality, junk names, family names, folder rules remembered per folder set            | ✅     |
-| Saved plan, re-verified before the Trash (`--delete`)                                               | ✅     |
-| Fingerprint cache (`~/.cache/dedupe`)                                                               | ✅     |
-| Damaged copies never kept while a sound copy exists; Damaged badge in the app                       | ✅     |
-| .ts recordings joined mid-stream match their stream copies and re-encodes                           | ✅     |
-| Partial overlaps (x 0–100 s, y 50–150 s) are not reported: neither is a copy or a clip of the other | ⬜     |
-| Damage only in the soundtrack is caught (the first audio track is decoded too)                      | ✅     |
-| Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught      | ⬜     |
-| Trimmed copies (a few seconds cut from the start or end), with Find clips                           | ✅     |
-| Trimmed copies whose keyframes are far apart on fast-changing footage                               | 🟡     |
-| Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                    | ✅     |
+| Feature                                                                                               | Status |
+| ----------------------------------------------------------------------------------------------------- | ------ |
+| Identical files: size → head/tail → full hash → byte compare                                          | ✅     |
+| Similar videos: frame fingerprints, mirrored copies, black bars, soundtrack check                     | ✅     |
+| Similar images, across formats (HEIC/JPEG/PNG/WebP)                                                   | ✅     |
+| Clips cut from a longer video (`--clips`)                                                             | ✅     |
+| Sharper clips kept and listed as their own group                                                      | ✅     |
+| Keeper choice: quality, junk names, family names, folder rules remembered per folder set              | ✅     |
+| Saved plan, re-verified before the Trash (`--delete`)                                                 | ✅     |
+| Fingerprint cache (`~/.cache/dedupe`)                                                                 | ✅     |
+| Damaged copies never kept while a sound copy exists; Damaged badge in the app                         | ✅     |
+| .ts recordings joined mid-stream match their stream copies and re-encodes                             | ✅     |
+| Partial overlaps (0–100 s and 50–150 s of one recording) listed together, both kept (with Find clips) | ✅     |
+| Damage only in the soundtrack is caught (the first audio track is decoded too)                        | ✅     |
+| Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught        | ⬜     |
+| Trimmed copies (a few seconds cut from the start or end), with Find clips                             | ✅     |
+| Trimmed copies whose keyframes are far apart on fast-changing footage                                 | 🟡     |
+| Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                      | ✅     |
 
 ### App
 

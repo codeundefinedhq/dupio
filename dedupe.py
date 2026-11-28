@@ -40,6 +40,7 @@ import time
 from collections import defaultdict
 
 import filecache
+import overlaps
 import verify
 
 try:        # numpy does the heavy loops of the similar-video and image steps
@@ -1817,20 +1818,25 @@ def _clip_homes(ai):
     return homes
 
 
+def _clip_overlaps(ai):
+    return overlaps.of(ai, _CLIPS, MATCH, popcount, lambda hs: stillness(hs) < 2)
+
+
 def _clip_chunk(rows):
-    return [(ai, _clip_homes(ai)) for ai in rows]
+    return [(ai, _clip_homes(ai), _clip_overlaps(ai)) for ai in rows]
 
 
 def all_clip_homes(vids, jobs):
-    """{clip: homes} over `jobs` processes. Workers are forked so they share
-    the index already in memory; with spawn each would need its own copy."""
-    n, out = len(vids), {}
+    """({clip: homes}, {video: overlaps}) over `jobs` processes. Workers are
+    forked so they share the index already in memory; with spawn each would
+    need its own copy."""
+    n, out, over = len(vids), {}, {}
     phase = "Finding clips inside longer videos"
     if jobs <= 1 or n < 2000:
         for ai in range(n):
             progress(phase, ai + 1, n, vids[ai]["path"])
-            out[ai] = _clip_homes(ai)
-        return out
+            out[ai], over[ai] = _clip_homes(ai), _clip_overlaps(ai)
+        return out, over
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
     chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
@@ -1840,18 +1846,20 @@ def all_clip_homes(vids, jobs):
     try:
         for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):
             part = fut.result()
-            out.update(part)
+            for ai, homes, shared in part:
+                out[ai], over[ai] = homes, shared
             done += len(part)
             progress(phase, done, n, vids[part[-1][0]]["path"])
     except BaseException:
         stop_pool(pool)
         raise
     pool.shutdown()
-    return out
+    return out, over
 
 
 def find_clips(vids, maxd, tol, jobs=1, check=None):
-    """Videos that are a cut-out of a clearly longer one: [(container, [clips])].
+    """Videos that are a cut-out of a longer one, and pairs that only share part
+    of their footage: ([(container, [clips])], [held], [overlapping pairs]).
 
     Every keyframe hash is indexed by four 16-bit bands; two pictures within a
     few bits share a band, so a clip's keyframes vote for (video, time offset)
@@ -1862,7 +1870,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None):
     global _CLIPS
     _CLIPS = clip_index(vids) + (maxd, tol)
     try:
-        homes = all_clip_homes(vids, jobs)
+        homes, shared = all_clip_homes(vids, jobs)
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
     finally:
@@ -1907,7 +1915,22 @@ def find_clips(vids, maxd, tol, jobs=1, check=None):
     out.sort(key=lambda g: sum(v["size"] for v in g[1]), reverse=True)
     held = [(with_damage(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
             for bi, clips in sharp_in.items() if bi not in removed]
-    return out, held
+    return out, held, overlap_groups(vids, shared, removed)
+
+
+def overlap_groups(vids, shared, removed):
+    """One group per pair sharing footage: the longer video first, the other
+    with the shared stretch in the first one's time. Both stay; nothing in a
+    pair is ever suggested for the Trash. Clips already removed are left out."""
+    groups = []
+    for ai in sorted(shared):
+        for bi, off, d, mir, a0, a1 in shared[ai]:
+            if ai in removed or bi in removed:
+                continue
+            k, o, at = (ai, bi, (a0, a1)) if vids[ai]["dur"] >= vids[bi]["dur"] else (bi, ai, (a0 + off, a1 + off))
+            groups.append((with_damage(vids[k], dist=0.0, mirrored=False, hold=True, overlap=True),
+                           [with_damage(vids[o], dist=d, mirrored=mir, shared=at)]))
+    return groups
 
 
 def clock(sec):
@@ -1944,6 +1967,8 @@ def tags(v, kept=False):
         t.append("mirrored")
     if v.get("at"):
         t.append(f"clip at {clock(v['at'][0])}-{clock(v['at'][1])}")
+    if v.get("shared"):
+        t.append(f"shares {clock(v['shared'][0])}-{clock(v['shared'][1])} of the first")
     if v.get("corr") is not None:
         t.append(f"sound match {v['corr']:.2f}" if v["corr"] >= AUDIO_MIN_CORR
                  else "different soundtrack")
@@ -2057,8 +2082,8 @@ def video_select(vids, args, note):
         # clips only among what survives the duplicate step, and never inside a
         # video that is about to be removed
         survivors = [v for v in vids if v["path"] not in removed]
-        found, held = find_clips(survivors, args.video_distance,
-                                 args.clip_tolerance, args.jobs, check)
+        found, held, overlapping = find_clips(survivors, args.video_distance,
+                                              args.clip_tolerance, args.jobs, check)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")
@@ -2067,9 +2092,12 @@ def video_select(vids, args, note):
             note(f"videos   {sharper} more clip{'' if sharper == 1 else 's'} kept: "
                  f"a better copy (resolution or bitrate) than the full video they come from")
         plan += select_clips(clip_groups, args.root, args.interactive)
+        if overlapping:
+            note(f"videos   {len(overlapping)} pair{'' if len(overlapping) == 1 else 's'} "
+                 f"of videos sharing part of their footage (both kept)")
         # listed with nothing to remove: both copies stay unless the user picks
-        plan += held
-        n_groups += len(clip_groups) + len(held)
+        plan += held + overlapping
+        n_groups += len(clip_groups) + len(held) + len(overlapping)
     return plan, n_groups, quit_
 
 
@@ -2114,20 +2142,26 @@ def video_doc(plan):
 
 def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
-             "hold": bool(k.get("hold")),
+             "hold": bool(k.get("hold")), "overlap": bool(k.get("overlap")),
              "keep": k["path"], "keep_info": describe(k), "keep_size": k["size"],
              "keep_damage": k.get("damage"), "keep_checked": bool(k.get("checked")),
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
                          "sharper": bool(v.get("sharper")),
                          "clip_at": v.get("at"), "sound": v.get("corr"),
-                         "damage": v.get("damage"),
+                         "damage": v.get("damage"), "shared": v.get("shared"),
                          "size": v["size"], "info": describe(v)} for v in r],
              "reclaimable": sum(v["size"] for v in r)} for k, r in plan]
 
 
 def video_print(plan):
     for keep, remove in plan:
+        if keep.get("overlap"):
+            print("\n== two videos sharing part of their footage (both kept)")
+            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]")
+            for v in remove:
+                print(f"   keep    {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v)}")
+            continue
         if keep.get("hold"):
             print(f"\n== a video and {len(remove)} sharper clip"
                   f"{'' if len(remove) == 1 else 's'} of it (both kept)")

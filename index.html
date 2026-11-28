@@ -1464,7 +1464,9 @@
         if (r && r.mirrored) extra.push(["mirrored", "A left-right flipped copy"])
         const clip = r?.clip_at
           ? `<span class="badge b-dist" title="Where this clip sits inside the longer video, in seconds">clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s</span>`
-          : ""
+          : r?.shared
+            ? `<span class="badge b-dist" title="The stretch of the first video that this one also holds, in seconds">shares ${r.shared[0].toFixed(0)}–${r.shared[1].toFixed(0)}s</span>`
+            : ""
         const info = exact ? human(g.size) : r ? r.info : g.keep_info
         const sound = r ? r.sound : null
         const snd = sound == null ? "" : `<span class="badge ${sound < +$("thr").value ? "b-low" : "b-ok"}">sound ${sound.toFixed(2)}</span> `
@@ -1475,7 +1477,7 @@
             : ""
         const c = r ? conf(g, r) : null
         const damage = f.best ? g.keep_damage : r?.damage
-        const unchecked = f.best && !exact && !g.keep_checked
+        const unchecked = f.best && !exact && !g.hold && !g.keep_checked
         const bad = damage
           ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
           : unchecked
@@ -1486,7 +1488,7 @@
         return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
     <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
       ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}</div>${cb}${dist}</div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && g.hold && !g.overlap ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}</div>${cb}${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
@@ -1647,11 +1649,13 @@
         const exact = g.kind === "exact"
         const title = exact
           ? "Identical files"
-          : g.hold
-            ? "Sharper clip of a longer video · both kept"
-            : g.remove.some((r) => r.clip_at)
-              ? "Clips cut from a longer video"
-              : `Similar ${g.media}s`
+          : g.overlap
+            ? "Videos that share part of their footage · both kept"
+            : g.hold
+              ? "Sharper clip of a longer video · both kept"
+              : g.remove.some((r) => r.clip_at)
+                ? "Clips cut from a longer video"
+                : `Similar ${g.media}s`
         const off = groupOff(gi)
         const why = "Nothing to clean up: fewer than two of these copies still exist."
         const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi))
@@ -1670,7 +1674,7 @@
       // a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
       function sure(g, f) {
         if (g.kind === "exact" || !f.r) return true
-        if (g.keep_damage || !g.keep_checked) return false
+        if (g.hold || g.keep_damage || !g.keep_checked) return false // hold: a keep-both group
         const r = f.r
         return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$("sure").value && !(r.sound != null && r.sound < +$("thr").value)
       }
@@ -1689,10 +1693,10 @@
         report.groups.forEach((g, gi) => autoGroup(gi))
         if (sync) syncTiles()
       }
-      // "Tick all" ticks every suggested removal; the suggested keeper and sharper
-      // clips (which nothing suggests removing) stay
+      // "Tick all" ticks every suggested removal; the suggested keeper and every file
+      // in a keep-both group (a sharper clip, shared footage) stay
       function setAll(v) {
-        eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !f.r?.sharper && usable(gi, fi)))
+        eachFile((g, gi, fi, f) => ticks.set(key(gi, fi), v && !f.best && !g.hold && usable(gi, fi)))
         report.groups.forEach((g, gi) => {
           if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
         })

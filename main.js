@@ -131,6 +131,15 @@ const MIGRATIONS = [
         g.remove.forEach((r) => (r.damage ??= null))
       }),
   },
+  {
+    // shared footage: older scans never looked for it, so no group is a pair of that kind
+    needs: (report) => similar(report).some((g) => g.overlap == null || g.remove.some((r) => r.shared === undefined)),
+    run: (report) =>
+      similar(report).forEach((g) => {
+        g.overlap ??= false
+        g.remove.forEach((r) => (r.shared ??= null))
+      }),
+  },
 ]
 const pending = (report) => MIGRATIONS.filter((m) => m.needs(report))
 function writeJson(file, data) {

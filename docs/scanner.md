@@ -63,6 +63,15 @@ Decisions:
 
 Samples: `npm run samples` builds `samples/Damaged/` (cut and blotted MP4, AVI, JPEG, dated 2020 so `quality()` would prefer them, plus a pair where every copy is damaged).
 
+## Partial Overlaps (`--clips`)
+
+Two videos that share a long stretch while neither holds the other: 0–60 s and 30–90 s cut from one 90 s recording. Before, neither step reported them, since they aren't the same length and neither is a clip of the other.
+
+- **Where it lives**: `overlaps.py` (`of()`), run beside the clip search in the same forked workers, with the same keyframe index. `overlap_groups()` in `dedupe.py` turns the pairs into groups.
+- **How**: each video's keyframes vote for (other video, time offset) pairs, as for clips. For each strong offset, the shared stretch is worked out from both lengths, and the keyframes inside it must match (`MATCH`, 80%). Each pair is found once, from its lower index.
+- **What counts**: at least 20 s shared (`MIN_SECONDS`) and at least half the shorter video (`MIN_SHARE`), so two episodes with the same 30 s intro don't qualify. Pairs where one holds the other are skipped, since the similar and clip steps report those. Footage that also fits half the stretch away is too uniform to place and is skipped, as with clips.
+- **Reported as** a keep-both group (`hold` and `overlap`): the longer video first, the other with `shared` (the stretch, in the first video's time). Nothing in it is ever suggested for the Trash or auto-ticked, and "Tick all" leaves it alone. Videos already removed as clips are left out.
+
 ## Choosing What to Keep (exact groups)
 
 - **Junk names**: if every other copy has a machine-made name (`TG - [ @X ] 2060`, hex, IMG/DSC noise), the one real name is kept without asking (`--no-auto-junk` to stop).

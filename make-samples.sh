@@ -40,6 +40,12 @@ ff -ss 9 -t 19 -i "$S/Family Album/holiday trip.mp4" -c:v libx264 -g 50 -b:v 900
 # the first 1.5 s cut off: every position-based sample shifts, so only
 # "Find clips" (which aligns by time) catches it
 ff -ss 1.5 -i "$S/Family Album/holiday trip.mp4" -c:v libx264 -g 50 -b:v 2500k "$S/Downloads/holiday trip (trimmed).mp4"
+# two cuts of one 90 s recording, 0-60 s and 30-90 s: they share 30 s, and
+# neither holds the other, so both stay and are listed together
+ff -f lavfi -i "mandelbrot=size=640x360:rate=25:start_scale=1,hue=h=t*5,noise=alls=6:allf=t" -t 90 -c:v libx264 -g 50 -b:v 900k -pix_fmt yuv420p "$S/Camera/concert.tmp.mp4"
+ff -t 60 -i "$S/Camera/concert.tmp.mp4" -c:v libx264 -g 50 -b:v 900k "$S/Camera/concert part 1.mp4"
+ff -ss 30 -i "$S/Camera/concert.tmp.mp4" -c:v libx264 -g 50 -b:v 900k "$S/Downloads/concert part 2.mp4"
+rm "$S/Camera/concert.tmp.mp4"
 # a different video, no duplicate
 ff -f lavfi -i "life=size=640x480:rate=25:mold=10,format=yuv420p" -t 12 -c:v libx264 -b:v 1000k "$S/Camera/life.mp4"
 

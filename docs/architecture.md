@@ -10,6 +10,7 @@ edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
 clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a window at a time
 imgmatch.py       # image matching's candidate pairs with numpy, all at once
+overlaps.py       # videos that share part of their footage (with --clips)
 verify.py         # damage check for the copy a similar group keeps
 filecache.py      # per-file results kept across scans, dropped when the file changes
 main.js           # Electron main process
@@ -84,7 +85,8 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
     {
       "kind": "similar",
       "media": "video", // or "image"
-      "hold": false, // true: sharper clip, everything stays
+      "hold": false, // true: a keep-both group (a sharper clip, or shared footage)
+      "overlap": false, // true: two videos sharing part of their footage
       "keep": "/abs/x.mp4",
       "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
       "keep_size": 7182336,
@@ -96,6 +98,7 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
           "distance": 2.3,
           "mirrored": false,
           "sharper": false,
+          "shared": null, // or [start, end]: the stretch of the first video this one also holds
           "clip_at": [5.0, 20.0],
           "sound": 0.97,
           "damage": null, // known only for copies that were checked
@@ -112,7 +115,7 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
 ```
 
 - `info` / `keep_info` fields are separated by two spaces: video `resolution codec length size bitrate`, image `resolution format size`. The app splits on that.
-- A `hold` group lists sharper clips: nothing in it is suggested for removal.
+- A `hold` group keeps every file: a sharper clip with its long video, or (with `overlap`) two videos sharing footage. Nothing in it is suggested for removal.
 - `damage` is `null` for a copy never checked: only would-be keepers are read (docs/scanner.md, "Damaged files").
 
 ## Plan Format (dedupe-plan.json)
