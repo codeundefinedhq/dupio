@@ -135,6 +135,15 @@ Decisions:
 | ffprobe runs per video (`--clips`) | 3, 4.0 s CPU                      | 1, 1.5 s CPU                                      | the 25 sample videos                                      |
 | Decoding the 12 frames             | 44.1 s CPU; 200 s CPU             | 27.7 s; 159 s                                     | 25 sample videos; 40 generated 1080p videos (16 long-GOP) |
 
+The real-cache figures above predate the matching work below, which was measured on the synthetic set (`tools/synth.py`, 16 cores, `tools/bench.py` against the code before it, same result: yes). Re-measure on a real cache when one is at hand.
+
+| Stage                                     | Before | After  | Data                          |
+| ----------------------------------------- | ------ | ------ | ----------------------------- |
+| Matching similar videos                   | 1.9 s  | 0.8 s  | 20,000 videos                 |
+| Finding clips and partial overlaps        | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes |
+| Finding clips and partial overlaps, 1 job | 5.7 s  | 1.8 s  | 6,000-video slice             |
+| Matching similar images                   | 1.6 s  | 0.6 s  | 40,000 images                 |
+
 ## Cancel
 
 The app runs the scanner in its own process group and sends SIGINT to the whole group, so workers and `ffmpeg` stop too. The scanner ignores further SIGINTs while it saves the cache and exits. The app sends SIGKILL if the scanner is still running after 15 s. The cache file is written to a temp file and renamed, so a kill can't corrupt it. A Cancel during the cache load (one C call, ~1.5 s) takes effect when the load ends. A write that fails (a full disk) removes its temp file and leaves the old cache whole.
