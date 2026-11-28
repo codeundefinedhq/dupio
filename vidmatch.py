@@ -1,6 +1,6 @@
 """Video matching's frame test with numpy, for every candidate pair of a batch
 of videos at once. It rejects exactly the pairs whose frames fail
-dedupe.video_distance's test (in both orientations); the few that pass still go
+similar.video_distance's test (in both orientations); the few that pass still go
 through video_distance itself, so sound and still-picture rules are unchanged."""
 import numpy as np
 

@@ -1,0 +1,487 @@
+"""Clips cut from a longer video, and videos that share part of their footage."""
+
+import bisect
+import math
+import os
+import threading
+from collections import defaultdict
+
+import filecache
+import overlaps
+import verify
+import fpcache
+from media import DECODE, GRID, MATCH, STREAM_PREROLL, bars, stillness
+from runtime import _run, clipvote, fork_pool, picturehash, popcount, progress, soundclip, stop_pool
+from similar import better_clip, damaged_among, with_damage
+
+CLIP_MIN = 6.0         # --clips: shortest clip looked for, in seconds
+CLIP_EXACT_MIN = 3     # --clips: frames compared at exact times needed to judge a clip
+EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
+EXACT_SLACK = (-0.05, 0.0, 0.05)   # --clips: one frame either side of each exact time
+EXACT_KEYS = 6         # --clips: clip keyframes compared at exact times, spread over it
+ZOOM_KEYS = 2          # --clips: zoomed-in votes (video, mirrored) sent to the exact-time check per clip
+EXACT_GOOD = 2.0       # --clips: mean bits at which an offset is taken without trying the rest
+CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
+BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
+
+
+_CLIPS = None       # the clip search's shared state, inherited by forked workers
+_CLIP_FILES = None  # (paths, black bars) of the same videos, for the exact-time check
+_CLIP_SKIP = None   # copies the similar step removes: containers only, never searched as clips
+
+
+def clip_index(vids):
+    """(keyframes, their times, lengths, (index, zoomed-in index)) for the clip
+    search. The index is flat arrays, which forked workers share instead of
+    copying: a library's index passes 800 MB as Python tuples."""
+    tl = [[(t, h) for t, h in (v.get("kf") or []) if h is not None] for v in vids]
+    durs = [v["dur"] for v in vids]
+    return (tl, [[t for t, _ in x] for x in tl], durs,
+            (clipvote.ClipIndex(tl, durs, BUCKET_CAP),
+             clipvote.ClipIndex(tl, durs, BUCKET_CAP, slots=range(2, 2 + len(picturehash.ZOOMS)))))
+
+
+def _clip_verify(a, b, off, mir):
+    """Mean distance if clip a's keyframes sit in video b at `off` seconds."""
+    import bisect
+    tl, ts, _, _, maxd, tol = _CLIPS
+    ok = total = 0
+    for t, h in tl[a]:
+        lo = bisect.bisect_left(ts[b], t + off - tol)
+        hi = bisect.bisect_right(ts[b], t + off + tol)
+        ds = [popcount(h[0] ^ tl[b][k][1][mir]) for k in range(lo, hi)]
+        if ds and min(ds) <= maxd:
+            ok += 1
+            total += min(ds)
+    n = len(tl[a])
+    return total / ok if n and ok >= MATCH * n else None
+
+
+def _clip_finds(ai):
+    """(homes, overlaps) of video ai, from one vote over the index. Reads only
+    the shared state, so any process can run it for any video."""
+    tl, _, durs, (index, zoomed), _, tol = _CLIPS
+    if ai in _CLIP_SKIP:
+        return [], []
+    x = tl[ai]
+    # two votes are enough to look: the exact-time check, not the vote, decides
+    homes_need = 2 if durs[ai] >= CLIP_MIN and len(x) >= CLIP_EXACT_MIN else math.inf
+    over_need = overlaps.MIN_KEYS if len(x) >= overlaps.MIN_KEYS else math.inf
+    need = min(homes_need, over_need)
+    if need == math.inf or stillness([h for _, h in x]) < 2:
+        return [], []                   # too few keyframes, or one frozen picture
+    # any longer copy: the similar step samples by position, so even a trim
+    # inside its 3% length window shifts every sample and is missed there
+    longer = durs[ai] + CLIP_EXTRA
+    votes = index.candidates(ai, tol, need, longer)
+    plain = [c for c in votes if len(c[1]) >= homes_need and durs[c[0][0]] >= longer]
+    # a cropped clip matches the long video zoomed in, never as it is. Random 2-vote
+    # hits are 3x as common there, and each costs a decode: the best few only
+    cropped = [c for c in (zoomed.candidates(ai, tol, homes_need, longer) if homes_need < math.inf else [])
+               if durs[c[0][0]] >= longer and c[0] not in {k for k, _ in plain}][:ZOOM_KEYS]
+    homes = _clip_homes(ai, [(c, True) for c in plain] + [(c, False) for c in cropped])
+    shared = overlaps.of(ai, _CLIPS, MATCH, popcount,
+                         [c for c in votes if len(c[1]) >= over_need])
+    return homes, shared
+
+
+def frames_near(path, times, threads=1):
+    """For each time, the frame one before it, at it and one after (GRIDxGRID),
+    from ONE ffmpeg run; None where a frame is missing."""
+    G, n = GRID, len(EXACT_SLACK)
+    pre = STREAM_PREROLL if os.path.splitext(path)[1].lower() in verify.STREAM else 0.0
+    cmd, fc = ["ffmpeg", "-v", "error", "-nostdin"], []
+    for i, t in enumerate(times):
+        start = max(0.0, t + EXACT_SLACK[0])
+        seek = max(0.0, start - pre)
+        cmd += DECODE + ["-threads", str(threads), "-ss", f"{seek:.3f}", "-i", path]
+        cut = f"trim=start={start - seek:.3f},setpts=PTS-STARTPTS," if pre else ""
+        fc.append(f"[{i}:v:0]{cut}trim=end_frame={n},scale={G}:{G}:flags=area,format=gray,setsar=1,"
+                  f"tpad=stop={n}:stop_mode=clone,trim=end_frame={n}[v{i}]")
+    fc.append("".join(f"[v{i}]" for i in range(len(times))) + f"concat=n={len(times)}:v=1:a=0[o]")
+    r = _run(cmd + ["-filter_complex", ";".join(fc), "-map", "[o]", "-fps_mode", "passthrough",
+                    "-f", "rawvideo", "pipe:1"], 300)
+    if r is None or r.returncode != 0 or len(r.stdout) != len(times) * n * G * G:
+        return [[None] * n for _ in times]
+    return [[r.stdout[(i * n + k) * G * G:(i * n + k + 1) * G * G] for k in range(n)]
+            for i in range(len(times))]
+
+
+def _exact_distance(a, b, off, mir, threads=1):
+    """[mean distance, crop margin] if clip a's keyframes match video b's frames
+    decoded at exactly their times + off (one ffmpeg run) and cut in by one margin of
+    picturehash.MARGINS, else None. The keyframes checked land just after a keyframe of b."""
+    tl, ts, durs, _, maxd, _ = _CLIPS
+    paths, bars = _CLIP_FILES
+    keys = [(t, h) for t, h in tl[a] if 0 <= t + off <= durs[b] - 0.05]
+    # most of the clip must lie inside b, as the keyframe check asks: a clip hanging
+    # off its end matched on the few keyframes left over (8 s of a 30 s clip)
+    if len(keys) < max(CLIP_EXACT_MIN, MATCH * len(tl[a])):
+        return None
+
+    def decode_cost(t):
+        k = bisect.bisect_right(ts[b], t + off) - 1
+        return t + off - (ts[b][k] if k >= 0 else 0.0)
+    keys = sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS]
+    need = next(c for c in range(len(keys) + 1) if c >= MATCH * len(keys))
+    n = len(EXACT_SLACK)
+    # a crop is the same all through a clip: one margin. The cheapest keyframes that
+    # alone can fail every margin go first, so a wrong candidate skips the costly rest
+    ds = {m: [] for m in picturehash.MARGINS}
+    first = len(keys) - need + 1
+    for part in (keys[:first], keys[first:]):
+        if not part:
+            continue
+        near = frames_near(paths[b], [t + off for t, _ in part], threads)
+        flat = [px for trio in near for px in trio]
+        for m in list(ds):
+            hb = picturehash.hashes(flat, picturehash.inset(bars[b], m, GRID))
+            for i, (_, h) in enumerate(part):
+                hs = [popcount(h[0] ^ x[mir]) for x in hb[i * n:(i + 1) * n] if x]
+                ds[m].append(min(hs) if hs else math.inf)
+            if sum(x > maxd for x in ds[m]) > len(keys) - need:
+                del ds[m]
+        if not ds:
+            return None
+    best = None
+    for m, got in ds.items():
+        close = [x for x in got if x <= maxd]     # at least `need`, so at least 3
+        d = sum(close) / len(close)
+        # the least crop that fits: noise must not call an uncut clip cropped
+        if best is None or d < best[0] - 1:
+            best = [d, m]
+    return best
+
+
+def exact_clip_checks(pending, jobs):
+    """{(a, b, off, mir): [distance, crop margin] or None} for clip candidates the keyframes
+    could not settle, decoded at exact times over `jobs` threads and cached per
+    pair of file states. Offsets for one clip and video are tried best lined-up
+    first and stop at a near-perfect match. A match that also fits a clip-length
+    away is footage too uniform to place, and counts as no match."""
+    if not pending:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+    tl, ts, durs, _, maxd, _ = _CLIPS
+    paths = _CLIP_FILES[0]
+    cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
+    running, lock = [0], threading.Lock()
+
+    def cached(a, b, off, mir):
+        sa, sb = filecache.state(paths[a]), filecache.state(paths[b])
+        field = f"{os.path.abspath(paths[b])}|{sb}|{off:.2f}|{mir}"
+        hit = cache.get(paths[a], field, sa)
+        if hit is filecache.MISSING or not (hit is None or isinstance(hit, list)):
+            # a bare distance has no crop margin: worked out again
+            # the cores other pairs leave idle: frame threads decode the same
+            # bytes, and a 720p check runs 3.7x faster on 8 of them
+            hit = _exact_distance(a, b, off, mir, max(1, jobs // max(1, running[0])))
+            cache.put(paths[a], field, hit, sa)
+        return hit
+
+    def lined_up(t):
+        # clip keyframes landing on a matching keyframe of b: the right offset
+        # usually has the most, so the loop below reaches it first
+        a, b, off, mir = t
+        good = [d for c, h in tl[a]
+                for k in range(bisect.bisect_left(ts[b], c + off - 0.05), bisect.bisect_right(ts[b], c + off + 0.05))
+                if (d := popcount(h[0] ^ tl[b][k][1][mir])) <= maxd]
+        return -len(good), min(good, default=math.inf)
+
+    def placed(a, b, off, mir):
+        span = durs[a]
+        far = [off + k * span for k in (-1, 1) if 0 <= off + k * span and off + (k + 1) * span <= durs[b]]
+        return not any(cached(a, b, f, mir) is not None for f in far)
+
+    def pair(tasks):
+        with lock:
+            running[0] += 1
+        try:
+            # the closest match that passes the far test; the far test runs only
+            # on a candidate that can still win
+            seen = []
+            for t in sorted(tasks, key=lined_up):
+                d = cached(*t)
+                if d is not None and d[0] <= EXACT_GOOD and placed(*t):
+                    return {t: d}       # a near-perfect match: the right offset
+                if d is not None and d[0] > EXACT_GOOD:
+                    seen.append((d, t))
+            for d, t in sorted(seen, key=lambda x: x[0][0]):
+                if placed(*t):
+                    return {t: d}
+            return {}
+        finally:
+            with lock:
+                running[0] -= 1
+    by_pair = defaultdict(list)
+    for t in pending:
+        by_pair[(t[0], t[1], t[3])].append(t)
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+            found = {}
+            for part in ex.map(pair, by_pair.values()):
+                found.update(part)
+        return {t: found.get(t) for t in pending}
+    finally:
+        cache.save()
+
+
+def _window_distance(a, b, off):
+    """[mean distance, mirrored, cropped] if clip a's frames match one crop window
+    of video b's frames at the same moments (+ off), else None. Both sides are
+    decoded at evenly spaced times, so the clip's own keyframes don't matter."""
+    _, _, durs, _, maxd, _ = _CLIPS
+    paths, bars = _CLIP_FILES
+    if off < -CLIP_EXTRA or off + durs[a] > durs[b] + CLIP_EXTRA:
+        return None                     # the whole clip must lie inside b
+    lo, hi = max(0.0, -off) + 0.1, min(durs[a], durs[b] - off) - 0.2
+    if hi <= lo:
+        return None
+    times = [lo + (hi - lo) * (i + 0.5) / EXACT_KEYS for i in range(EXACT_KEYS)]
+    mid = len(EXACT_SLACK) // 2
+    own = picturehash.hashes([trio[mid] for trio in frames_near(paths[a], times)], bars[a])
+    keep = [i for i, h in enumerate(own) if h]
+    if len(keep) < CLIP_EXACT_MIN:
+        return None
+    trios = frames_near(paths[b], [times[i] + off for i in keep])
+    # windows sit inside b's black bars, like every other hash of b
+    t, bt, l, r = bars[b]
+    sy, sx = (GRID - t - bt) / GRID, (GRID - l - r) / GRID
+    wins = list(dict.fromkeys(
+        (t + round(y * sy), bt + round(y2 * sy), l + round(x * sx), r + round(x2 * sx))
+        for y, y2, x, x2 in picturehash.windows(GRID, GRID - 2 * picturehash.MARGINS[-1])))
+    best = picturehash.best_window([own[i][0] for i in keep], trios, wins, maxd, MATCH)
+    if best is None:
+        return None
+    d, w, mir = best
+    return [d, bool(mir), tuple(w) != tuple(bars[b])]
+
+
+def sound_clip_homes(vids, homes, stand_in, jobs):
+    """{clip: [(container, offset s, dist, mirrored, cropped)]} for clips the
+    pictures placed nowhere: placed by their sound (soundclip.py), then confirmed
+    on frames decoded there at any crop window. Cached per pair of file states."""
+    from concurrent.futures import ThreadPoolExecutor
+    durs = _CLIPS[2]
+    paths = _CLIP_FILES[0]
+    lone = [ai for ai in homes if not homes[ai] and ai not in _CLIP_SKIP and vids[ai].get("snd")
+            and durs[ai] >= CLIP_MIN]
+    if not lone:
+        return {}
+    index = soundclip.SoundIndex([v.get("snd") for v in vids], durs)
+    tasks = [(ai, bi, off) for ai in lone for bi, off in index.locate(ai, durs[ai] + CLIP_EXTRA)]
+    if not tasks:
+        return {}
+    cache = filecache.FileCache(fpcache.CACHE, "soundchecks")
+
+    def check(task):
+        ai, bi, off = task
+        sa, sb = filecache.state(paths[ai]), filecache.state(paths[bi])
+        field = f"{os.path.abspath(paths[bi])}|{sb}|{off:.1f}"
+        hit = cache.get(paths[ai], field, sa)
+        if hit is filecache.MISSING:
+            fine = soundclip.refine(paths[ai], paths[bi], off, durs[ai])
+            found = _window_distance(ai, bi, fine)
+            hit = [fine] + found if found else None
+            cache.put(paths[ai], field, hit, sa)
+        return task, hit
+    out = defaultdict(list)
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+            for (ai, bi, _), hit in ex.map(check, tasks):
+                if hit is None:
+                    continue
+                off, d, mir, cropped = hit
+                if bi in stand_in:
+                    bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
+                if bi != ai:
+                    out[ai].append((bi, off, d, mir, int(cropped)))
+    finally:
+        cache.save()
+    return dict(out)
+
+
+def _clip_homes(ai, votes):
+    """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes,
+    each with whether keyframes may settle it. A dist of None marks an offset left
+    to exact_clip_checks()."""
+    tl, ts, durs, _, _, tol = _CLIPS
+    tried, sent, homes = [], set(), []
+    for ((bi, mir), offs), plain in votes:
+        if len(tried) >= 8:
+            break
+        off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
+        if any(b == bi and m == mir and abs(o - off) <= 2 * tol for b, o, m in tried):
+            continue
+        # keyframe-only evidence is loose (any keyframe within `tol`), so it needs
+        # the full vote; a thinner vote goes straight to the exact-time check, and so
+        # does a zoomed-in one: zooming footage passes the loose check uncropped
+        d = _clip_verify(ai, bi, off, mir) if plain and len(offs) >= max(3, 0.2 * len(tl[ai])) else None
+        if d is None:
+            # the long video's keyframes fall elsewhere (a clip cut mid-scene,
+            # denser keyframes): judged later on frames decoded at exact times.
+            # Keyframes that line up give the offset to the frame, so each voted
+            # offset is tried, most-voted first (a 5 s bin's median can be seconds off)
+            exact = sorted({round(o, 2) for o in offs}, key=lambda o: (-sum(abs(x - o) < 0.05 for x in offs), abs(o - off)))
+            # then offsets that line one clip keyframe up with a nearby keyframe of
+            # the long video, closest pictures first (a vote can come from a wrong pair)
+            pairs = sorted((popcount(h[0] ^ tl[bi][k][1][mir]), round(ts[bi][k] - t, 2))
+                           for t, h in tl[ai]
+                           for k in range(bisect.bisect_left(ts[bi], t + off - tol),
+                                          bisect.bisect_right(ts[bi], t + off + tol)))
+            exact += [o for _, o in pairs if o not in exact]
+            for o in exact[:EXACT_TRIES]:
+                if (bi, o, mir) not in sent:
+                    sent.add((bi, o, mir))
+                    homes.append((bi, o, None, bool(mir)))
+            continue
+        tried.append((bi, off, mir))
+        # A real clip sits at one place. If it also fits a clip-length or
+        # more away, the footage is too uniform to place (a still slide, a
+        # static camera), so it proves nothing -- leave it alone.
+        span = durs[ai]
+        far = [off + k * span for k in (-3, -2, -1, 1, 2, 3)
+               if 0 <= off + k * span and off + (k + 1) * span <= durs[bi]]
+        if any(_clip_verify(ai, bi, f, mir) is not None for f in far):
+            continue
+        homes.append((bi, off, d, bool(mir)))
+    return homes
+
+
+def _clip_chunk(rows):
+    return [(ai,) + _clip_finds(ai) for ai in rows]
+
+
+def all_clip_homes(vids, jobs):
+    """({clip: homes}, {video: overlaps}) over `jobs` processes. Workers are
+    forked so they share the index already in memory; with spawn each would
+    need its own copy."""
+    n, out, over = len(vids), {}, {}
+    phase = "Finding clips inside longer videos"
+    if jobs <= 1 or n < 2000:
+        for ai in range(n):
+            progress(phase, ai + 1, n, vids[ai]["path"])
+            out[ai], over[ai] = _clip_finds(ai)
+        return out, over
+    from concurrent.futures import as_completed
+    chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
+    pool = fork_pool(jobs)
+    done = 0
+    try:
+        for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):
+            part = fut.result()
+            for ai, homes, shared in part:
+                out[ai], over[ai] = homes, shared
+            done += len(part)
+            progress(phase, done, n, vids[part[-1][0]]["path"])
+    except BaseException:
+        stop_pool(pool)
+        raise
+    pool.shutdown()
+    return out, over
+
+
+def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
+    """Videos that are a cut-out of a longer one, and pairs that only share part
+    of their footage: ([(container, [clips])], [held], [overlapping pairs]).
+
+    Every keyframe hash is indexed by four 16-bit bands; two pictures within a
+    few bits share a band, so a clip's keyframes vote for (video, time offset)
+    pairs, offsets rounded to `tol` seconds. Only the best-voted offsets are
+    verified picture by picture: each clip keyframe against the longer video's
+    keyframes within `tol` seconds of where it should be, in both orientations.
+    The two files' keyframes never have to sit at the same moment."""
+    global _CLIPS, _CLIP_FILES, _CLIP_SKIP
+    at = {v["path"]: i for i, v in enumerate(vids)}
+    # removed copy -> (its keeper, mirrored against it)
+    stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
+    _CLIP_SKIP = set(stand_in)
+    _CLIPS = clip_index(vids) + (maxd, tol)
+    _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids])
+    try:
+        homes, shared = all_clip_homes(vids, jobs)
+        exact = {}
+
+        def settled(ai):
+            # a match inside a removed copy is a match inside the copy that stays,
+            # but never the clip itself (a keeper trimmed shorter than its copy)
+            out = []
+            for bi, off, d, mir in homes[ai]:
+                d, crop = exact.get((ai, bi, off, mir)) or (None, 0) if d is None else (d, 0)
+                if bi in stand_in:
+                    bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
+                if d is not None and bi != ai:
+                    out.append((bi, off, d, mir, crop))
+            return out
+
+        def unsettled(inside):
+            return [(ai, bi, off, mir) for ai in homes for bi, off, d, mir in homes[ai]
+                    if d is None and inside(ai, bi)]
+        exact.update(exact_clip_checks(unsettled(lambda ai, bi: bi not in stand_in), jobs))
+        # a removed copy is decoded only for clips its keeper does not already hold
+        held = {ai: {h[0] for h in settled(ai)} for ai in homes}
+        exact.update(exact_clip_checks(unsettled(
+            lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
+        for ai in homes:
+            homes[ai] = settled(ai)
+        homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
+        # in clip order, as workers finish in any order: ties below depend on it
+        contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
+    finally:
+        _CLIPS = _CLIP_FILES = _CLIP_SKIP = None     # free the index before grouping
+
+    def place(bad):
+        # longest clips first, so a clip of a clip ends up attached to a video
+        # that is being kept; a clip is only removed when its container stays,
+        # and never into a container found damaged
+        removed, by_container, sharp_in = set(), defaultdict(list), defaultdict(list)
+        for ai in sorted(contained, key=lambda i: -vids[i]["dur"]):
+            homes = [c for c in contained[ai] if c[0] not in removed and c[0] not in bad]
+            if not homes:
+                continue
+            bi, off, d, mir, crop = max(homes, key=lambda c: (vids[c[0]]["dur"], -c[2]))
+            start = max(0.0, off)
+            clip = with_damage(vids[ai], dist=d, mirrored=mir, cropped=crop > 0,
+                               at=(start, start + vids[ai]["dur"]))
+            if better_clip(vids[ai], vids[bi]):
+                # the clip is the better copy of that part, so both stay; listed
+                # so the user can choose
+                sharp_in[bi].append(dict(clip, sharper=True))
+                continue
+            removed.add(ai)
+            by_container[bi].append(clip)
+        keep = [bi for bi in list(by_container) + list(sharp_in) if bi not in removed]
+        return removed, by_container, sharp_in, keep
+
+    bad, seen = set(), set()
+    while True:
+        removed, by_container, sharp_in, keep = place(bad)
+        new = [bi for bi in keep if bi not in seen]
+        if check is None or not new:
+            break
+        seen.update(new)
+        found = damaged_among(vids, new, check)
+        if not found:
+            break
+        bad |= found
+    out = [(with_damage(vids[bi], dist=0.0, mirrored=False), clips)
+           for bi, clips in by_container.items() if bi not in removed]
+    out.sort(key=lambda g: sum(v["size"] for v in g[1]), reverse=True)
+    held = [(with_damage(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
+            for bi, clips in sharp_in.items() if bi not in removed]
+    return out, held, overlap_groups(vids, shared, removed | set(stand_in))
+
+
+def overlap_groups(vids, shared, removed):
+    """One group per pair sharing footage: the longer video first, the other
+    with the shared stretch in the first one's time. Both stay; nothing in a
+    pair is ever suggested for the Trash. Clips already removed are left out."""
+    groups = []
+    for ai in sorted(shared):
+        for bi, off, d, mir, a0, a1 in shared[ai]:
+            if ai in removed or bi in removed:
+                continue
+            k, o, at = (ai, bi, (a0, a1)) if vids[ai]["dur"] >= vids[bi]["dur"] else (bi, ai, (a0 + off, a1 + off))
+            groups.append((with_damage(vids[k], dist=0.0, mirrored=False, hold=True, overlap=True),
+                           [with_damage(vids[o], dist=d, mirrored=mir, shared=at)]))
+    return groups

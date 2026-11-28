@@ -26,7 +26,14 @@ STAGES = ("sim", "clips", "images", "cache")
 CHILD = r'''
 import hashlib, json, os, pickle, shutil, sys, time
 sys.path.insert(0, sys.argv[1])
-import dedupe as d
+import importlib
+# the scanner's modules; a commit from before the split has everything in dedupe
+MODS = [importlib.import_module(m) for m in ("dedupe", "similar", "clips", "fpcache", "media")
+        if os.path.exists(os.path.join(sys.argv[1], m + ".py"))]
+def get(name):
+    return next(getattr(m, name) for m in MODS if hasattr(m, name))
+def owner(name):          # where a setting lives, to point it at the copy
+    return next(m for m in MODS if name in vars(m))
 if __name__ == "__main__":
     stage, data, jobs = sys.argv[2], pickle.load(open(sys.argv[3], "rb")), int(sys.argv[4])
     def call(f, *a):        # older code may lack the jobs argument
@@ -37,18 +44,19 @@ if __name__ == "__main__":
     t = time.time()
     if stage == "sim":
         out = [[(v["path"], round(v["dist"], 4), v["mirrored"], v["corr"]) for v in g]
-               for g in call(d.group_similar, data, 12)]
+               for g in call(get("group_similar"), data, 12)]
     elif stage == "clips":
-        found = call(d.find_clips, data, 12, 5.0)
+        found = call(get("find_clips"), data, 12, 5.0)
         out = [[(c["path"], [(x["path"], x["dist"], x.get("at"), x.get("shared")) for x in cl])
                 for c, cl in z] for z in found]
     elif stage == "images":
         out = [[(v["path"], v["dist"], v["mirrored"]) for v in g]
-               for g in d.group_images(data, 6)]
+               for g in get("group_images")(data, 6)]
     else:                   # cache: one save of a few changes into a copy
-        d.CACHE = d.OLD_CACHE = data       # the copy, never a real cache beside it
-        c = d.load_cache(); t = time.time()
-        d.save_cache(c, list(c)[:50])
+        fc = owner("CACHE")
+        fc.CACHE = fc.OLD_CACHE = data     # the copy, never a real cache beside it
+        c = get("load_cache")(); t = time.time()
+        get("save_cache")(c, list(c)[:50])
         out = len(c)
     secs = time.time() - t
     print(json.dumps([round(secs, 2), hashlib.sha1(json.dumps(out).encode()).hexdigest()[:12]]))
@@ -59,9 +67,10 @@ def slices(size, tmp):
     """{stage: pickled input}: a run of videos of neighbouring lengths (so real
     duplicate pairs stay together), images likewise by size, and a cache copy."""
     sys.path.insert(0, HERE)
-    import dedupe as d
+    import fpcache
+    import media
     t = time.time()
-    cache = d.load_cache()
+    cache = fpcache.load_cache()
     vids, imgs = [], []
     for p, e in cache.items():
         fp, sig = e.get("fp"), e.get("sig")
@@ -70,8 +79,8 @@ def slices(size, tmp):
         v = dict(fp, path=p, size=sig[0], mtime=sig[1])
         if fp.get("image"):
             imgs.append(v)
-        elif "frames" in fp and os.path.splitext(p)[1].lower() in d.VIDEO_EXT:
-            v["kf"] = d.timeline_for(e, d.kf_max_gap(5.0)) or None
+        elif "frames" in fp and os.path.splitext(p)[1].lower() in media.VIDEO_EXT:
+            v["kf"] = media.timeline_for(e, media.kf_max_gap(5.0)) or None
             vids.append(v)
     vids.sort(key=lambda v: v["dur"])
     imgs.sort(key=lambda v: v["size"])
@@ -85,8 +94,8 @@ def slices(size, tmp):
         paths[k] = os.path.join(tmp, k + ".pkl")
         pickle.dump(v, open(paths[k], "wb"))
     import shutil
-    copy = os.path.join(tmp, os.path.basename(d.CACHE))
-    shutil.copy(d.CACHE, copy)              # the real cache is never written
+    copy = os.path.join(tmp, os.path.basename(fpcache.CACHE))
+    shutil.copy(fpcache.CACHE, copy)              # the real cache is never written
     paths["cache"] = os.path.join(tmp, "cache.pkl")
     pickle.dump(copy, open(paths["cache"], "wb"))
     print(f"slice: {len(data['sim'])} videos, {len(data['images'])} images, "

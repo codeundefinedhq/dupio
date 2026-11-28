@@ -1,0 +1,131 @@
+"""Shared plumbing: progress lines, thread and process pools, running ffmpeg,
+and the numpy helpers (None when numpy is missing)."""
+
+import os
+import subprocess
+import sys
+import threading
+
+try:        # numpy does the heavy loops of the similar-video and image steps
+    import clipvote
+    import imgmatch
+    import picturehash
+    import soundclip
+    import vidmatch
+    NUMPY_MISSING = None
+except ImportError as e:
+    clipvote = imgmatch = picturehash = soundclip = vidmatch = None
+    NUMPY_MISSING = str(e)
+
+
+
+PROGRESS = bool(os.environ.get("DEDUPE_PROGRESS"))
+
+
+_progress_lock = threading.Lock()
+# files read at once by the byte-for-byte stages; --io-threads 1 for a spinning disk
+IO_THREADS = min(8, os.cpu_count() or 4)
+
+
+def progress(phase, n, total, path=""):
+    """One '@progress' line on stderr for the desktop app; silent otherwise."""
+    if PROGRESS:
+        with _progress_lock:
+            sys.stderr.write(f"@progress\t{phase}\t{n}\t{total}\t{path}\n")
+            sys.stderr.flush()
+
+
+def counted(phase, total, keyfunc):
+    """Wrap a regroup key function so each file it reads reports progress.
+    Safe to call from several threads at once."""
+    n = [0]
+    lock = threading.Lock()
+
+    def f(p, size):
+        with lock:
+            n[0] += 1
+            i = n[0]
+        progress(phase, i, total, p)
+        return keyfunc(p, size)
+    return f
+
+
+def pmap(fn, items):
+    """map() over IO_THREADS threads, results in input order. Hashing and file
+    reads release the GIL, so this reads and hashes several files at once."""
+    items = list(items)
+    if IO_THREADS <= 1 or len(items) < 2:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=IO_THREADS) as ex:
+        return list(ex.map(fn, items))
+
+
+def pmap_jobs(fn, paths, jobs):
+    """fn(path, None) over `jobs` threads, for work that waits on a child process
+    (ffprobe) rather than the disk; results in input order."""
+    paths = list(paths)
+    if jobs <= 1 or len(paths) < 2:
+        return [fn(p, None) for p in paths]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        return list(ex.map(lambda p: fn(p, None), paths))
+
+
+def human(n):
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(n) < 1024 or unit == "TiB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
+        n /= 1024
+INTERRUPTED = "interrupted"     # an ffmpeg was killed by a signal: don't cache
+
+
+popcount = getattr(int, "bit_count", None) or (lambda x: bin(x).count("1"))
+
+
+class Killed(Exception):
+    pass
+
+
+def _run(cmd, timeout):
+    try:
+        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode < 0:
+        raise Killed()              # Ctrl-C reached ffmpeg: the result means nothing
+    return r
+
+
+def _worker_init():
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)    # the parent handles Ctrl-C
+
+
+def fork_pool(jobs):
+    """`jobs` forked workers that share this process's memory. Objects made so far
+    are frozen out of the garbage collector first: each worker's first collection
+    walked every inherited object, copying each page it touched (1.2 s, 20k videos)."""
+    import gc
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    gc.freeze()
+    return ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                               mp_context=multiprocessing.get_context("fork"))
+
+
+def stop_pool(pool):
+    """Stop a process pool now, on Ctrl-C or Cancel. Further Ctrl-Cs are ignored
+    so the cleanup that follows (saving the cache) isn't cut off by a traceback,
+    and running workers are ended rather than waited for at exit."""
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for p in list((getattr(pool, "_processes", None) or {}).values()):
+        p.terminate()
+    pool.shutdown(wait=False, cancel_futures=True)
+
+
+def shutil_which(name):
+    import shutil
+    return shutil.which(name)

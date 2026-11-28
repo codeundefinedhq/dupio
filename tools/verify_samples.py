@@ -6,15 +6,15 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import dedupe as d  # noqa: E402
+import media  # noqa: E402
 import verify  # noqa: E402
 
 wrong = 0
 for p in sorted(glob.glob("samples/**/*.*", recursive=True)):
     ext = os.path.splitext(p)[1].lower()
-    if ext not in d.VIDEO_EXT | d.IMAGE_EXT:
+    if ext not in media.VIDEO_EXT | media.IMAGE_EXT:
         continue
-    v = {"path": p, "image": True} if ext in d.IMAGE_EXT else {"path": p, "codec": (d.probe(p) or {}).get("codec")}
+    v = {"path": p, "image": True} if ext in media.IMAGE_EXT else {"path": p, "codec": (media.probe(p) or {}).get("codec")}
     reason = verify.damage(verify.command(v))[0]
     ok = bool(reason) == (os.sep + "Damaged" + os.sep in p)
     wrong += not ok

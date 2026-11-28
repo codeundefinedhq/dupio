@@ -5,7 +5,20 @@
 ## Files
 
 ```
-dedupe.py         # scanner + Trash step; CLI, also run by the app
+dedupe.py         # the scanner's entry point: options, the scan in order, --delete (CLI; the app runs it)
+runtime.py        # progress lines, thread and process pools, running ffmpeg, the numpy helpers
+exact.py          # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
+naming.py         # which file name reads like the original (dictionary, family words, copy marks)
+choose.py         # picking the copy to keep: folder rules, remembered answers, prompts
+media.py          # reading one video or image: probe, frames, sound, fingerprint, keyframes
+fpcache.py        # the fingerprint cache file (videos.marshal): load, save, prune
+library.py        # fingerprinting a scan's videos and images through the cache
+similar.py        # videos and images that show the same thing, grouped, best copy first
+clips.py          # clips of a longer video (keyframes, exact times, sound) and shared footage
+present.py        # showing groups: text lines, links, tags, the JSON report
+pipeline.py       # the video and image steps of a scan, from fingerprints to groups
+plan.py           # dedupe-plan.json and dedupe-report.json
+trashing.py       # the Trash step: re-verify every file, then move it to the macOS Trash
 edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
 clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a batch of videos at a time
@@ -41,7 +54,7 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
                                           ──▶ dedupe.py --delete PLAN (re-verify, Trash)
 ```
 
-- **Progress**: with `DEDUPE_PROGRESS=1`, `dedupe.py` prints `@progress<TAB>phase<TAB>n<TAB>total<TAB>path` on stderr. `main.js` batches log and progress lines and sends the newest once per frame.
+- **Progress**: with `DEDUPE_PROGRESS=1`, the scanner prints `@progress<TAB>phase<TAB>n<TAB>total<TAB>path` on stderr. `main.js` batches log and progress lines and sends the newest once per frame.
 - **Saved results**: choosing a folder that has both JSON files offers _Load saved results_ (groups, ticks, settings), _Start fresh_ (default settings, no scan) or _Cancel_.
 - **Older saved results**: a report that lacks something the current scanner writes is offered as _Update and load_ instead. `main.js` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
 - **Gentle mode** (Options → "High performance" off): fewer jobs and I/O threads, lower process priority.
