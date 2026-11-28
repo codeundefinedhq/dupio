@@ -39,8 +39,9 @@ if __name__ == "__main__":
         out = [[(v["path"], round(v["dist"], 4), v["mirrored"], v["corr"]) for v in g]
                for g in call(d.group_similar, data, 12)]
     elif stage == "clips":
-        a, b = call(d.find_clips, data, 12, 5.0)
-        out = [[(c["path"], [x["path"] for x in cl]) for c, cl in z] for z in (a, b)]
+        found = call(d.find_clips, data, 12, 5.0)
+        out = [[(c["path"], [(x["path"], x["dist"], x.get("at"), x.get("shared")) for x in cl])
+                for c, cl in z] for z in found]
     elif stage == "images":
         out = [[(v["path"], v["dist"], v["mirrored"]) for v in g]
                for g in d.group_images(data, 6)]
@@ -66,7 +67,7 @@ def slices(size, tmp):
         fp, sig = e.get("fp"), e.get("sig")
         if not fp or not sig:
             continue
-        v = dict(fp, path=p, size=sig[2], mtime=sig[1])
+        v = dict(fp, path=p, size=sig[0], mtime=sig[1])
         if fp.get("image"):
             imgs.append(v)
         elif "frames" in fp and os.path.splitext(p)[1].lower() in d.VIDEO_EXT:
@@ -74,7 +75,8 @@ def slices(size, tmp):
             vids.append(v)
     vids.sort(key=lambda v: v["dur"])
     imgs.sort(key=lambda v: v["size"])
-    mid_v, mid_i = len(vids) // 2, len(imgs) // 2
+    mid_v = max(0, len(vids) // 2 - size // 2)
+    mid_i = max(0, len(imgs) // 2 - size * 2)
     data = {"sim": vids[mid_v:mid_v + size],
             "clips": [v for v in vids[mid_v:mid_v + size] if v["kf"]],
             "images": imgs[mid_i:mid_i + size * 4]}   # images are cheaper per item
@@ -94,7 +96,7 @@ def slices(size, tmp):
 
 def run(code_dir, stage, data, jobs):
     r = subprocess.run([sys.executable, "-c", CHILD, code_dir, stage, data, str(jobs)],
-                       capture_output=True, text=True, timeout=300)
+                       capture_output=True, text=True, timeout=300, cwd=code_dir)
     if r.returncode:
         return None, r.stderr.strip().splitlines()[-1:]
     import json
@@ -115,9 +117,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         old_dir = os.path.join(tmp, "old")
         os.mkdir(old_dir)
-        src = subprocess.run(["git", "-C", HERE, "show", f"{args.old}:dedupe.py"],
-                             capture_output=True, text=True, check=True).stdout
-        open(os.path.join(old_dir, "dedupe.py"), "w").write(src)
+        # every module of the old commit: dedupe.py alone would import the new helpers
+        names = subprocess.run(["git", "-C", HERE, "ls-tree", "--name-only", args.old],
+                               capture_output=True, text=True, check=True).stdout.split()
+        for name in (n for n in names if n.endswith(".py")):
+            src = subprocess.run(["git", "-C", HERE, "show", f"{args.old}:{name}"],
+                                 capture_output=True, text=True, check=True).stdout
+            open(os.path.join(old_dir, name), "w").write(src)
         paths = slices(args.size, tmp)
         print(f"{'stage':8} {args.old:>10} {'now':>8} {'speedup':>8}  same result")
         for st in args.stages or STAGES:

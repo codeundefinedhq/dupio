@@ -13,7 +13,7 @@ How the slow steps are made fast, and how to test a speed change.
   python3 tools/bench.py --size 2000 clips  # a smaller slice
   ```
 
-  Stages: `sim` (matching similar videos), `clips`, `images`, `cache` (one save). The default slice is 3,000 videos and 12,000 images.
+  Stages: `sim` (matching similar videos), `clips` (clips and partial overlaps), `images`, `cache` (one save). The default slice is 3,000 videos and 12,000 images, from the middle of the library by length; a `--size` past the library's count takes all of it. The old side runs every module of `--old`, not only `dedupe.py`.
 
 - **`same result` must say `yes`** unless the change was meant to change results. A speedup that changes results is a bug.
 - The slice is a run of videos of neighbouring lengths, so real duplicate pairs stay together. A random sample would lose them.
