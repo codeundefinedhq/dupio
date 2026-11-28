@@ -44,6 +44,8 @@ AUDIO_FLAT = 0.05      # envelope spread below this (log10 units) is a steady hu
 AUDIO_MIN_CORR = 0.9   # soundtracks correlating less than this are different
 CLIP_TOLERANCE = 5.0   # --clips: default seconds a picture may be off in time
 CLIP_SPACING = 1.0     # --clips: keep at most one keyframe per this many seconds
+CLIP_MIN = 6.0         # --clips: shortest clip looked for, in seconds
+CLIP_EXACT_MIN = 3     # --clips: frames compared at exact times needed to judge a clip
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff",
              ".heic", ".heif", ".avif"}
 IMAGE_DISTANCE = 6     # an image has one hash, not 12 frames: match it tighter
@@ -349,21 +351,24 @@ def image_fingerprint(path):
             "hash": None if small else picturehash.hashes([r.stdout[:GRID * GRID]], (0, 0, 0, 0))[0]}
 
 
-def _timed_frames(path, threads, keyonly):
+def timed_frames(path, threads, keyonly, span=None):
     """[(time, GRIDxGRID frame)] from one ffmpeg pass: only the keyframes, or
-    (keyonly=False) one frame per FULL_STEP seconds out of every frame."""
+    (keyonly=False) one frame per FULL_STEP seconds out of every frame, or every
+    frame of `span` (start, seconds), timed from the start of the file."""
     G = GRID
     pre = ["-skip_frame", "nokey"] if keyonly else []
+    if span:
+        pre += ["-ss", f"{span[0]:.3f}", "-t", f"{span[1]:.3f}"]
     # not fps=: each of its ticks takes the last frame before the next, labelled
     # ~1 s early at 1/2 fps; select keeps every picked frame's own time
-    vf = "" if keyonly else f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{FULL_STEP:g})',"
+    vf = "" if keyonly or span else f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{FULL_STEP:g})',"
     r = _run(["ffmpeg", "-v", "info", "-nostdin"] + pre + DECODE +
              ["-threads", str(threads), "-i", path, "-an", "-sn", "-dn",
               "-vf", f"{vf}showinfo,scale={G}:{G}:flags=area,format=gray",
               "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"], 6 * 3600)
     if r is None or r.returncode != 0 or len(r.stdout) < G * G:
         return []
-    times = [float(m) for m in re.findall(
+    times = [float(m) + (span[0] if span else 0.0) for m in re.findall(
         rb"Parsed_showinfo.*?pts_time:\s*(-?[\d.]+)", r.stderr)]
     raw = [r.stdout[i:i + G * G] for i in range(0, len(r.stdout) - G * G + 1, G * G)]
     return list(zip(times, raw))
@@ -376,6 +381,11 @@ def kf_max_gap(tol):
     return max(2 * tol, 2 * FULL_STEP)
 
 
+def _too_sparse(n, dur, gap):
+    """Are n keyframes too few for a dur-second video, so it is read in full?"""
+    return (dur > 2 * gap and n < dur / gap) or (dur >= CLIP_MIN and n < CLIP_EXACT_MIN)
+
+
 def keyframes(path, threads, gap, dur):
     """([[time, hash], ...], read in full?) for --clips, `dur` the fingerprint's length.
     A hash is [picture, mirror image, then the picture zoomed in by each of
@@ -383,13 +393,15 @@ def keyframes(path, threads, gap, dur):
     decoded (-skip_frame nokey), so nothing between them is rebuilt. All-intra
     videos are thinned to one per CLIP_SPACING seconds. A video whose keyframes
     are further apart than `gap` on average is read in full instead (slow, but
-    only for that file)."""
-    frames = _timed_frames(path, threads, True)
+    only for that file), and so is a clip too short for that rule with too few
+    keyframes to be judged."""
+    frames = timed_frames(path, threads, True)
     full = False
-    if dur > 2 * gap and len(frames) < dur / gap:
-        dense = _timed_frames(path, threads, False)
+    if _too_sparse(len(frames), dur, gap):
+        dense = timed_frames(path, threads, False)
+        full = True             # tried: a failed read is not tried again every scan
         if dense:
-            frames, full = dense, True
+            frames = dense
     pairs, last = [], None
     for t, px in frames:
         if last is None or t >= last + CLIP_SPACING:
@@ -418,7 +430,8 @@ def timeline_for(entry, gap):
         return False
     if entry.get("kf_full") and not entry.get("kf_pts"):
         return False            # read in full through fps=, its times ~1 s early
-    if not entry.get("kf_full") and entry.get("kf_gap", math.inf) > gap:
+    if not entry.get("kf_full") and (entry.get("kf_gap", math.inf) > gap or (
+            kf is not None and _too_sparse(len(kf), entry["fp"]["dur"], gap))):
         return False
     return kf
 

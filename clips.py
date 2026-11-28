@@ -8,21 +8,22 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import numpy as np
+
 import filecache
 import overlaps
 import verify
 import fpcache
-from media import DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness
+from media import CLIP_EXACT_MIN, CLIP_MIN, DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness, timed_frames
 from runtime import _run, clipvote, fork_pool, picturehash, popcount, progress, soundclip, stop_pool
 from similar import IMAGE_ASPECT, better_clip, damaged_among, with_damage
 
-CLIP_MIN = 6.0         # --clips: shortest clip looked for, in seconds
-CLIP_EXACT_MIN = 3     # --clips: frames compared at exact times needed to judge a clip
 EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
 EXACT_SLACK = (-0.05, 0.0, 0.05)   # --clips: one frame either side of each exact time
 EXACT_KEYS = 6         # --clips: clip keyframes compared at exact times, spread over it
 ZOOM_KEYS = 2          # --clips: zoomed-in votes (video, mirrored) sent to the exact-time check per clip
 EXACT_GOOD = 2.0       # --clips: mean bits at which an offset is taken without trying the rest
+SHARPEN_SPAN = 20.0   # --clips: seconds of a clip read frame by frame to place it
 CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
 BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
 
@@ -233,6 +234,66 @@ def exact_clip_checks(pending, jobs):
             for part in ex.map(pair, by_pair.values()):
                 found.update(part)
         return {t: found.get(t) for t in pending}
+    finally:
+        cache.save()
+
+
+def _hashed(path, crop, span, threads):
+    """(times, [hash, mirror-image hash] rows) of every frame in `span`, blank ones left out."""
+    got = timed_frames(path, threads, False, span)
+    hs = picturehash.hashes([px for _, px in got], crop) if got else []
+    keep = [k for k, h in enumerate(hs) if h is not None]
+    return (np.array([got[k][0] for k in keep]),
+            np.array([hs[k] for k in keep], np.uint64).reshape(-1, 2))
+
+
+def _sharpened(a, b, off, mir, threads=1):
+    """Clip a's offset in video b to the frame, from every frame of both around
+    `off`; None when no offset matches. A clip read in full has pictures only every
+    FULL_STEP s, so a cut between two of them can sit anywhere in that gap."""
+    _, _, durs, _, maxd, tol = _CLIPS
+    paths, crops = _CLIP_FILES
+    span = min(durs[a], SHARPEN_SPAN)
+    ta, ha = _hashed(paths[a], crops[a], (0.0, span), threads)
+    start = max(0.0, off - tol)
+    tb, hb = _hashed(paths[b], crops[b], (start, off + span + tol - start), threads)
+    if len(ta) < CLIP_EXACT_MIN or not len(tb):
+        return None
+    best = None
+    for o in np.unique(np.round(tb - ta[0], 3)):
+        if abs(o - off) > tol:
+            continue
+        k = np.minimum(np.searchsorted(tb, ta + o - 0.02), len(tb) - 1)
+        ds = np.where(np.abs(tb[k] - ta - o) <= 0.02, np.bitwise_count(ha[:, 0] ^ hb[k, int(mir)]), maxd + 1)
+        # misses first: in a slow scene a wrong offset matches all but the frames
+        # across a cut, and its mean can beat the right one's (tested)
+        score = (int((ds > maxd).sum()), float(np.minimum(ds, maxd + 1).mean()))
+        if score[0] <= (1 - MATCH) * len(ta) and (best is None or score < best[0]):
+            best = (score, float(o))
+    return best and best[1]
+
+
+def sharpen_clip_offsets(loose, jobs):
+    """{(a, b, off, mir): offset} for clips read in full, each placed frame by
+    frame (cached per pair of file states); `off` stays where no frame lines up.
+    Not for .ts and the like, whose seeks land late."""
+    paths = _CLIP_FILES[0]
+    cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
+
+    def one(t):
+        a, b, off, mir = t
+        if os.path.splitext(paths[b])[1].lower() in verify.STREAM:
+            return off
+        sa = filecache.state(paths[a])
+        field = f"at|{os.path.abspath(paths[b])}|{filecache.state(paths[b])}|{off:.2f}|{mir}"
+        hit = cache.get(paths[a], field, sa)
+        if hit is filecache.MISSING:
+            hit = _sharpened(a, b, off, mir, max(1, jobs // len(loose)))
+            cache.put(paths[a], field, hit, sa)
+        return off if hit is None else hit
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+            return dict(zip(loose, ex.map(one, loose)))
     finally:
         cache.save()
 
@@ -455,6 +516,12 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
             lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
         for ai in homes:
             homes[ai] = settled(ai)
+        # whole-frame matches only: a crop is placed on its own frames already
+        rough = [(ai, bi, off, mir) for ai in homes if vids[ai].get("kf_full")
+                 for bi, off, _, mir, crop in homes[ai] if not crop]
+        at = sharpen_clip_offsets(rough, jobs)
+        for ai in homes:
+            homes[ai] = [(bi, at.get((ai, bi, off, mir), off), d, mir, crop) for bi, off, d, mir, crop in homes[ai]]
         if cropped:         # --cropped-clips: slow, so the user's choice (see "Slow passes are options" in docs/performance.md)
             homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
         # in clip order, as workers finish in any order: ties below depend on it

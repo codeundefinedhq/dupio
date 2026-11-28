@@ -41,6 +41,12 @@ EXPECT = {
         "r1_reel_9x16.mp4": ("long.mp4", 0, False),
         "r2_square.mp4": ("long.mp4", 0, False),
     },
+    # silent clips too short to be read in full for sparse keyframes alone
+    "clipset-fewkeys": {
+        "k1_8s_one_key.mp4": ("long.mp4", 40, False),
+        "k2_15s_two_keys.mp4": ("long.mp4", 75, False),
+        "k3_7s_one_key_mirrored.mp4": ("long.mp4", 101, True),
+    },
 }
 
 
@@ -52,7 +58,8 @@ def scan(folder, cache):
     took = time.time() - t
     if r.returncode != 0:
         sys.exit(f"scan of {folder} failed:\n{r.stderr[-2000:]}")
-    return json.loads(r.stdout), took
+    # a scan that finds nothing prints no report: every clip is then missing
+    return json.loads(r.stdout) if r.stdout.strip() else {"groups": []}, took
 
 
 def clips(report):

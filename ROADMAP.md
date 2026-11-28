@@ -30,7 +30,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Clips cropped evenly by up to about 30% (marked cropped, never auto-ticked)                                                             | ✅     |
 | Clips cropped off-centre or to another shape (9:16, 1:1), or with under 3 keyframes, found by sound (`--cropped-clips`, off by default) | ✅     |
 | Clips cropped by over a third, or off-centre or to another shape without their sound                                                    | ⬜     |
-| Clips with fewer than 3 keyframes and no sound are not looked for                                                                       | ⬜     |
+| Clips with fewer than 3 keyframes, with or without sound, read in full and placed to the frame                                          | ✅     |
 | Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                                                        | ✅     |
 
 ### App

@@ -40,7 +40,7 @@ import runtime
 from choose import select
 from exact import SKIP_DIRS, cached_digest, confirm_cached, regroup, walk
 from library import fingerprint_all
-from media import CLIP_TOLERANCE, IMAGE_DISTANCE, IMAGE_DISTANCE_MAX, VIDEO_EXT
+from media import CLIP_EXACT_MIN, CLIP_MIN, CLIP_TOLERANCE, IMAGE_DISTANCE, IMAGE_DISTANCE_MAX, VIDEO_EXT
 from naming import POLICIES, auto_junk
 from pipeline import image_select, video_select
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
@@ -120,7 +120,8 @@ def main():
                          f"(default {CLIP_TOLERANCE:g}). Raise it for videos with "
                          f"rare keyframes (screen recordings); lower is stricter. "
                          f"A video whose keyframes are on average more than twice "
-                         f"this apart is read in full instead (slow, cached)")
+                         f"this apart is read in full instead (slow, cached), and so is a "
+                         f"video of {CLIP_MIN:g} s or more with fewer than {CLIP_EXACT_MIN} keyframes")
     ap.add_argument("--video-distance", type=int, default=12, metavar="BITS",
                     help="how different two video frames may be and still match, in "
                          "bits out of 63 (default 12). Lower is stricter.")

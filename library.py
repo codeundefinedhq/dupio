@@ -150,6 +150,7 @@ def fingerprint_all(root, args, note, listing):
             continue
         if want_dense:
             v["kf"] = timeline_for(entry, gap) or None
+            v["kf_full"] = bool(entry.get("kf_full"))
             v["snd"] = entry.get("snd") if want_snd else None
         vids.append(v)
     if unreadable:
