@@ -9,13 +9,18 @@ cd "$(dirname "$0")/.."
 rm -rf samples && mkdir -p samples/Camera samples/Downloads "samples/Family Album" samples/Docs samples/Small samples/Damaged
 S=samples
 ff() { ffmpeg -v error -y "$@"; }
+size() { wc -c < "$1" | tr -d ' '; }
+# Git Bash on Windows has python, and a "python3" that only opens the Store
+case "$(uname -s)" in MINGW* | MSYS*) PY=python ;; *) PY=python3 ;; esac
 GRAIN="noise=alls=12:allf=t"      # film grain keeps the JPEGs/PNGs above 100 KB
 
 # images: original, exact copy, resized PNG, HEIC, mirrored, and an unrelated one
 ff -f lavfi -i testsrc2=size=2400x1800 -frames:v 1 -vf "$GRAIN" -q:v 2 "$S/Family Album/beach with mom.jpg"
 cp "$S/Family Album/beach with mom.jpg" "$S/Downloads/IMG_4821.jpg"
 ff -i "$S/Family Album/beach with mom.jpg" -vf scale=1200:900 "$S/Downloads/beach small.png"
-sips -s format heic -Z 1800 "$S/Family Album/beach with mom.jpg" --out "$S/Camera/beach.heic" >/dev/null
+if command -v sips >/dev/null; then     # macOS only; elsewhere the set has no HEIC copy
+  sips -s format heic -Z 1800 "$S/Family Album/beach with mom.jpg" --out "$S/Camera/beach.heic" >/dev/null
+fi
 ff -i "$S/Family Album/beach with mom.jpg" -vf hflip -q:v 2 "$S/Camera/beach mirrored.jpg"
 ff -f lavfi -i mandelbrot=size=2000x1500 -frames:v 1 -vf "$GRAIN" -q:v 2 "$S/Family Album/fractal.jpg"
 ff -f lavfi -i smptehdbars=size=1920x1080 -frames:v 1 -vf "$GRAIN" -q:v 2 "$S/Camera/bars.jpg"
@@ -51,9 +56,9 @@ ff -f lavfi -i "life=size=640x480:rate=25:mold=10,format=yuv420p" -t 12 -c:v lib
 
 # damaged copies, dated older so the keeper rule would otherwise prefer them:
 # each must still match its original, but never be the copy kept
-cut() { head -c $(( $(stat -f %z "$1") * $3 / 100 )) "$1" > "$2"; }      # first $3 %
+cut() { head -c $(( $(size "$1") * $3 / 100 )) "$1" > "$2"; }      # first $3 %
 blot() { cp "$1" "$2"; head -c "$4" /dev/zero | tr '\0' '\377' |
-         dd of="$2" bs=1 seek=$(( $(stat -f %z "$1") * $3 / 100 )) conv=notrunc 2>/dev/null; }
+         dd of="$2" bs=1 seek=$(( $(size "$1") * $3 / 100 )) conv=notrunc 2>/dev/null; }
 ff -i "$S/Family Album/birthday party.mp4" -c copy -movflags +faststart "$S/Damaged/fs.tmp.mp4"
 cut "$S/Damaged/fs.tmp.mp4" "$S/Damaged/party cut short.mp4" 93 && rm "$S/Damaged/fs.tmp.mp4"
 blot "$S/Family Album/birthday party.mp4" "$S/Damaged/party glitch.mp4" 50 3000
@@ -75,7 +80,7 @@ rm "$S/Damaged/ok.tmp.mp4"
 # file, so two cuts of it really are one recording)
 ff -f lavfi -i "cellauto=size=1280x720:rate=25:rule=90,format=yuv420p" -t 30 -f lavfi -i "$(snd 620 1.1)" \
    -c:v libx264 -g 50 -c:a aac -shortest -f mpegts "$S/Camera/rec.tmp.ts"
-z=$(stat -f %z "$S/Camera/rec.tmp.ts")
+z=$(size "$S/Camera/rec.tmp.ts")
 tail -c +$(( (z / 20 / 188) * 188 + 1 )) "$S/Camera/rec.tmp.ts" | head -c $(( (z * 9 / 10 / 188) * 188 + 100 )) > "$S/Camera/match recording.ts"
 rm "$S/Camera/rec.tmp.ts"
 blot "$S/Camera/match recording.ts" "$S/Damaged/match recording glitch.ts" 50 3000
@@ -85,12 +90,12 @@ k=$(ffprobe -v quiet -select_streams v:0 -show_entries packet=pts_time,flags -of
 s=$(ffprobe -v quiet -show_entries format=start_time -of csv=p=0 "$S/Camera/match recording.ts")
 # from its first keyframe, as remux tools cut, and short of the half-cut last frame
 # (an MP4 with a broken last frame is flagged: only stream formats are let off)
-ff -ss "$(echo "$k - $s" | bc)" -i "$S/Camera/match recording.ts" -t 15 -c copy "$S/Downloads/match recording.mp4"
+ff -ss "$(awk -v k="$k" -v s="$s" 'BEGIN { printf "%f", k - s }')" -i "$S/Camera/match recording.ts" -t 15 -c copy "$S/Downloads/match recording.mp4"
 ff -i "$S/Camera/match recording.ts" -vf scale=640:360 -c:v libx264 -b:v 600k -c:a aac "$S/Downloads/match recording (small).mp4"
 
 # damage only in the soundtrack: 20 audio packets overwritten, the picture intact
 cp "$S/Family Album/birthday party.mp4" "$S/Damaged/party bad sound.mp4"
-python3 - "$S/Damaged/party bad sound.mp4" <<'PY'
+"$PY" - "$S/Damaged/party bad sound.mp4" <<'PY'
 import json, subprocess, sys
 f = sys.argv[1]
 out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",

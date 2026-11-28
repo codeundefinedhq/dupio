@@ -1,0 +1,66 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CI: "true"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install ffmpeg and numpy
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update && sudo apt-get install -y ffmpeg xvfb libglib2.0-bin
+                   # Ubuntu blocks the user namespaces Electron's sandbox needs
+                   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 ;;
+            macOS) brew install ffmpeg ;;
+            Windows) choco install ffmpeg -y ;;
+          esac
+          python -m pip install numpy
+      - run: npm ci
+      - name: Test media
+        run: npm run samples && bash tools/make_clipset.sh
+      - name: Tests
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm test; else npm test; fi
+      - name: Trash step
+        run: python tools/verify_trash.py
+      - name: Package
+        run: |
+          if [ "${{ matrix.os }}" = macos-latest ]; then arch=universal; else arch=$(node -p process.arch); fi
+          npm run build -- --arch=$arch
+          cd dist && dir=$(ls -d Dupio-*) && if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar -czf "$dir.tar.gz" "$dir"; fi
+      - name: Test the packaged app
+        if: matrix.os != 'macos-latest'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node tools/test_ui.mts --build; else node tools/test_ui.mts --build; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dupio-${{ matrix.os }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip

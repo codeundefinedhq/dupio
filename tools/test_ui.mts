@@ -3,8 +3,9 @@
 // tools/ui.expected.txt. Usage: node tools/test_ui.mts [--build] [--update]
 //   --build   test the packaged app in dist/ instead of the dev app
 //   --update  write the current states as the new expected file (after a deliberate UI change)
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import path from "node:path"
 
 const ROOT = path.join(import.meta.dirname, "..")
@@ -36,13 +37,16 @@ function fixture() {
 }
 
 function start(build: boolean) {
-  const exe = build
-    ? path.join(ROOT, "dist", "Dupio-darwin-x64", "Dupio.app", "Contents", "MacOS", "Dupio")
-    : path.join(ROOT, "node_modules", ".bin", "electron")
+  const dist = path.join(ROOT, "dist", `Dupio-${process.platform}-${process.arch}`)
+  const packaged = {
+    darwin: path.join(dist, "Dupio.app", "Contents", "MacOS", "Dupio"),
+    win32: path.join(dist, "Dupio.exe"),
+  }[process.platform as "darwin" | "win32"]
+  const exe: string = build ? (packaged ?? path.join(dist, "Dupio")) : createRequire(import.meta.url)("electron")
   if (!fs.existsSync(exe)) throw new Error(`${exe} is missing${build ? ": run npm run build first" : ""}`)
   const args = (build ? [] : ["."]).concat(`--remote-debugging-port=${PORT}`)
   const env = { ...process.env, DEDUPE_HIDDEN: "1", DEDUPE_CACHE: path.join(ROOT, "scratch", "cache-test", "videos.marshal") }
-  return spawn(exe, args, { cwd: ROOT, env, stdio: "ignore", detached: true })
+  return spawn(exe, args, { cwd: ROOT, env, stdio: "ignore", detached: process.platform !== "win32" })
 }
 
 async function connect() {
@@ -167,7 +171,8 @@ async function drive(wsUrl: string) {
     got = await drive(await connect())
   } finally {
     try {
-      if (app.pid) process.kill(-app.pid, "SIGTERM")
+      if (app.pid && process.platform === "win32") spawnSync("taskkill", ["/pid", String(app.pid), "/T", "/F"])
+      else if (app.pid) process.kill(-app.pid, "SIGTERM")
     } catch {} // already gone
   }
   if (update) {
@@ -175,7 +180,12 @@ async function drive(wsUrl: string) {
     console.log(`ui: wrote ${got.length / 2} steps to ${path.relative(ROOT, EXPECTED)}`)
     return
   }
-  const want = fs.readFileSync(EXPECTED, "utf8").trimEnd().split("\n")
+  let want = fs.readFileSync(EXPECTED, "utf8").trimEnd().split("\n")
+  // the expected file holds the macOS words and the sizes this ffmpeg writes: CI
+  // machines encode other bytes, so there sizes are not compared
+  const same = (l: string) => l.replace(/Recycle Bin/g, "Trash").replace(process.env.CI ? /\d+(\.\d+)? ([KMG]i?B|B)\b/g : /(?!)/g, "N")
+  want = want.map(same)
+  got = got.map(same)
   const bad: string[] = []
   for (let i = 0; i < Math.max(want.length, got.length); i += 2)
     if (want[i] !== got[i] || want[i + 1] !== got[i + 1]) bad.push(`${want[i] || got[i]}\n  want ${want[i + 1]}\n  got  ${got[i + 1]}`)

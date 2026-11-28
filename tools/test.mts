@@ -5,13 +5,15 @@ import { spawn } from "node:child_process"
 import path from "node:path"
 
 const ROOT = path.join(import.meta.dirname, "..")
+const PYTHON = process.platform === "win32" ? "python" : "python3"
 const full = process.argv.includes("--full"),
   build = process.argv.includes("--build")
 
 function run(cmd: string, args: string[]): Promise<{ ok: boolean; out: string; secs: number }> {
   const t0 = Date.now()
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { cwd: ROOT })
+    // npm is a .cmd file on Windows, which only a shell runs
+    const p = spawn(cmd, args, { cwd: ROOT, shell: process.platform === "win32" && cmd === "npm" })
     let out = ""
     p.stdout.on("data", (d) => (out += d))
     p.stderr.on("data", (d) => (out += d))
@@ -29,8 +31,8 @@ if (!compiled.ok) {
 }
 const checks: [string, Promise<{ ok: boolean; out: string; secs: number }>][] = [
   ["types (pyright, tsc)", run("npm", ["run", "--silent", "typecheck"])],
-  ["damage check (samples/)", run("python3", ["tools/verify_samples.py"])],
-  ["clips (scratch/clipset*)", run("python3", ["tools/verify_clips.py", ...(full ? ["--full"] : [])])],
+  ["damage check (samples/)", run(PYTHON, ["tools/verify_samples.py"])],
+  ["clips (scratch/clipset*)", run(PYTHON, ["tools/verify_clips.py", ...(full ? ["--full"] : [])])],
   ["ui (dev app, hidden)", run("node", ["tools/test_ui.mts"])],
 ]
 let failed = 0
