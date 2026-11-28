@@ -53,4 +53,5 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Feature                                                                             | Status |
 | ----------------------------------------------------------------------------------- | ------ |
 | `npm run build` packages `Dedupe.app`                                               | ✅     |
+| `npm test`: types, damage check, clips and the UI at once, about 45 s               | ✅     |
 | The app in TypeScript (`src/`), type-checked with the Python by `npm run typecheck` | ✅     |

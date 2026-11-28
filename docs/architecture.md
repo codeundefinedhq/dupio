@@ -36,7 +36,8 @@ src/app.ts        # the page's script (index.html loads out/app.js; script-src '
 out/              # src/*.ts compiled by npm run compile (git-ignored)
 make-samples.sh   # builds samples/ with ffmpeg
 types.d.ts          # the report, plan choices and window.api shapes, for the type check
-pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process and the page
+pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process, the page and the tools
+tools/test.mts    # npm test (docs/testing.md)
 tools/bench.py    # short old-vs-new speed test on a cache slice (docs/performance.md)
 samples/          # test duplicates (git-ignored)
 screenshots/      # reference screenshots of the UI

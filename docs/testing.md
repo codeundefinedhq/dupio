@@ -2,6 +2,23 @@
 
 > How to check a change: generated test media, the app over CDP, and the code before the change. Also the traps that made tests lie.
 
+## npm test
+
+One command runs every check side by side and prints one line each, with the full output of any that fails (`tools/test.mts`, about 45 s):
+
+| Check        | What it proves                                                                                                                                                                                                                                   | Time  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| types        | pyright on the Python, tsc on `src/` and `tools/`                                                                                                                                                                                                | ~15 s |
+| damage check | `tools/verify_samples.py`: `samples/Damaged/` flagged, the rest sound                                                                                                                                                                            | ~15 s |
+| clips        | `tools/verify_clips.py`: every test clip found in the right video, at the right time and mirroring                                                                                                                                               | ~40 s |
+| ui           | `tools/test_ui.mts`: the app in a hidden window, 28 fixed steps (ticks, Trash all / Skip / Auto, sorting, folding, thresholds, zoom, a refused Trash, saving and reloading, a missing folder), each step's state against `tools/ui.expected.txt` | ~15 s |
+
+- **Fast by default, full on demand.** The clip check keeps the fingerprints of the last run (ffmpeg is the slow part) but works out every clip match again, so a change to the matching code is always tested. `npm run test:full` fingerprints from scratch too; run it after a change to reading or fingerprinting.
+- **The UI test is a snapshot.** After a deliberate UI change, `node tools/test_ui.mts --update` writes the new states; read the diff of `tools/ui.expected.txt` before committing it. A bug the safety net hides (one copy is always kept) changes nothing visible, so the steps aim at what the user would see. Checked: a planted bug that let auto-tick take mirrored copies failed 14 of 28 steps.
+- **Headless by design.** The suite opens its window hidden (`DEDUPE_HIDDEN=1`, timers unthrottled) on port 9339, so it never drives a window someone is using. Checking a change by eye stays headed (Driving the app, below).
+- **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too.
+- **Needs** `npm run samples` and `tools/make_clipset.sh` once; both write into git-ignored folders.
+
 ## Test media: generated, never borrowed
 
 - **`npm run samples`** (`make-samples.sh`) builds `samples/`. It holds copies, re-encodes, mirrored and trimmed copies, clips, a higher-bitrate clip, two videos sharing footage, .ts recordings with their copies, and `Damaged/` (cut, blotted, broken sound, a group where every copy is damaged). Re-run it after any Trash test.

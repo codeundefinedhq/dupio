@@ -368,11 +368,15 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
 })
 
 app.whenReady().then(() => {
+  // DEDUPE_HIDDEN=1: the UI test suite (tools/test_ui.mts) runs without a window on
+  // screen; a hidden window must not throttle its timers, or the test waits on them
+  const hidden = process.env.DEDUPE_HIDDEN === "1"
   win = new BrowserWindow({
     width: 1200,
     height: 850,
     title: "dedupe",
-    webPreferences: { preload: path.join(__dirname, "preload.js") },
+    show: !hidden,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: !hidden },
   })
   win.loadFile("index.html")
 })

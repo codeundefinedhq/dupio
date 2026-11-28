@@ -1,12 +1,14 @@
-"""Scans the clip test sets (tools/make_clipset.sh) twice, cold and warm, and
-checks every clip is found where it was cut. Prints both times: compare them
-with the old code to see a speed change. Usage: python3 tools/verify_clips.py"""
+"""Scans the clip test sets (tools/make_clipset.sh) twice and checks every clip is
+found where it was cut. Default: fingerprints from the last run, clip matching
+from scratch, the sets side by side. --full: from scratch, one set at a time.
+Usage: python3 tools/verify_clips.py [--full]"""
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCRATCH = os.path.join(ROOT, "scratch")
@@ -53,24 +55,42 @@ def clips(report):
             for g in report["groups"] for f in g["remove"] if f.get("clip_at")}
 
 
-wrong = 0
-for name, expect in EXPECT.items():
+FULL = "--full" in sys.argv
+
+
+def run_set(name):
+    """(first report, second report, their times): the second reads every cache."""
     folder = os.path.join(SCRATCH, name)
     if not os.path.isdir(folder):
         sys.exit(f"{folder} is missing: run tools/make_clipset.sh first")
     cache = os.path.join(SCRATCH, "cache-verify-clips", name)
-    shutil.rmtree(cache, ignore_errors=True)
-    cold, t_cold = scan(folder, cache)
-    warm, t_warm = scan(folder, cache)
+    if FULL:
+        shutil.rmtree(cache, ignore_errors=True)
+    elif os.path.isdir(cache):
+        # fingerprints stay (ffmpeg, the slow part); every clip match is worked out again,
+        # so a change to the matching code is tested even though no file changed
+        for f in os.listdir(cache):
+            if not f.startswith("videos."):
+                os.remove(os.path.join(cache, f))
+    first, t1 = scan(folder, cache)
+    second, t2 = scan(folder, cache)
+    return first, second, t1, t2
+
+
+with ThreadPoolExecutor(max_workers=1 if FULL else len(EXPECT)) as ex:
+    runs = dict(zip(EXPECT, ex.map(run_set, EXPECT)))
+wrong = 0
+for name, expect in EXPECT.items():
+    cold, warm, t_cold, t_warm = runs[name]
     found = clips(cold)
     if clips(warm) != found:
         wrong += 1
-        print(f"BAD  {name}: a warm scan found something else than the cold one")
+        print(f"BAD  {name}: the second scan found something else than the first")
     for clip in sorted(set(expect) | set(found)):
         want, got = expect.get(clip), found.get(clip)
         ok = got is not None and want is not None and got[0] == want[0] and abs(got[1] - want[1]) <= 1.0 and got[2] == want[2]
         wrong += not ok
         print(f"{'ok ' if ok else 'BAD'}  {name}/{clip:26} want {want}  got {got}")
-    print(f"     {name}: cold {t_cold:.1f} s, warm {t_warm:.1f} s")
+    print(f"     {name}: {'cold' if FULL else 'matching'} {t_cold:.1f} s, warm {t_warm:.1f} s")
 print(f"\n{wrong} unexpected" if wrong else "\nall as expected")
 sys.exit(1 if wrong else 0)
