@@ -46,9 +46,6 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Build
 
-| Feature                                                                                             | Status |
-| --------------------------------------------------------------------------------------------------- | ------ |
-| `npm run build` packages `Dedupe.app`                                                               | ✅     |
-| Native Apple silicon (arm64) build; today it is x64 only                                            | ⬜     |
-| Signed and notarised build                                                                          | ⬜     |
-| Windows/Linux: thumbnails need Quick Look, and the Trash falls back to moving files into `~/.Trash` | ⬜     |
+| Feature                               | Status |
+| ------------------------------------- | ------ |
+| `npm run build` packages `Dedupe.app` | ✅     |
