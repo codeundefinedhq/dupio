@@ -27,7 +27,8 @@ function run(args, onLog, nice = 0) {
       env: { ...process.env, DEDUPE_PROGRESS: "1" },
     })
     // gentle mode: lower priority; the worker processes it starts inherit it
-    if (nice)
+    // no pid (python3 did not start): setPriority would lower the app itself
+    if (nice && proc.pid)
       try {
         require("os").setPriority(proc.pid, nice)
       } catch {}
@@ -297,10 +298,13 @@ let stopping = false,
 function stop() {
   if (!proc || stopping) return
   stopping = true
+  const pid = proc.pid
   const group = (sig) => {
-    try {
-      process.kill(-proc.pid, sig)
-    } catch {}
+    // never -0 or -undefined: kill(0) would signal the app's own group
+    if (pid)
+      try {
+        process.kill(-pid, sig)
+      } catch {}
   }
   group("SIGINT")
   killT = setTimeout(() => {
