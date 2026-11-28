@@ -15,7 +15,7 @@ let win, proc = null, scanned = null; // scanned = {root, report}
 
 function run(args, onLog, nice = 0) {
   return new Promise((resolve) => {
-    let out = '', buf = '';
+    let out = '', buf = '', last = '';
     // detached: its own process group, so Cancel reaches the worker processes
     // and their ffmpeg runs too, not only the scanner itself
     proc = spawn('python3', ['-u', DEDUPE, ...args], { detached: true,
@@ -28,16 +28,17 @@ function run(args, onLog, nice = 0) {
       buf += d.toString();
       const parts = buf.split(/\r|\n/);
       buf = parts.pop();
-      parts.filter(Boolean).forEach(onLog);
+      parts.filter(Boolean).forEach((l) => { if (!l.startsWith('@progress')) last = l; onLog(l); });
     });
     proc.on('error', (e) => { onLog('cannot start python3: ' + e.message); });
     proc.on('close', (code, signal) => {
-      if (buf) onLog(buf);
+      if (buf) { last = buf; onLog(buf); }
       flush();
       const cancelled = stopping;
       clearTimeout(killT); killT = null; stopping = false;
       proc = null;
-      resolve({ code, signal, out, cancelled });
+      // the last thing the scanner said: why it stopped, when it failed
+      resolve({ code, signal, out, cancelled, last });
     });
   });
 }
@@ -195,7 +196,7 @@ ipcMain.handle('scan', async (_e, root, flags, settings) => {
   if (gentle) flags.push('--jobs', String(Math.max(2, Math.floor(require('os').cpus().length / 4))), '--io-threads', '2');
   const r = await run([root, '-l', ...flags], log, gentle ? 10 : 0);
   if (r.cancelled) return { cancelled: true };
-  if (r.signal || r.code) return { error: `scan stopped (${r.signal || 'exit ' + r.code})` };
+  if (r.signal || r.code) return { error: r.code === 1 && r.last ? r.last : `scan stopped (${r.signal || 'exit ' + r.code})` };
   if (!r.out.trim()) return { report: null };          // "no duplicates": no JSON, no plan
   try {
     const report = JSON.parse(r.out);

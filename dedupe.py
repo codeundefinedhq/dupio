@@ -39,6 +39,13 @@ import sys
 import time
 from collections import defaultdict
 
+try:        # numpy does the heavy loops of the similar-video and image steps
+    import vidmatch
+    NUMPY_MISSING = None
+except ImportError as e:
+    vidmatch = None
+    NUMPY_MISSING = str(e)
+
 PROBE = 1 << 16      # 64 KiB from head and from tail
 BLOCK = 1 << 22      # 4 MiB read block for full hashing
 SKIP_DIRS = {".git", ".svn", "node_modules", ".venv", "__pycache__", ".Trash"}
@@ -1405,31 +1412,96 @@ def fingerprint_all(root, args, note):
     return vids, imgs, {os.path.abspath(p) for p in unreadable}
 
 
-def group_similar(vids, maxd):
-    """Leader clustering: the best remaining video claims every unclaimed video
-    that matches IT directly. No chaining (A~B~C never pulls in an A that
-    doesn't match C), and every removal is backed by a direct comparison with
-    the file being kept. Only videos of near-equal length are compared."""
+_MATCH = None       # (videos, lengths, maxd), inherited by forked matching workers
+
+
+def _matches_for(rows, vids=None, durs=None, maxd=None):
+    """[(i, [(j, match)])] for each video i in rows: every j of near-equal length
+    that matches i, in index order. Pure, so it can run in any process."""
     import bisect
-    vids = sorted(vids, key=lambda v: v["dur"])
-    durs = [v["dur"] for v in vids]
-    claimed = [False] * len(vids)
-    groups = []
-    for n, i in enumerate(sorted(range(len(vids)), key=lambda i: quality(vids[i])), 1):
-        progress("Matching similar videos", n, len(vids), vids[i]["path"])
-        if claimed[i]:
-            continue
+    if vids is None:
+        vids, durs, maxd = _MATCH
+    frames = _frame_index(vids)
+    out = []
+    for i in rows:
         a = vids[i]
         tol = dur_tolerance(a["dur"] * 1.05)
         lo = bisect.bisect_left(durs, a["dur"] - tol)
         hi = bisect.bisect_right(durs, a["dur"] + tol)
-        others = []
-        for j in range(lo, hi):
-            if j == i or claimed[j]:
-                continue
+        # numpy drops the pairs whose frames fail, the whole window at once;
+        # the few left get the full check (sound, still pictures)
+        js = frames.passing(i, lo, hi, maxd).tolist()
+        found = []
+        for j in js:
             m = video_distance(a, vids[j], maxd)
             if m is not None:
-                others.append((j, m))
+                found.append((j, m))
+        out.append((i, found))
+    return out
+
+
+_FRAMES = (None, None)      # (the videos list, its numpy frame index) per process
+
+
+def _frame_index(vids):
+    global _FRAMES
+    if _FRAMES[0] is not vids:
+        _FRAMES = (vids, vidmatch.FrameIndex(vids, FRAMES, STATIC_DIST, MATCH))
+    return _FRAMES[1]
+
+
+def all_matches(vids, maxd, jobs):
+    """{i: [(j, match)]} for every video, compared over `jobs` processes. Each
+    video's comparisons don't depend on the others, so they can run anywhere;
+    the clustering that uses them stays in order, in one process."""
+    durs = [v["dur"] for v in vids]
+    n = len(vids)
+    if jobs <= 1 or n < 2000:       # small sets: starting workers costs more
+        res = {}
+        for k in range(n):
+            progress("Matching similar videos", k + 1, n, vids[k]["path"])
+            res.update(_matches_for([k], vids, durs, maxd))
+        return res
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    global _MATCH
+    # forked workers share the videos and the numpy frame index built here,
+    # instead of each receiving a copy and rebuilding it
+    _MATCH = (vids, durs, maxd)
+    _frame_index(vids)
+    chunks = [range(c, n, 256) for c in range(256)]   # interleaved: even load
+    res, done = {}, 0
+    pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                               mp_context=multiprocessing.get_context("fork"))
+    try:
+        for fut in as_completed([pool.submit(_matches_for, c) for c in chunks]):
+            part = fut.result()
+            res.update(part)
+            done += len(part)
+            progress("Matching similar videos", done, n, vids[part[-1][0]]["path"])
+    except BaseException:
+        stop_pool(pool)
+        raise
+    finally:
+        _MATCH = None
+    pool.shutdown()
+    return res
+
+
+def group_similar(vids, maxd, jobs=1):
+    """Leader clustering: the best remaining video claims every unclaimed video
+    that matches IT directly. No chaining (A~B~C never pulls in an A that
+    doesn't match C), and every removal is backed by a direct comparison with
+    the file being kept. Only videos of near-equal length are compared."""
+    vids = sorted(vids, key=lambda v: v["dur"])
+    matches = all_matches(vids, maxd, jobs)
+    claimed = [False] * len(vids)
+    groups = []
+    for i in sorted(range(len(vids)), key=lambda i: quality(vids[i])):
+        if claimed[i]:
+            continue
+        a = vids[i]
+        others = [(j, m) for j, m in matches[i] if not claimed[j]]
         if others:
             claimed[i] = True
             for j, _ in others:
@@ -1723,7 +1795,8 @@ def select_clips(groups, root, interactive):
 def video_select(vids, args, note):
     """Decide what to remove among similar videos (and clips with --clips).
     Returns ([(keep_video, [remove_videos])], number of groups found, quit?)."""
-    groups = group_similar(vids, args.video_distance) if len(vids) > 1 else []
+    groups = (group_similar(vids, args.video_distance, args.jobs)
+              if len(vids) > 1 else [])
     note(f"videos   {len(groups)} groups of similar videos")
     maxd = args.video_distance
     plan, quit_ = select_videos(groups, args.root, args.interactive,
@@ -2111,6 +2184,11 @@ def main():
     # byte-for-byte check.
     vids, imgs, by_bytes = [], [], set()
     video_on = bool(shutil_which("ffmpeg") and shutil_which("ffprobe"))
+    if video_on and NUMPY_MISSING:
+        # checked before reading anything, so a scan never runs for minutes
+        # and then fails at the matching step
+        sys.exit(f"matching similar videos and images needs numpy 2 ({NUMPY_MISSING}): "
+                 f"{sys.executable} -m pip install numpy")
     if video_on:
         vids, imgs, by_bytes = fingerprint_all(args.root, args, note)
     else:

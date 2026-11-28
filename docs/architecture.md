@@ -7,6 +7,7 @@
 ```
 dedupe.py         # scanner + Trash step; CLI, also run by the app
 edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
+vidmatch.py       # video matching's frame test with numpy, a window at a time
 main.js           # Electron main process
 preload.js        # window.api bridge (contextBridge)
 index.html        # the whole UI: markup, <style>, <script>

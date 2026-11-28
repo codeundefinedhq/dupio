@@ -11,6 +11,7 @@ Cheapest filter first: **size** (metadata) → **head+tail** (64 KiB each end) �
 - **Picture**: 12 frames sampled evenly, black bars cropped, each turned into a 64-bit perceptual hash (DCT, like pHash) plus the hash of its mirror image.
 - **Sound**: the loudness envelope around the same points.
 - **Match**: lengths agree (about 3%), at least 80% of frame pairs are within `--video-distance` bits (default 12) in one orientation, and the soundtracks don't disagree (correlation ≥ 0.9 when both have sound). Near-still videos must match within 4 bits.
+- **Speed**: pairs are compared over `--jobs` forked processes (sets of 2,000+ videos). `vidmatch.py` (numpy) drops the pairs whose frames fail, a whole window of candidates at a time; the few left get the full check, so sound and still-picture rules apply as written.
 - **Keeper** (`quality()`): resolution, then length, then bitrate adjusted for codec (bitrates within 1.5x count as equal), then the older file, then a name without a copy marker, then the more natural name.
 
 ## Images
@@ -43,7 +44,7 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 | `--all` | off | include dotfiles, `.git`, `node_modules` |
 | `--video-distance` / `--image-distance` | 12 / 6 | how different pictures may be |
 | `--clips`, `--clip-tolerance` | off, 5 s | find clips in longer videos |
-| `--jobs`, `--io-threads` | every core, ≤ 8 | parallelism |
+| `--jobs`, `--io-threads` | every core, ≤ 8 | parallelism (reading files, matching videos) |
 | `-l`, `--text` | | only list; readable text instead of JSON |
 | `--delete [PLAN]` | | apply a saved plan: re-verify, then Trash |
 
