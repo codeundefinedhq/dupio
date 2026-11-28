@@ -66,6 +66,10 @@ flowchart LR
 - **When a run comes back short** (two times on one frame below 1 fps, or no frame within that 1 s), `frames_at()` tries again with a seek per time, then without sound, then one ffmpeg per frame.
 - **Header times are decode-order times**, within a frame of ffprobe's on every sample. They only decide which times share a seek, never which frame is picked: a wrong guess costs decoding, not a different frame.
 
+## Slow passes are options
+
+A pass that stays slow after caching and the speed work above is an option the user turns on, not a cost every scan pays (see "Slow passes are options" in docs/performance.md): a checkbox in the app's Options with a short line on what it costs, and a scanner flag. _Find clips in longer videos_ (`--clips`) is one: it reads every video's keyframes and decodes the long videos at exact times. Skipping a pass finds less, never more: nothing it would have checked is treated as checked.
+
 ## Measured and left as they are
 
 - **ffprobe start-up is the cost, not the reading.** One ffprobe run costs about 45 ms before it reads a byte (a bare process costs 4 ms), and about 6 ms per file at 16 at once, CPU-bound: more threads don't help. So the rule is fewer processes per file: read what a header holds in Python (`leadin.py`), or ask one ffprobe for everything at once.
