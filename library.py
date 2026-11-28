@@ -97,7 +97,7 @@ def fingerprint_all(root, args, note, listing):
                 fp, dense = res
                 entry = cache.get(ap) if not need_fp else None
                 entry = dict(entry) if entry else {"sig": sig, "fp": fp}
-                if need_dense:
+                if need_dense and dense is not None:
                     entry["kf"], entry["kf_full"], entry["snd"] = dense
                     entry["kf_gap"] = gap
                     entry.pop("dense", None)

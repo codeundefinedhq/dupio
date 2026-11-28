@@ -78,6 +78,7 @@ def damage(cmd):
     video = "-vf" in cmd
     stream = video and os.path.splitext(cmd[cmd.index("-i") + 1])[1].lower() in STREAM
     keys, found, pending, since = 0, None, None, 0
+    assert p.stderr is not None     # stderr=PIPE
     try:
         for line in p.stderr:
             if KEYFRAME.search(line):
@@ -130,11 +131,12 @@ def check(vs, cache, jobs, progress=None):
     from concurrent.futures import ThreadPoolExecutor
     if _cache is None:
         _cache = filecache.FileCache(cache, "verified")
+    verdicts = _cache
     todo, states = [], {}
     for v in vs:
         ap = os.path.abspath(v["path"])
         st = states[ap] = filecache.state(ap)
-        hit = _cache.get(ap, FIELD, st)
+        hit = verdicts.get(ap, FIELD, st)
         if st is None:
             _verdict[ap] = "not checked: the file could not be read"
         elif hit is not filecache.MISSING:
@@ -154,12 +156,12 @@ def check(vs, cache, jobs, progress=None):
                     progress("Checking kept copies for damage", done[0], len(todo), v["path"])
                 _verdict[ap] = r
             if final:
-                _cache.put(ap, FIELD, r, states[ap])
+                verdicts.put(ap, FIELD, r, states[ap])
         try:
             with ThreadPoolExecutor(max_workers=min(jobs, len(todo))) as ex:
                 list(ex.map(one, todo))
         finally:
-            _cache.save()       # what finished is kept, even on a Cancel
+            verdicts.save()       # what finished is kept, even on a Cancel
     return {v["path"]: r for v in vs if (r := _verdict[os.path.abspath(v["path"])])}
 
 

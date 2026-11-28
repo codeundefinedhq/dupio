@@ -243,8 +243,7 @@ def frames_at(path, runs, audio):
                  ["-ss", f"{s:.3f}", "-i", path, "-an", "-sn", "-dn",
                   "-frames:v", "1", "-vf", f"{c}scale={G}:{G}:flags=area,format=gray",
                   "-f", "rawvideo", "pipe:1"], 120)
-        ok = r is not None and r.returncode == 0 and len(r.stdout) == G * G
-        out.append(r.stdout if ok else None)
+        out.append(r.stdout if r is not None and r.returncode == 0 and len(r.stdout) == G * G else None)
     return out, None
 
 

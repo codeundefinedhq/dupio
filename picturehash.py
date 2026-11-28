@@ -66,7 +66,7 @@ def _bits(coef):
 def hashes(frames, crop):
     """[[hash, mirror-image hash] or None] for square greyscale frames (bytes,
     or None), each read inside `crop` in pixels; None for a blank frame."""
-    out = [None] * len(frames)
+    out: list[list[int] | None] = [None] * len(frames)
     have = [i for i, px in enumerate(frames) if px is not None]
     if not have:
         return out

@@ -1,0 +1,7 @@
+{
+  "include": ["*.py", "tools"],
+  "exclude": ["node_modules", "scratch", "dist", "samples"],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "basic",
+  "reportMissingModuleSource": false
+}

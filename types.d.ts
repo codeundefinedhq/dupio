@@ -1,0 +1,103 @@
+// The shapes the scanner writes and the app reads (docs/architecture.md, "Report
+// Format"), and the window.api bridge preload.js exposes. Checked by `npm run typecheck`.
+
+/** A copy suggested for removal from a similar group. */
+interface Removal {
+  path: string
+  distance: number
+  mirrored: boolean
+  cropped: boolean
+  sharper: boolean
+  clip_at: [number, number] | null
+  /** the stretch of the first video this one also holds */
+  shared: [number, number] | null
+  sound: number | null
+  /** null for a copy never checked */
+  damage: string | null
+  size: number
+  info: string
+}
+
+interface ExactGroup {
+  kind: "exact"
+  keep: string[]
+  remove: string[]
+  size: number
+  count: number
+  reclaimable: number
+}
+
+interface SimilarGroup {
+  kind: "similar"
+  media: "video" | "image"
+  /** every copy stays: a sharper clip, or (with overlap) two videos sharing footage */
+  hold: boolean
+  overlap: boolean
+  keep: string
+  keep_info: string
+  keep_size: number
+  keep_damage: string | null
+  keep_checked: boolean
+  remove: Removal[]
+  reclaimable: number
+}
+
+type Group = ExactGroup | SimilarGroup
+
+/** The settings a scan ran with; sort, thr and sure as last set. */
+type UiSettings = Record<string, string | boolean>
+
+interface Folds {
+  all: boolean
+  /** group numbers folded away from `all` */
+  flip: number[]
+}
+
+interface Report {
+  root: string
+  files_scanned: number
+  groups: Group[]
+  reclaimable_bytes: number
+  ui?: UiSettings
+  ticks?: Record<string, boolean>
+  folds?: Folds
+}
+
+/** What stays and what goes to the Trash in one group. */
+interface Split {
+  keep: string[]
+  remove: string[]
+}
+
+/** What saveChoices stores in the report. */
+interface Choices {
+  ticks: Record<string, boolean>
+  view: UiSettings
+  folds: Folds
+}
+
+type ScanResult = { report: Report | null } | { cancelled: true } | { error: string }
+type SavedResult = { none: true } | { fresh: true } | { report: Report; missing: string[] } | { error: string } | Record<string, never>
+
+interface Progress {
+  phase: string
+  n: number
+  total: number
+  file: string
+}
+
+interface Api {
+  pick(): Promise<string | null>
+  scan(root: string, flags: string[], settings: UiSettings): Promise<ScanResult>
+  cancel(): Promise<void>
+  /** every group's final split, by group number (edit_plan.py applies it to the plan) */
+  del(choice: Record<number, Split>): Promise<{ ok: true } | { error: string }>
+  reveal(p: string): Promise<void>
+  saveChoices(c: Choices): Promise<void>
+  saved(root: string): Promise<SavedResult>
+  open(p: string): Promise<string>
+  copy(t: string): Promise<void>
+  thumb(p: string): Promise<string | null>
+  onLog(f: (lines: string[]) => void): void
+  onProgress(f: (p: Progress) => void): void
+}

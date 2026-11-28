@@ -7,6 +7,7 @@ import marshal
 import os
 import sys
 import threading
+from typing import Any
 
 MISSING = object()
 MARSHAL_VERSION = 4     # readable by every Python 3.4+, so a Python upgrade keeps the caches
@@ -110,7 +111,7 @@ class FileCache:
         base = os.path.join(os.path.dirname(beside), name)
         self.file, self.old = base + ".marshal", base + ".json"
         self.lock = threading.Lock()
-        self.entries = None
+        self.entries: dict | None = None
         self.dirty = set()
 
     def _entries(self):
@@ -124,7 +125,7 @@ class FileCache:
             self.entries = doc if isinstance(doc, dict) else {}
         return self.entries
 
-    def get(self, path, field, st):
+    def get(self, path, field, st) -> Any:
         """The value saved for this file in this exact state, or MISSING."""
         with self.lock:
             e = self._entries().get(os.path.abspath(path))
@@ -165,9 +166,10 @@ class FileCache:
                     disk = read(self.file)[1]
                     if not isinstance(disk, dict):
                         disk = {}
+                    entries = self._entries()     # loaded already: something changed
                     for p in self.dirty:
-                        if p in self.entries:
-                            disk[p] = plain(self.entries[p])
+                        if p in entries:
+                            disk[p] = plain(entries[p])
                         else:
                             disk.pop(p, None)
                     write(self.file, disk)

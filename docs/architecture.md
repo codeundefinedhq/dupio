@@ -33,6 +33,8 @@ main.js           # Electron main process
 preload.js        # window.api bridge (contextBridge)
 index.html        # the whole UI: markup, <style>, <script>
 make-samples.sh   # builds samples/ with ffmpeg
+types.d.ts          # the report, plan choices and window.api shapes, for the type check
+pyrightconfig.json, tsconfig.json   # npm run typecheck: pyright on the Python, tsc on main.js and preload.js
 tools/bench.py    # short old-vs-new speed test on a cache slice (docs/performance.md)
 samples/          # test duplicates (git-ignored)
 screenshots/      # reference screenshots of the UI

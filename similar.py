@@ -1,5 +1,6 @@
 """Videos and images that show the same thing, grouped, with the best copy first."""
 
+from typing import Any
 import bisect
 import math
 import os
@@ -121,14 +122,14 @@ def better_clip(clip, full):
     return cp * 1.1 >= fp and coded_rate(clip) > 1.5 * coded_rate(full)
 
 
-_MATCH = None       # (videos, lengths, maxd), inherited by forked matching workers
+_MATCH: Any = None       # (videos, lengths, maxd), inherited by forked matching workers
 
 
 def _matches_for(rows, vids=None, durs=None, maxd=None):
     """[(i, [(j, match)])] for each video i in rows: every j of near-equal length
     that matches i, in index order. Pure, so it can run in any process."""
     import bisect
-    if vids is None:
+    if vids is None or durs is None:
         vids, durs, maxd = _MATCH
     lo, hi = [], []
     for i in rows:
@@ -150,7 +151,7 @@ def _matches_for(rows, vids=None, durs=None, maxd=None):
     return out
 
 
-_FRAMES = (None, None)      # (the videos list, its numpy frame index) per process
+_FRAMES: tuple[Any, Any] = (None, None)      # (the videos list, its numpy frame index) per process
 
 
 def _frame_index(vids):
@@ -242,7 +243,7 @@ def lead(items, partners, check=None, phase=None):
         bad |= found | damaged_among(items, rest, check)
 
 
-def with_damage(v, **kw):
+def with_damage(v, **kw) -> dict[str, Any]:
     return dict(v, damage=verify.known(v["path"]), checked=verify.checked(v["path"]), **kw)
 
 

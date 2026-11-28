@@ -18,7 +18,7 @@ SKIP_DIRS = {".git", ".svn", "node_modules", ".venv", "__pycache__", ".Trash"}
 
 
 FULL_HASH = {}       # path -> full digest from stage 3, reused when the plan is written
-HASHES = None        # FileCache of head/full digests and byte-compare results, set in main()
+HASHES: "filecache.FileCache" = None  # pyright: ignore[reportAssignmentType]  # FileCache of head/full digests and byte-compare results, set in main()
 
 
 def digest(path, size, partial):

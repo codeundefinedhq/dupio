@@ -50,6 +50,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Build
 
-| Feature                               | Status |
-| ------------------------------------- | ------ |
-| `npm run build` packages `Dedupe.app` | ✅     |
+| Feature                                                                              | Status |
+| ------------------------------------------------------------------------------------ | ------ |
+| `npm run build` packages `Dedupe.app`                                                | ✅     |
+| `npm run typecheck`: Python (pyright) and `main.js` / `preload.js` (tsc)             | ✅     |
+| Type-checking the page's script (needs moving out of `index.html` into its own file) | ⬜     |

@@ -10,10 +10,18 @@ const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "dedupe.py")
 // where the user's python3 and ffmpeg live first
 process.env.PATH = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].join(":")
 const PLAN_FILE = "dedupe-plan.json"
-let win,
-  proc = null,
-  scanned = null // scanned = {root, report}
+/** @type {Electron.BrowserWindow} set when the app is ready, before any IPC */
+let win
+/** @type {import("child_process").ChildProcess | null} */
+let proc = null
+/** @type {{ root: string, report: Report } | null} */
+let scanned = null
 
+/**
+ * @param {string[]} args
+ * @param {(line: string) => void} onLog
+ * @returns {Promise<{ code: number | null, signal: NodeJS.Signals | null, out: string, cancelled: boolean, last: string }>}
+ */
 function run(args, onLog, nice = 0) {
   return new Promise((resolve) => {
     let out = "",
@@ -21,39 +29,40 @@ function run(args, onLog, nice = 0) {
       last = ""
     // detached: its own process group, so Cancel reaches the worker processes
     // and their ffmpeg runs too, not only the scanner itself
-    proc = spawn("python3", ["-u", DEDUPE, ...args], {
+    const child = spawn("python3", ["-u", DEDUPE, ...args], {
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, DEDUPE_PROGRESS: "1" },
     })
+    proc = child
     // gentle mode: lower priority; the worker processes it starts inherit it
     // no pid (python3 did not start): setPriority would lower the app itself
-    if (nice && proc.pid)
+    if (nice && child.pid)
       try {
-        require("os").setPriority(proc.pid, nice)
+        require("os").setPriority(child.pid, nice)
       } catch {}
-    proc.stdout.on("data", (d) => (out += d))
-    proc.stderr.on("data", (d) => {
+    child.stdout.on("data", (d) => (out += d))
+    child.stderr.on("data", (d) => {
       // progress uses \r; split on both so the log stays readable
       buf += d.toString()
       const parts = buf.split(/\r|\n/)
-      buf = parts.pop()
+      buf = parts.pop() ?? ""
       parts.filter(Boolean).forEach((l) => {
         if (!l.startsWith("@progress")) last = l
         onLog(l)
       })
     })
-    proc.on("error", (e) => {
+    child.on("error", (e) => {
       onLog("cannot start python3: " + e.message)
     })
-    proc.on("close", (code, signal) => {
+    child.on("close", (code, signal) => {
       if (buf) {
         last = buf
         onLog(buf)
       }
       flush()
       const cancelled = stopping
-      clearTimeout(killT)
+      if (killT) clearTimeout(killT)
       killT = null
       stopping = false
       proc = null
@@ -66,9 +75,12 @@ function run(args, onLog, nice = 0) {
 // '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar. A
 // scan can print thousands of lines a second, so the window gets the latest
 // progress and the new log lines at most every 80 ms, not one message per line.
-let lastProgress = null,
-  logBatch = [],
-  flushT = null
+/** @type {Progress | null} */
+let lastProgress = null
+/** @type {string[]} */
+let logBatch = []
+/** @type {NodeJS.Timeout | null} */
+let flushT = null
 function flush() {
   flushT = null
   if (!win || win.isDestroyed()) return
@@ -81,6 +93,7 @@ function flush() {
     logBatch = []
   }
 }
+/** @param {string} l */
 const log = (l) => {
   if (l.startsWith("@progress\t")) {
     const [, phase, n, total, file] = l.split("\t")
@@ -99,7 +112,9 @@ ipcMain.handle("pick", async () => {
 // Saved reports are brought up to what dedupe.py writes now. Each migration
 // says whether a report still lacks what it adds, and adds it; a report that
 // needs none loads as it is. Add one here whenever the report gains a field.
+/** @param {Report} report @returns {SimilarGroup[]} */
 const similar = (report) => report.groups.filter((g) => g.kind === "similar")
+/** @type {{ needs: (report: Report) => boolean, run: (report: Report) => void }[]} */
 const MIGRATIONS = [
   {
     // the kept copy's size, for sorting by largest file and the freed total
@@ -147,23 +162,26 @@ const MIGRATIONS = [
       }),
   },
 ]
+/** @param {Report} report */
 const pending = (report) => MIGRATIONS.filter((m) => m.needs(report))
+/** @param {string} file @param {unknown} data */
 function writeJson(file, data) {
   const tmp = file + ".tmp" // renamed into place: never a half-written file
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n")
   fs.renameSync(tmp, file)
 }
 
-ipcMain.handle("saved", async (_e, root) => {
+ipcMain.handle("saved", async (_e, /** @type {string} */ root) => {
   const rp = path.join(root, "dedupe-report.json"),
     pp = path.join(root, PLAN_FILE)
   if (!fs.existsSync(rp) || !fs.existsSync(pp)) return { none: true }
   const when = fs.statSync(rp).mtime.toLocaleString()
+  /** @type {Report} */
   let report
   try {
     report = JSON.parse(fs.readFileSync(rp, "utf8"))
   } catch (e) {
-    return { error: "cannot read saved results: " + e.message }
+    return { error: "cannot read saved results: " + /** @type {Error} */ (e).message }
   }
   // an older report is offered as an update: migrated and saved over the old
   // file, never shown in its old form
@@ -205,20 +223,20 @@ ipcMain.handle("saved", async (_e, root) => {
     // files deleted or moved since the scan: their groups are shown but disabled
     const paths = new Set()
     for (const g of report.groups) {
-      ;[].concat(g.keep).forEach((p) => paths.add(p))
-      g.remove.forEach((r) => paths.add(typeof r === "string" ? r : r.path))
+      for (const p of [g.keep].flat()) paths.add(p)
+      for (const r of g.remove) paths.add(typeof r === "string" ? r : r.path)
     }
     const missing = [...paths].filter((p) => !fs.existsSync(path.resolve(root, p)))
     scanned = { root, report }
     return { report, missing }
   } catch (e) {
-    return { error: "cannot read saved results: " + e.message }
+    return { error: "cannot read saved results: " + /** @type {Error} */ (e).message }
   }
 })
 
 // what the user chose, saved into dedupe-report.json: ticks as {path: ticked},
 // folded groups, and the view settings over those the scan was run with
-ipcMain.handle("saveChoices", (_e, { ticks, view, folds }) => {
+ipcMain.handle("saveChoices", (_e, /** @type {Choices} */ { ticks, view, folds }) => {
   if (!scanned) return
   const r = scanned.report
   Object.assign(r, { ticks, folds, ui: { ...r.ui, ...view } })
@@ -235,7 +253,9 @@ ipcMain.handle("copy", (_e, t) => clipboard.writeText(t))
 // Finder can preview. Cached by path+size+mtime; at most 4 run at once.
 const THUMBS = path.join(app.getPath("temp"), "dedupe-thumbs")
 let running = 0
+/** @type {(() => void)[]} */
 const waiting = []
+/** @returns {Promise<void>} */
 function slot() {
   return new Promise((r) => {
     if (running < 4) {
@@ -263,21 +283,23 @@ ipcMain.handle("thumb", async (_e, p) => {
   await slot()
   try {
     const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ql-"))
-    await new Promise((r) => {
-      const q = spawn("qlmanage", ["-t", "-s", "360", "-o", dir, p], { stdio: "ignore" })
-      thumbJobs.add(q)
-      const t = setTimeout(() => q.kill(), 20000)
-      q.on("close", () => {
-        clearTimeout(t)
-        thumbJobs.delete(q)
-        r()
+    await /** @type {Promise<void>} */ (
+      new Promise((r) => {
+        const q = spawn("qlmanage", ["-t", "-s", "360", "-o", dir, p], { stdio: "ignore" })
+        thumbJobs.add(q)
+        const t = setTimeout(() => q.kill(), 20000)
+        q.on("close", () => {
+          clearTimeout(t)
+          thumbJobs.delete(q)
+          r()
+        })
+        q.on("error", () => {
+          clearTimeout(t)
+          thumbJobs.delete(q)
+          r()
+        })
       })
-      q.on("error", () => {
-        clearTimeout(t)
-        thumbJobs.delete(q)
-        r()
-      })
-    })
+    )
     const made = fs.readdirSync(dir).find((f) => f.endsWith(".png"))
     if (made) {
       fs.mkdirSync(THUMBS, { recursive: true })
@@ -293,12 +315,14 @@ ipcMain.handle("thumb", async (_e, p) => {
 // Cancel: SIGINT to the whole group (the scanner saves its cache and exits);
 // a second click does nothing; if it hasn't exited after a while, SIGKILL.
 // The cache is written to a temp file and renamed, so a kill can't corrupt it.
-let stopping = false,
-  killT = null
+let stopping = false
+/** @type {NodeJS.Timeout | null} */
+let killT = null
 function stop() {
   if (!proc || stopping) return
   stopping = true
   const pid = proc.pid
+  /** @param {NodeJS.Signals} sig */
   const group = (sig) => {
     // never -0 or -undefined: kill(0) would signal the app's own group
     if (pid)
@@ -313,7 +337,7 @@ function stop() {
 }
 ipcMain.handle("cancel", stop)
 
-ipcMain.handle("scan", async (_e, root, flags, settings) => {
+ipcMain.handle("scan", async (_e, /** @type {string} */ root, /** @type {string[]} */ flags, /** @type {UiSettings} */ settings) => {
   if (proc) return { error: "already running" }
   if (!fs.existsSync(DEDUPE)) return { error: "dedupe.py not found at " + DEDUPE }
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) return { error: "not a folder: " + root }
@@ -339,18 +363,17 @@ ipcMain.handle("scan", async (_e, root, flags, settings) => {
     scanned = { root, report }
     return { report }
   } catch (e) {
-    return { error: "bad JSON from dedupe.py: " + e.message }
+    return { error: "bad JSON from dedupe.py: " + /** @type {Error} */ (e).message }
   }
 })
 
-// keepExtra: { groupIndex: [paths the user unticked, i.e. keep] }
-ipcMain.handle("delete", async (_e, keepExtra) => {
+ipcMain.handle("delete", async (_e, /** @type {Record<number, Split>} */ choice) => {
   if (proc) return { error: "already running" }
   if (!scanned) return { error: "scan first" }
   const planPath = path.join(path.resolve(scanned.root), PLAN_FILE)
   // edited in Python: the plan's nanosecond mtimes don't survive JS numbers
   const ed = spawnSync("python3", [path.join(__dirname, "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
-    input: JSON.stringify(keepExtra),
+    input: JSON.stringify(choice),
     encoding: "utf8",
   })
   if (ed.status !== 0) return { error: (ed.stderr || "cannot edit plan").trim() }

@@ -113,7 +113,7 @@ def run(code_dir, stage, data, jobs):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("stages", nargs="*", help="any of: " + " ".join(STAGES))
     ap.add_argument("--old", default="HEAD", help="git ref to compare against")
     ap.add_argument("--size", type=int, default=3000,
@@ -138,7 +138,7 @@ def main():
         for st in args.stages or STAGES:
             (o, oerr), (n, nerr) = (run(old_dir, st, paths[st], args.jobs),
                                     run(HERE, st, paths[st], args.jobs))
-            if oerr or nerr:
+            if oerr or nerr or o is None or n is None:
                 print(f"{st:8} failed: {oerr or nerr}")
                 continue
             same = "yes" if o[1] == n[1] else "NO  <-- results changed"

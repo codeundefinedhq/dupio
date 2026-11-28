@@ -110,7 +110,7 @@ while n < NV:
     else:
         kf = footage(dur)
         st = R.random() < 0.05
-        fr = None
+        fr: list | None = None
         if st:
             b = H()
             fr = [flip(b, R.randrange(0, 2)) for _ in range(12)]

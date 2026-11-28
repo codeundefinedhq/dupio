@@ -1,5 +1,6 @@
 """Clips cut from a longer video, and videos that share part of their footage."""
 
+from typing import Any
 import bisect
 import math
 import os
@@ -25,9 +26,9 @@ CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no 
 BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
 
 
-_CLIPS = None       # the clip search's shared state, inherited by forked workers
-_CLIP_FILES = None  # (paths, black bars) of the same videos, for the exact-time check
-_CLIP_SKIP = None   # copies the similar step removes: containers only, never searched as clips
+_CLIPS: Any = None       # the clip search's shared state, inherited by forked workers
+_CLIP_FILES: Any = None  # (paths, black bars) of the same videos, for the exact-time check
+_CLIP_SKIP: Any = None   # copies the similar step removes: containers only, never searched as clips
 
 
 def clip_index(vids):
@@ -250,7 +251,7 @@ def _window_distance(a, b, off):
     wins = list(dict.fromkeys(
         (t + round(y * sy), bt + round(y2 * sy), l + round(x * sx), r + round(x2 * sx))
         for y, y2, x, x2 in picturehash.windows(GRID, GRID - 2 * picturehash.MARGINS[-1])))
-    best = picturehash.best_window([own[i][0] for i in keep], trios, wins, maxd, MATCH)
+    best = picturehash.best_window([h[0] for h in own if h], trios, wins, maxd, MATCH)
     if best is None:
         return None
     d, w, mir = best
