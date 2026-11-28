@@ -48,10 +48,11 @@ import verify
 try:        # numpy does the heavy loops of the similar-video and image steps
     import clipvote
     import imgmatch
+    import picturehash
     import vidmatch
     NUMPY_MISSING = None
 except ImportError as e:
-    clipvote = imgmatch = vidmatch = None
+    clipvote = imgmatch = picturehash = vidmatch = None
     NUMPY_MISSING = str(e)
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
@@ -821,8 +822,6 @@ VIDEO_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".webm",
              ".mpg", ".mpeg", ".3gp", ".ts", ".mts", ".m2ts", ".vob", ".ogv"}
 FRAMES = 12            # frames sampled per video
 GRID = 64              # each frame is read from ffmpeg as 64x64 greyscale
-HASH_GRID = 32         # the pHash input, after black bars are cropped away
-FLAT = 8               # a frame whose brightness spans less than this is blank
 DARK = 40              # a bar row/column never gets brighter than this
 MATCH = 0.8            # share of frame pairs that must be within the distance
 STATIC = 8             # mean change between frames below this = near-still video
@@ -874,8 +873,6 @@ CODEC_COST = {"av1": 0.5, "hevc": 0.6, "vp9": 0.65, "h264": 1.0, "vp8": 1.2,
 
 
 popcount = getattr(int, "bit_count", None) or (lambda x: bin(x).count("1"))
-_COS = [[math.cos((2 * x + 1) * u * math.pi / (2 * HASH_GRID))
-         for x in range(HASH_GRID)] for u in range(8)]
 
 
 class Killed(Exception):
@@ -961,7 +958,7 @@ def bars(frames):
     any frame with picture shows, so one dark scene can't eat real content."""
     G, found = GRID, None
     for px in frames:
-        if px is None or max(px) - min(px) < FLAT:
+        if px is None or max(px) - min(px) < picturehash.FLAT:
             continue
         rows = [max(px[y * G:(y + 1) * G]) < DARK for y in range(G)]
         cols = [max(px[x::G]) < DARK for x in range(G)]
@@ -977,42 +974,6 @@ def bars(frames):
         found = cur if found is None else tuple(map(min, found, cur))
     cap = int(G * 0.3)              # never crop more than 30% from a side
     return tuple(min(v, cap) for v in found) if found else (0, 0, 0, 0)
-
-
-def phash(px, crop):
-    """(hash, mirror-image hash) of one GRIDxGRID frame inside `crop`, or None
-    if the frame is blank. The low 8x8 DCT frequencies against their median:
-    robust to re-encoding, scaling, brightness and small overlays."""
-    t, b, l, r = crop
-    G, N = GRID, HASH_GRID
-    w, h = G - l - r, G - t - b
-    img = []
-    for oy in range(N):
-        ya = t + oy * h // N
-        yb = max(ya + 1, t + (oy + 1) * h // N)
-        for ox in range(N):
-            xa = l + ox * w // N
-            xb = max(xa + 1, l + (ox + 1) * w // N)
-            s = 0
-            for y in range(ya, yb):
-                s += sum(px[y * G + xa:y * G + xb])
-            img.append(s / ((yb - ya) * (xb - xa)))
-    if max(img) - min(img) < FLAT:
-        return None
-    rowc = [[sum(c * p for c, p in zip(_COS[v], img[y * N:(y + 1) * N]))
-             for v in range(8)] for y in range(N)]
-    coef = [sum(_COS[u][y] * rowc[y][v] for y in range(N))
-            for u in range(8) for v in range(8)]
-
-    def bits(cs):
-        med = sorted(cs[1:])[31]
-        hv = 0
-        for c in cs:
-            hv = (hv << 1) | (c > med)
-        return hv & ~(1 << 63)      # the DC term says only "how bright"
-    # mirroring a picture left-right flips the sign of odd horizontal frequencies
-    mirror = [c if (i % 8) % 2 == 0 else -c for i, c in enumerate(coef)]
-    return [bits(coef), bits(mirror)]
 
 
 def seek_groups(times, keys, upto, stream):
@@ -1169,7 +1130,7 @@ def fingerprint(path):
                                 else (info["keys"], info["upto"])), stream)
     raw, sound = frames_at(path, runs, info["audio"])
     crop = bars(raw)
-    hashes = [phash(px, crop) if px is not None else None for px in raw]
+    hashes = picturehash.hashes(raw, crop)
     return {"dur": info["dur"], "w": info["w"], "h": info["h"],
             "codec": info["codec"], "frames": hashes, "bars": crop, "off": off,
             "static": stillness(hashes) < STATIC,
@@ -1195,7 +1156,7 @@ def image_fingerprint(path):
     w, h = int(m.group(1)), int(m.group(2))
     small = min(w, h) < IMAGE_MIN_SIDE
     return {"image": True, "w": w, "h": h,
-            "hash": None if small else phash(r.stdout[:GRID * GRID], (0, 0, 0, 0))}
+            "hash": None if small else picturehash.hashes([r.stdout[:GRID * GRID]], (0, 0, 0, 0))[0]}
 
 
 def _timed_frames(path, threads, keyonly):
@@ -1243,7 +1204,8 @@ def keyframes(path, threads, gap, dur):
     if not pairs:
         return None, full
     crop = bars([px for _, px in pairs][::max(1, len(pairs) // 40)])
-    out = [[round(t, 2), h] for t, px in pairs if (h := phash(px, crop)) is not None]
+    out = [[round(t, 2), h] for (t, _), h in zip(pairs, picturehash.hashes([px for _, px in pairs], crop))
+           if h is not None]
     return out or None, full
 
 
@@ -1935,7 +1897,7 @@ def _exact_distance(a, b, off, mir, threads=1):
     near = frames_near(paths[b], [t + off for t, _ in keys], threads)
     ds = []
     for (_, h), trio in zip(keys, near):
-        hs = [popcount(h[0] ^ hb[mir]) for px in trio if px is not None and (hb := phash(px, bars[b])) is not None]
+        hs = [popcount(h[0] ^ hb[mir]) for hb in picturehash.hashes(trio, bars[b]) if hb is not None]
         if hs:
             ds.append(min(hs))
     close = [x for x in ds if x <= maxd]
