@@ -37,7 +37,7 @@ function fixture() {
 
 function start(build: boolean) {
   const exe = build
-    ? path.join(ROOT, "dist", "Dedupe-darwin-x64", "Dedupe.app", "Contents", "MacOS", "Dedupe")
+    ? path.join(ROOT, "dist", "Dupio-darwin-x64", "Dupio.app", "Contents", "MacOS", "Dupio")
     : path.join(ROOT, "node_modules", ".bin", "electron")
   if (!fs.existsSync(exe)) throw new Error(`${exe} is missing${build ? ": run npm run build first" : ""}`)
   const args = (build ? [] : ["."]).concat(`--remote-debugging-port=${PORT}`)

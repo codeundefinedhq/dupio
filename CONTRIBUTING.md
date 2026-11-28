@@ -1,4 +1,4 @@
-# Contributing to Dedupe
+# Contributing to Dupio
 
 Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 

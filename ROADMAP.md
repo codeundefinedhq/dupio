@@ -1,8 +1,8 @@
-# Dedupe — Roadmap
+# Dupio — Roadmap
 
 > What is built, what is partly there, and what is not. ✅ built · 🟡 partial · ⬜ not yet
 
-## What is Dedupe?
+## What is Dupio?
 
 A duplicate finder for macOS. It finds identical files, and videos and images that show the same thing even when re-encoded, resized, converted, mirrored, trimmed or cut from a longer video. You review the groups in an app and move what you tick to the Trash; nothing is ever deleted outright.
 
@@ -53,6 +53,6 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 | Feature                                                                             | Status |
 | ----------------------------------------------------------------------------------- | ------ |
-| `npm run build` packages `Dedupe.app`                                               | ✅     |
+| `npm run build` packages `Dupio.app`                                                | ✅     |
 | `npm test`: types, damage check, clips and the UI at once, about 45 s               | ✅     |
 | The app in TypeScript (`src/`), type-checked with the Python by `npm run typecheck` | ✅     |

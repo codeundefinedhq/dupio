@@ -184,7 +184,7 @@ ipcMain.handle("saved", async (_e, root: string) => {
           buttons: ["Update and load", "Start fresh", "Cancel"],
           defaultId: 0,
           cancelId: 2,
-          message: "These saved results are from an older version of Dedupe",
+          message: "These saved results are from an older version of Dupio",
           detail: `From ${when}.\n\nUpdate and load: bring them up to this version (your ticks and settings stay), save them, and show them.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
         }
       : {
@@ -374,11 +374,13 @@ app.whenReady().then(() => {
   win = new BrowserWindow({
     width: 1200,
     height: 850,
-    title: "dedupe",
+    title: "Dupio",
     show: !hidden,
     webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: !hidden },
   })
   win.loadFile("index.html")
+  // the built app takes its icon from the bundle; the dev app would show Electron's
+  if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "brand", "Emblem", "Emblem With Background.png"))
 })
 // quitting mid-thumbnail used to leave qlmanage running for hours
 const thumbJobs = new Set<ChildProcess>()

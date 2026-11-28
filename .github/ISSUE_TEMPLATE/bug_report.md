@@ -16,7 +16,7 @@ labels: bug
 **Setup**
 
 - macOS version:
-- Dedupe version or commit:
+- Dupio version or commit:
 - Scan type (Videos + Images, Videos, Images, Other files) and options turned on:
 
 **Scan log**

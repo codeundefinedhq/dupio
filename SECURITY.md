@@ -1,6 +1,6 @@
 # Security Policy
 
-Dedupe moves files to the Trash, so a bug that could trash the wrong file is treated as a security problem.
+Dupio moves files to the Trash, so a bug that could trash the wrong file is treated as a security problem.
 
 ## Reporting a vulnerability
 

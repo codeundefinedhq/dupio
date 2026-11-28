@@ -1,8 +1,13 @@
-<h1 align="center">Dedupe</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/Logo/Logo%20White.svg" />
+    <img src="brand/Logo/Logo%20Black.svg" width="420" alt="Dupio" />
+  </picture>
+</h1>
 
 <p align="center">
   <b>Find duplicate files, photos and videos on your Mac, even the ones that aren't byte-for-byte copies.</b><br />
-  Re-encoded, resized, converted, mirrored, trimmed, or a clip cut from a longer video: Dedupe finds them, picks the best copy to keep, and moves the rest to the Trash.
+  Re-encoded, resized, converted, mirrored, trimmed, or a clip cut from a longer video: Dupio finds them, picks the best copy to keep, and moves the rest to the Trash.
 </p>
 
 <p align="center">
@@ -14,12 +19,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/results-dark.png" />
-  <img alt="Dedupe showing groups of duplicates: identical text files, a clip cut from a longer video, and identical photos, each with Keep and Trash marks" src="screenshots/results-light.png" />
+  <img alt="Dupio showing groups of duplicates: identical text files, a clip cut from a longer video, and identical photos, each with Keep and Trash marks" src="screenshots/results-light.png" />
 </picture>
 
-## Why Dedupe
+## Why Dupio
 
-Most duplicate finders only catch files with identical bytes. Real libraries are messier: the same video saved from WhatsApp at a lower quality, a photo exported as HEIC and again as PNG, a highlight clip cut from the full recording. Dedupe looks at what the files **show**, not only at their bytes.
+Most duplicate finders only catch files with identical bytes. Real libraries are messier: the same video saved from WhatsApp at a lower quality, a photo exported as HEIC and again as PNG, a highlight clip cut from the full recording. Dupio looks at what the files **show**, not only at their bytes.
 
 | It finds                                  | Example                                                                        |
 | ----------------------------------------- | ------------------------------------------------------------------------------ |
@@ -32,7 +37,7 @@ Most duplicate finders only catch files with identical bytes. Real libraries are
 ## It never deletes anything
 
 - **Everything goes to the macOS Trash.** Finder's _Put Back_ restores any file.
-- **You decide.** Dedupe ticks only what it is sure about: identical bytes, or a near-certain match with the same sound. Everything else waits for you.
+- **You decide.** Dupio ticks only what it is sure about: identical bytes, or a near-certain match with the same sound. Everything else waits for you.
 - **It checks again before trashing.** Each file is compared with what was scanned; a file that changed since is left alone.
 - **It keeps the best copy.** It prefers the sharpest, undamaged, best-named file in the folder you'd expect it in.
 
@@ -55,7 +60,7 @@ brew install node python ffmpeg
 python3 -m pip install numpy
 ```
 
-### 2. Get Dedupe
+### 2. Get Dupio
 
 ```bash
 git clone https://github.com/codeundefinedhq/dedupe.git
@@ -87,7 +92,7 @@ Your ticks are saved with the results (`dedupe-report.json` in the scanned folde
 npm run build
 ```
 
-The app is written to `dist/Dedupe-darwin-x64/Dedupe.app`. Drag it to Applications. It still uses the `python3` and `ffmpeg` installed above.
+The app is written to `dist/Dupio-darwin-x64/Dupio.app`. Drag it to Applications. It still uses the `python3` and `ffmpeg` installed above.
 
 ## Options
 
@@ -142,6 +147,7 @@ Fingerprints and checks are cached per file, so a second scan only reads what ch
 | [Performance](docs/performance.md)   | Caches and how the slow steps are made fast               |
 | [Testing](docs/testing.md)           | Test media, the test suite, driving the app               |
 | [Roadmap](ROADMAP.md)                | What is built and what is not yet                         |
+| [Brand](brand/README.md)             | Logo, emblem, app icon and colours                        |
 
 ## Contributing
 
