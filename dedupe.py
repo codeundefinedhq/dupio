@@ -1899,23 +1899,34 @@ def _exact_distance(a, b, off, mir, threads=1):
     def decode_cost(t):
         k = bisect.bisect_right(ts[b], t + off) - 1
         return t + off - (ts[b][k] if k >= 0 else 0.0)
-    keys = sorted(sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS])
-    near = frames_near(paths[b], [t + off for t, _ in keys], threads)
-    flat = [px for trio in near for px in trio]
+    keys = sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS]
+    need = next(c for c in range(len(keys) + 1) if c >= MATCH * len(keys))
+    n = len(EXACT_SLACK)
+    # a crop is the same all through a clip: one margin. The cheapest keyframes that
+    # alone can fail every margin go first, so a wrong candidate skips the costly rest
+    ds = {m: [] for m in picturehash.MARGINS}
+    first = len(keys) - need + 1
+    for part in (keys[:first], keys[first:]):
+        if not part:
+            continue
+        near = frames_near(paths[b], [t + off for t, _ in part], threads)
+        flat = [px for trio in near for px in trio]
+        for m in list(ds):
+            hb = picturehash.hashes(flat, picturehash.inset(bars[b], m, GRID))
+            for i, (_, h) in enumerate(part):
+                hs = [popcount(h[0] ^ x[mir]) for x in hb[i * n:(i + 1) * n] if x]
+                ds[m].append(min(hs) if hs else math.inf)
+            if sum(x > maxd for x in ds[m]) > len(keys) - need:
+                del ds[m]
+        if not ds:
+            return None
     best = None
-    for m in picturehash.MARGINS:       # a crop is the same all through a clip: one margin
-        hb = picturehash.hashes(flat, picturehash.inset(bars[b], m, GRID))
-        ds = []
-        for i, (_, h) in enumerate(keys):
-            hs = [popcount(h[0] ^ x[mir]) for x in hb[i * len(EXACT_SLACK):(i + 1) * len(EXACT_SLACK)] if x]
-            if hs:
-                ds.append(min(hs))
-        close = [x for x in ds if x <= maxd]
-        if len(ds) >= CLIP_EXACT_MIN and len(close) >= MATCH * len(keys):
-            d = sum(close) / len(close)
-            # the least crop that fits: noise must not call an uncut clip cropped
-            if best is None or d < best[0] - 1:
-                best = [d, m]
+    for m, got in ds.items():
+        close = [x for x in got if x <= maxd]     # at least `need`, so at least 3
+        d = sum(close) / len(close)
+        # the least crop that fits: noise must not call an uncut clip cropped
+        if best is None or d < best[0] - 1:
+            best = [d, m]
     return best
 
 
