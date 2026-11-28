@@ -1,0 +1,40 @@
+# Testing
+
+> How to check a change: generated test media, the app over CDP, and the code before the change. Also the traps that made tests lie.
+
+## Test media: generated, never borrowed
+
+- **`npm run samples`** (`make-samples.sh`) builds `samples/`. It holds copies, re-encodes, mirrored and trimmed copies, clips, a higher-bitrate clip, two videos sharing footage, .ts recordings with their copies, and `Damaged/` (cut, blotted, broken sound, a group where every copy is damaged). Re-run it after any Trash test.
+- **One-off variants** go in `scratch/` (git-ignored). The scanner's cache goes there too: `DEDUPE_CACHE="$PWD/scratch/cache/videos.json"`. Nothing outside the repo is read.
+- **`python3 tools/verify_samples.py`** runs the damage check on every sample: files under `samples/Damaged/` must be flagged, all others sound. It must end `all as expected`.
+
+## Making test media that tests what you think
+
+| Trap                                  | What happened                                                                                                  | Do this                                                                                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Uniform or repeating footage          | A 12 s clip of a zooming Mandelbrot also fitted 12 s later, so the "too uniform to place" guard rejected it    | Footage that changes every second (`mandelbrot` with `hue=h=t*5` and `noise`, or `testsrc2`); pick a clip length where no second position fits (19 s of 30 s) |
+| x264's default keyframe interval      | 250 frames is 10 s: a 30 s video has 3 keyframes, too few for the clip step                                    | `-g 50` (2 s) for clip and trim tests; sparse keyframes on fast footage are a known limit                                                                     |
+| Damage too heavy                      | A 200 KB blot or a 60% cut stops the copy matching at all, so the keeper choice is never tested                | Blot about 3,000 bytes (`0xFF`) or cut to 93–99%; date the damaged copy older (`touch -t 202001010000`) so `quality()` would otherwise prefer it              |
+| A false-group test that shares motion | Two "screen recordings" scrolling on the same timing matched at diff 7.5; with independent scrolling, none did | Give look-alikes independent motion, or the test proves only that identical motion matches                                                                    |
+| .ts recordings                        | A cut that isn't on a packet boundary gives a different file from a real recording                             | Cut with `tail -c`/`head -c` on 188-byte boundaries; joining mid-stream gives the real start-up errors                                                        |
+| Damage only in the sound              | Muxing a pre-broken AAC stream fails (`Error parsing ADTS frame header`)                                       | Overwrite audio packets in a clean file, found with `ffprobe -select_streams a:0 -show_entries packet=pos,size`                                               |
+
+## Comparing with the code before the change
+
+- **Groupings**: run the old code from a detached worktree with its own cache on the same `samples/`, run the new code, and diff the `--text -l` output with paths stripped. Only the intended groups may differ.
+
+  ```bash
+  git worktree add --detach scratch/wt-old HEAD
+  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.json" python3 dedupe.py ../../samples --text -l --clips) > scratch/before.txt
+  git worktree remove --force scratch/wt-old
+  ```
+
+- **Speed**: `DEDUPE_CACHE=... python3 tools/bench.py --size 20` on the repo-local cache; `same result` must say `yes`.
+
+## Driving the app over CDP
+
+- Start it with the repo-local cache on port 9333 (`npm run compile && npx electron . --remote-debugging-port=9333`). Use a small Node script with `Runtime.evaluate` and `awaitPromise: true`.
+- **A scan from a script**: set `$("root").value`, then `await scan()`. When nothing appears, read `$("log").textContent`: a scanner crash shows only there (an old-format cache file once crashed `filecache.get()` this way).
+- **A long list**: fetch `samples/dedupe-report.json`, repeat its groups 100 times and pass it to `show()`. That gives 900 groups without generating files.
+- **Window size**: Electron doesn't support `Browser.getWindowForTarget` / `setWindowBounds`, and `Emulation.setDeviceMetricsOverride` changes the geometry under the page, so measurements taken with it are wrong. To simulate a resize, set `document.body.style.width` and `dispatchEvent(new Event("resize"))`.
+- **Wait for the list to settle** before measuring after a big scroll: `content-visibility` draws groups and their heights change for a few hundred ms. An early "drift" reading was the measurement, not the app.

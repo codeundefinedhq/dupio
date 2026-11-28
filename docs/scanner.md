@@ -17,6 +17,26 @@ Cheapest filter first: **size** (metadata) â†’ **head+tail** (64 KiB each end) â
 - **Speed**: pairs are compared over `--jobs` forked processes (sets of 2,000+ videos). `vidmatch.py` (numpy) drops the pairs whose frames fail, a whole window of candidates at a time; the few left get the full check, so sound and still-picture rules apply as written.
 - **Keeper** (`quality()`): resolution, then length, then bitrate adjusted for codec (bitrates within 1.5x count as equal), then the older file, then a name without a copy marker, then the more natural name.
 
+### Look-alikes (tested, matcher unchanged)
+
+Files that look alike but are different were generated and scanned (see docs/testing.md for how):
+
+| Look-alike pair                                                   | Result                                                                                       |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Two tripod takes of the same room, the subject moving differently | not grouped: 8 of 12 frames close, under the 80% rule                                        |
+| Two episodes sharing a 10 s intro and 5 s outro                   | not grouped                                                                                  |
+| Two slideshows on the same template                               | not grouped (near-still: the 4-bit limit applies)                                            |
+| Two screen recordings of one app, scrolling independently         | not grouped (3 pairs)                                                                        |
+| Burst photos, the subject moved                                   | not grouped (16 bits apart); a camera nudge of 1.5% groups (4 bits), which is the same photo |
+
+Heavy edits of one video sit close to the limit (10% crop: diff 10.0; a watermark: 9.5), so the limit can't be tightened without losing them. These ideas were tried for telling a same-layout, different-content pair from a heavy edit, using only stored fingerprints or one extra read, and none separated them:
+
+- **Which bits flip between consecutive frames**: crop 0.46 and watermark 0.48 against a false pair's 0.57.
+- **A 256-bit hash of the same frames**: watermark 0.17 against the false pair's 0.18.
+- **Each video's frames minus its median frame** (only what moves): that false pair turned out to scroll identically (correlation 0.99). The test, not the matcher, was at fault.
+
+Change the matcher only once a real failing pair is in hand, and add it to `make-samples.sh`.
+
 ## Images
 
 One picture hash, no bar crop, within `--image-distance` (default 6, max 7) and near-equal aspect ratio. Images under 32 px a side are skipped. Identical sets are settled by the byte step first; only one copy of each goes on to the similar step.
