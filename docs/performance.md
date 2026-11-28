@@ -34,16 +34,16 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 ## What makes each step fast
 
-| Step                      | How                                                                                                                                                                                                              |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                              |
-| Reading videos and images | `ffmpeg` over `--jobs` processes (every core)                                                                                                                                                                    |
-| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                    |
-| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                                                  |
-| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                                      |
-| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                                                 |
-| Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files |
-| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                        |
+| Step                      | How                                                                                                                                                                                                                              |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                                              |
+| Reading videos and images | `ffmpeg` over `--jobs` processes (every core); one ffprobe per video gives the stream facts and the first 15 s of packets (the lead-in), and `--clips` reuses its length: every ffmpeg or ffprobe start costs about 80 ms of CPU |
+| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                                    |
+| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                                                                  |
+| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                                                      |
+| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                                                                 |
+| Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files                 |
+| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                                        |
 
 Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
 
@@ -105,14 +105,15 @@ Decisions:
 
 ## Measured (16-core Mac, real cache unless noted)
 
-| Stage                   | Original                          | Now                                               | Data                                                      |
-| ----------------------- | --------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
-| Matching similar videos | 67.8 s                            | 3.6 s                                             | all 26,943 videos                                         |
-| Finding clips           | 18.2 s                            | 1.3 s                                             | 3,000-video slice                                         |
-| Matching similar images | 11.2 s                            | 4.3 s                                             | all 51,203 images                                         |
-| One cache save          | 17.5 s; JSON at its fastest 5.0 s | 1.3 s; 2.8 s when another scan wrote it meanwhile | 145k synthetic entries, 201 MB as JSON, 147 MB as marshal |
-| Cache load              | 4.1 s (JSON)                      | 1.6 s                                             | the same                                                  |
-| Cancel                  | 11 s; a second click hung         | 0.3–2.5 s                                         | mid-scan                                                  |
+| Stage                              | Original                          | Now                                               | Data                                                      |
+| ---------------------------------- | --------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| Matching similar videos            | 67.8 s                            | 3.6 s                                             | all 26,943 videos                                         |
+| Finding clips                      | 18.2 s                            | 1.3 s                                             | 3,000-video slice                                         |
+| Matching similar images            | 11.2 s                            | 4.3 s                                             | all 51,203 images                                         |
+| One cache save                     | 17.5 s; JSON at its fastest 5.0 s | 1.3 s; 2.8 s when another scan wrote it meanwhile | 145k synthetic entries, 201 MB as JSON, 147 MB as marshal |
+| Cache load                         | 4.1 s (JSON)                      | 1.6 s                                             | the same                                                  |
+| Cancel                             | 11 s; a second click hung         | 0.3–2.5 s                                         | mid-scan                                                  |
+| ffprobe runs per video (`--clips`) | 3, 4.0 s CPU                      | 1, 1.5 s CPU                                      | the 25 sample videos                                      |
 
 ## Cancel
 

@@ -888,10 +888,12 @@ def _run(cmd, timeout):
 
 
 def probe(path):
-    """Facts about a file's first real video stream, or None if it has none."""
-    r = _run(["ffprobe", "-v", "error",
-              "-show_entries", "stream=codec_type,width,height,duration,codec_name"
-              ":stream_disposition=attached_pic:format=duration,start_time",
+    """Facts about a file's first real video stream, or None if it has none.
+    One ffprobe also reads the first 15 s of packets, for the lead-in."""
+    r = _run(["ffprobe", "-v", "error", "-read_intervals", "%+15",
+              "-show_entries", "stream=index,codec_type,width,height,duration,codec_name"
+              ":stream_disposition=attached_pic:format=duration,start_time"
+              ":packet=stream_index,pts_time,flags",
               "-of", "json", path], 60)
     if r is None or r.returncode != 0:
         return None
@@ -913,7 +915,11 @@ def probe(path):
         start = float(doc.get("format", {}).get("start_time") or 0)
     except ValueError:
         start = 0.0
-    return {"dur": dur, "w": w, "h": h, "codec": st.get("codec_name") or "?", "start": start,
+    # v:0, the stream frames_at() decodes: the first video stream, cover art or not
+    v0 = next(s.get("index") for s in streams if s.get("codec_type") == "video")
+    packets = [pk for pk in doc.get("packets") or [] if pk.get("stream_index") == v0]
+    return {"dur": dur, "w": w, "h": h, "codec": st.get("codec_name") or "?",
+            "off": lead_in(packets, start, dur),
             "audio": any(s.get("codec_type") == "audio" for s in streams)}
 
 
@@ -921,20 +927,15 @@ LEAD_MIN = 0.05        # seconds of lead-in below which a video starts on its fi
 STREAM_PREROLL = 10.0  # seconds a .ts seek starts early: past a broadcast GOP (0.5-5 s)
 
 
-def lead_in(path, start, dur):
+def lead_in(packets, start, dur):
     """Seconds from the file's start to its first keyframe: what a recording
     joined mid-stream (a .ts capture) carries before it can show a picture.
     Copies of it drop or keep that lead-in alike, so frames are sampled after it."""
-    r = _run(["ffprobe", "-v", "quiet", "-select_streams", "v:0", "-read_intervals", "%+15",
-              "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path], 60)
-    if r is None or r.returncode != 0:
-        return 0.0
-    for line in r.stdout.decode(errors="ignore").splitlines():
-        t, _, flags = line.partition(",")
-        if "K" in flags:
+    for pk in packets:
+        if "K" in pk.get("flags", ""):
             try:
-                off = float(t) - start
-            except ValueError:
+                off = float(pk["pts_time"]) - start
+            except (KeyError, ValueError):
                 return 0.0
             return off if LEAD_MIN <= off < dur / 2 else 0.0
     return 0.0
@@ -1101,7 +1102,7 @@ def fingerprint(path):
     info = probe(path)
     if info is None:
         return None
-    off = lead_in(path, info["start"], info["dur"])
+    off = info["off"]
     times = [off + (info["dur"] - off) * (i + 0.5) / FRAMES for i in range(FRAMES)]
     raw, sound = frames_at(path, times, info["audio"])
     crop = bars(raw)
@@ -1159,15 +1160,13 @@ def kf_max_gap(tol):
     return max(2 * tol, 2 * FULL_STEP)
 
 
-def keyframes(path, threads, gap):
-    """([[time, hash], ...], read in full?) for --clips. Only keyframes are
+def keyframes(path, threads, gap, dur):
+    """([[time, hash], ...], read in full?) for --clips, `dur` the fingerprint's length. Only keyframes are
     decoded (-skip_frame nokey), so nothing between them is rebuilt. All-intra
     videos are thinned to one per CLIP_SPACING seconds. A video whose keyframes
     are further apart than `gap` on average is read in full instead (slow, but
     only for that file)."""
     frames = _timed_frames(path, threads, True)
-    info = probe(path)
-    dur = info["dur"] if info else 0
     full = False
     if dur > 2 * gap and len(frames) < dur / gap:
         dense = _timed_frames(path, threads, False)
@@ -1206,12 +1205,14 @@ def timeline_for(entry, gap):
 
 def _fingerprint_job(task):
     """Runs in a worker process, so hashing (pure Python) uses every core."""
-    path, need_fp, need_dense, threads, gap = task
+    path, need_fp, need_dense, threads, gap, dur = task
     is_image = os.path.splitext(path)[1].lower() in IMAGE_EXT
     try:
         fp = (image_fingerprint(path) if is_image else fingerprint(path)) \
             if need_fp else None
-        dense = keyframes(path, threads, gap) if need_dense else None
+        if need_fp and need_dense:
+            dur = fp["dur"] if fp else 0
+        dense = keyframes(path, threads, gap, dur) if need_dense else None
     except Killed:
         return INTERRUPTED
     return fp, dense
@@ -1492,8 +1493,9 @@ def fingerprint_all(root, args, note, listing):
         pool = ProcessPoolExecutor(max_workers=workers, initializer=_worker_init)
         saved_at = time.monotonic()
         try:
-            futures = {pool.submit(_fingerprint_job, (ap, nf, nd, threads, gap)): item
-                       for item in todo for _, _, ap, _, nf, nd in [item]}
+            futures = {pool.submit(_fingerprint_job, (
+                ap, nf, nd, threads, gap, None if nf else cache[ap]["fp"]["dur"])): item
+                for item in todo for _, _, ap, _, nf, nd in [item]}
             # take results as they finish, so everything done is cached even
             # if a slow file is still running when the scan is stopped
             for n, fut in enumerate(as_completed(futures), 1):
