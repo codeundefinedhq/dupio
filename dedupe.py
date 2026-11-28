@@ -39,6 +39,7 @@ import sys
 import time
 from collections import defaultdict
 
+import filecache
 import verify
 
 try:        # numpy does the heavy loops of the similar-video and image steps
@@ -157,6 +158,7 @@ def human(n):
 
 
 FULL_HASH = {}       # path -> full digest from stage 3, reused when the plan is written
+HASHES = None        # FileCache of head/full digests and byte-compare results, set in main()
 
 
 def digest(path, size, partial):
@@ -267,6 +269,53 @@ def confirm(size, paths):
         if len(same) > 1:
             groups.append((size, same))
         remaining = diff
+    return groups
+
+
+def cached_digest(path, size, partial):
+    """digest(), remembered per file state. The Trash step never uses this: it
+    re-reads every file, so a stale entry can never trash anything."""
+    st = filecache.state(path)
+    field = "head" if partial else "full"
+    hit = HASHES.get(path, field, st)
+    if hit is not filecache.MISSING:
+        d = bytes.fromhex(hit)
+    else:
+        d = digest(path, size, partial)
+        if d is None:
+            return None
+        HASHES.put(path, field, d.hex(), st)
+    if not partial:
+        FULL_HASH[path] = d
+    return d
+
+
+def confirm_cached(size, paths):
+    """confirm(), remembering each byte-identical set. Files proven identical in
+    an earlier scan, all unchanged since, are not read again; a newcomer is
+    compared with one of them."""
+    sts = {p: filecache.state(p) for p in paths}
+    known = defaultdict(list)
+    for p in paths:
+        known[HASHES.get(p, "same", sts[p])].append(p)
+    unknown = known.pop(filecache.MISSING, [])
+    if known:
+        same = max(known.values(), key=len)
+        rest = [p for p in paths if p not in same]
+        diff = []
+        for p in rest:
+            try:
+                (same if same_bytes(same[0], p) else diff).append(p)
+            except OSError as e:
+                print(f"skip: {p}: {e}", file=sys.stderr)
+        groups = ([(size, same)] if len(same) > 1 else []) + confirm(size, diff)
+    else:
+        groups = confirm(size, unknown)
+    for _, g in groups:
+        gid = hashlib.blake2b(json.dumps(sorted([os.path.abspath(p), sts[p]] for p in g)).encode(),
+                              digest_size=8).hexdigest()
+        for p in g:
+            HASHES.put(p, "same", gid, sts[p])
     return groups
 
 
@@ -2182,7 +2231,7 @@ def apply_plan(path, ask_first, note):
 
 
 def main():
-    global IO_THREADS
+    global IO_THREADS, HASHES
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", nargs="?", default=".", help="directory to scan (default: .)")
@@ -2330,6 +2379,7 @@ def main():
             return True
         return os.path.abspath(path) in by_bytes   # unreadable as video
 
+    HASHES = filecache.FileCache(CACHE, "hashes.json")
     # stage 1 -- size
     by_size = defaultdict(list)
     total = 0
@@ -2346,27 +2396,31 @@ def main():
         note(f"stage 1  {len(empty[0][1])} empty files (identical by definition)")
     note(f"stage 1  {total} files -> {sum(len(g[1]) for g in groups)} size collisions")
 
-    if groups:
-        # stage 2 -- head+tail probe
-        n = sum(len(g[1]) for g in groups)
-        groups = regroup(groups, counted("Quick check (head + tail)", n,
-                                         lambda p, s: digest(p, s, partial=True)))
-        note(f"stage 2  after 128 KiB probe -> {sum(len(g[1]) for g in groups)} candidates")
+    try:
+        if groups:
+            # stage 2 -- head+tail probe
+            n = sum(len(g[1]) for g in groups)
+            groups = regroup(groups, counted("Quick check (head + tail)", n,
+                                             lambda p, s: cached_digest(p, s, partial=True)))
+            note(f"stage 2  after 128 KiB probe -> {sum(len(g[1]) for g in groups)} candidates")
 
-    if groups:
-        # stage 3 -- full hash
-        n = sum(len(g[1]) for g in groups)
-        groups = regroup(groups, counted("Hashing whole files", n,
-                                         lambda p, s: digest(p, s, partial=False)))
-        note(f"stage 3  after full hash -> {sum(len(g[1]) for g in groups)} candidates")
+        if groups:
+            # stage 3 -- full hash
+            n = sum(len(g[1]) for g in groups)
+            groups = regroup(groups, counted("Hashing whole files", n,
+                                             lambda p, s: cached_digest(p, s, partial=False)))
+            note(f"stage 3  after full hash -> {sum(len(g[1]) for g in groups)} candidates")
 
-        # stage 4 -- byte-for-byte
-        if not args.fast:
-            todo4 = groups
-            step = counted("Comparing byte for byte", len(todo4),
-                           lambda paths, size: confirm(size, paths))
-            groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), todo4) for g in res]
-            note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
+            # stage 4 -- byte-for-byte
+            if not args.fast:
+                todo4 = groups
+                step = counted("Comparing byte for byte", len(todo4),
+                               lambda paths, size: confirm_cached(size, paths))
+                groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), todo4) for g in res]
+                note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
+    finally:
+        HASHES.prune(args.root)
+        HASHES.save()       # kept even on a Cancel
 
     groups += empty
     groups.sort(key=lambda g: g[0] * (len(g[1]) - 1), reverse=True)

@@ -46,6 +46,28 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
 
+## Caches
+
+Every step that reads file contents or runs ffmpeg is cached, so a second scan of an unchanged folder reads almost nothing. Per-file results are dropped the moment the file changes.
+
+| Step | Cache | Key | Measured |
+| --- | --- | --- | --- |
+| Video and image fingerprints, clip keyframes | `videos.json` | size, mtime, inode | see the table below |
+| Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`) | size, mtime, ctime, inode | 3 x 300 MB: 0.90 s cold, 0.18 s warm |
+| Byte-for-byte compare (stage 4) | `hashes.json`: each proven-identical set | the same, for every member | a new copy is compared with one known member, not the whole set |
+| Damage check | `verified.json` (`filecache.py`) | size, mtime, ctime, inode | a rescan reads none of the files it checked |
+| Thumbnails | Quick Look PNGs in `$TMPDIR/dedupe-thumbs` | path, size, mtime | |
+
+All three live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
+
+Not cached, and why:
+
+- **Listing the folders**: it is what finds new and changed files.
+- **Matching** (similar videos, clips, images): a few seconds, and the result depends on the whole set of files and the current settings.
+- **The Trash step's re-verify** (`--delete`): it always re-reads every file. A cache there could let a changed file be trashed, which breaks rule 2.
+
+ctime is in the key because it moves on every write and no tool can set it back. A file edited in place with its mtime restored (`touch -r`) is still read again; this was tested.
+
 ## Measured (16-core Mac, real cache)
 
 | Stage | Original | Now | Data |

@@ -49,6 +49,7 @@ Every check that guards a removal fails safe: when it cannot answer, the file st
 | Where | Unsure case | Safe result |
 | --- | --- | --- |
 | `verify.damage()` | ffmpeg can't run, the read times out, any error-level line, an exit code | the file is "not proven sound"; only a clean read to the end is sound |
+| `filecache` (hashes, verdicts) | cache unreadable, or the file changed (size, mtime, ctime or inode) | the result is worked out again from the file |
 | `verify.check()` | file unreadable, verdict cache unreadable | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached |
 | `lead()` / `find_clips()` | the would-be keeper is not proven sound | it drops behind every sound copy; a clip never goes into an unsound long video |
 | `safe_keep()` → plan | the kept copy is damaged or was never checked | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable |
