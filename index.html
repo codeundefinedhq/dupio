@@ -819,6 +819,16 @@
       }
       .wipesum {
         color: var(--danger);
+        cursor: pointer;
+        text-decoration: underline dotted;
+      }
+      .g.flash {
+        animation: flash 1.2s ease-out;
+      }
+      @keyframes flash {
+        from {
+          box-shadow: 0 0 0 3px var(--danger);
+        }
       }
       .gacts {
         margin-left: auto;
@@ -1790,7 +1800,7 @@
         const wiped = report.groups.filter((g, gi) => !groupOff(gi) && !keepsOne(gi)).length
         $("sum").innerHTML =
           `${groups} group${groups === 1 ? "" : "s"} · ${n} of ${all} files ticked` +
-          (wiped ? ` · <b class="wipesum">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
+          (wiped ? ` · <b class="wipesum" title="Click to go to each one in turn">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
         $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to Trash` : "Move to Trash"
         $("del").disabled = busy || !n
       }
@@ -1916,6 +1926,20 @@
         keepAnchor()
         clearTimeout(resizeT)
         resizeT = setTimeout(calibrate, 200)
+      })
+      // "N groups fully trashed" in the footer: each click goes to the next such
+      // group below the middle of the list, back to the first after the last
+      $("sum").addEventListener("click", (e) => {
+        if (!e.target.closest(".wipesum")) return
+        const secs = [...document.querySelectorAll("#out .g.wipe")]
+        if (!secs.length) return
+        const mid = middleOf($("out")).y
+        const next = secs.find((s) => s.getBoundingClientRect().top > mid + 1) || secs[0]
+        next.scrollIntoView({ block: "center" })
+        requestAnimationFrame(() => next.scrollIntoView({ block: "center" })) // its real height is known now
+        next.classList.remove("flash")
+        void next.offsetWidth
+        next.classList.add("flash")
       })
       // one button: collapses everything, then offers to expand everything again
       const foldLabel = () => {

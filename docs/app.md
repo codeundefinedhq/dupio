@@ -30,6 +30,7 @@ Never tick unless sure:
 
 - **Sort** buttons: Best match, Biggest saving (space freed keeping one copy), Largest file, Most copies, Name. The hidden `#sort` select holds the value for saved settings.
 - **Collapse all / Expand all**: one button. A group folds from its ▾ arrow or a click on its header.
+- **N groups fully trashed** (footer, red): each click scrolls to the next group below the middle of the list that would keep no copy, outlines it briefly, and goes back to the first after the last.
 - **Zoom** (footer): tile width 170–360 px. Below 210 px the layout tightens and tile buttons show on hover. Results with more than 500 files start at the smallest size until you move the slider; the slider value is then remembered (localStorage).
 - **Scan** with no folder opens the folder picker, then scans unless saved results were loaded or the prompt was cancelled.
 
