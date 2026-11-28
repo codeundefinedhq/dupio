@@ -107,6 +107,25 @@ def probe(path):
             "audio": any(s.get("codec_type") == "audio" for s in streams)}
 
 
+def display_size(path):
+    """(width, height) of the first video stream as it plays, rotation applied
+    (a phone stores a vertical video wide), or None if ffprobe can't say."""
+    r = _run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+              "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+              "-of", "json", path], 30)
+    if r is None or r.returncode != 0:
+        return None
+    try:
+        st = (json.loads(r.stdout).get("streams") or [{}])[0]
+        w, h = int(st["width"]), int(st["height"])
+        rot = next((s["rotation"] for s in st.get("side_data_list") or [] if "rotation" in s),
+                   (st.get("tags") or {}).get("rotate", 0))
+        turned = round(float(rot)) % 180 == 90
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
+    return (h, w) if turned else (w, h)
+
+
 LEAD_MIN = 0.05        # seconds of lead-in below which a video starts on its first frame
 STREAM_PREROLL = 10.0  # seconds a .ts seek starts early: past a broadcast GOP (0.5-5 s)
 

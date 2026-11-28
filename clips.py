@@ -12,7 +12,7 @@ import filecache
 import overlaps
 import verify
 import fpcache
-from media import DECODE, GRID, MATCH, STREAM_PREROLL, bars, stillness
+from media import DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness
 from runtime import _run, clipvote, fork_pool, picturehash, popcount, progress, soundclip, stop_pool
 from similar import IMAGE_ASPECT, better_clip, damaged_among, with_damage
 
@@ -28,7 +28,7 @@ BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
 
 
 _CLIPS: Any = None       # the clip search's shared state, inherited by forked workers
-_CLIP_FILES: Any = None  # (paths, black bars, (w, h)) of the same videos, for the exact-time check
+_CLIP_FILES: Any = None  # (paths, black bars) of the same videos, for the exact-time check
 _CLIP_SKIP: Any = None   # copies the similar step removes: containers only, never searched as clips
 
 
@@ -123,7 +123,7 @@ def _exact_distance(a, b, off, mir, threads=1):
     decoded at exactly their times + off (one ffmpeg run) and cut in by one margin of
     _margins(), else None. The keyframes checked land just after a keyframe of b."""
     tl, ts, durs, _, maxd, _ = _CLIPS
-    paths, bars, _ = _CLIP_FILES
+    paths, bars = _CLIP_FILES
     keys = [(t, h) for t, h in tl[a] if 0 <= t + off <= durs[b] - 0.05]
     # most of the clip must lie inside b, as the keyframe check asks: a clip hanging
     # off its end matched on the few keyframes left over (8 s of a 30 s clip)
@@ -238,8 +238,12 @@ def exact_clip_checks(pending, jobs):
 
 
 def _content_aspect(i):
-    """Width / height of video i's picture inside its black bars."""
-    (w, h), (t, b, l, r) = _CLIP_FILES[2][i], _CLIP_FILES[1][i]
+    """Width / height of video i's picture as it plays (rotation applied) inside
+    its black bars, or None when ffprobe can't say."""
+    size = display_size(_CLIP_FILES[0][i])
+    if size is None:
+        return None
+    (w, h), (t, b, l, r) = size, _CLIP_FILES[1][i]
     return w * (GRID - l - r) / max(1, h * (GRID - t - b))
 
 
@@ -248,7 +252,7 @@ def _window_distance(a, b, off):
     of video b's frames at the same moments (+ off), else None. Both sides are
     decoded at evenly spaced times, so the clip's own keyframes don't matter."""
     _, _, durs, _, maxd, _ = _CLIPS
-    paths, bars, _ = _CLIP_FILES
+    paths, bars = _CLIP_FILES
     if off < -CLIP_EXTRA or off + durs[a] > durs[b] + CLIP_EXTRA:
         return None                     # the whole clip must lie inside b
     lo, hi = max(0.0, -off) + 0.1, min(durs[a], durs[b] - off) - 0.2
@@ -268,7 +272,10 @@ def _window_distance(a, b, off):
     t, bt, l, r = bars[b]
     sy, sx = (GRID - t - bt) / GRID, (GRID - l - r) / GRID
     # a clip of another shape (9:16 or 1:1 cut from 16:9) is a window of its shape
-    shape = _content_aspect(a) / _content_aspect(b)
+    sa, sb = _content_aspect(a), _content_aspect(b)
+    if not sa or not sb:
+        return None                     # shape unknown: no window can be trusted
+    shape = sa / sb
     shape = 1.0 if abs(math.log(shape)) <= IMAGE_ASPECT else shape
     wins = list(dict.fromkeys(
         (t + round(y * sy), bt + round(y2 * sy), l + round(x * sx), r + round(x2 * sx))
@@ -419,8 +426,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
     stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
     _CLIP_SKIP = set(stand_in)
     _CLIPS = clip_index(vids, cropped) + (maxd, tol)
-    _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids],
-                   [(v["w"], v["h"]) for v in vids])
+    _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids])
     try:
         homes, shared = all_clip_homes(vids, jobs)
         exact = {}
