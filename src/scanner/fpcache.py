@@ -4,6 +4,7 @@ import os
 import sys
 
 import filecache
+from platforms import locked
 from media import FRAMES
 
 CACHE = os.path.abspath(os.path.expanduser(
@@ -60,10 +61,8 @@ def save_cache(entries, changed=(), removed=()):
     unless nobody touched it since this process last read or wrote it."""
     global _CACHE_SEEN
     try:
-        import fcntl
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        with open(CACHE + ".lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked(CACHE + ".lock"):
             seen, mine = _CACHE_SEEN
             if entries is mine and seen is not None and seen == _cache_stat():
                 disk = entries          # unchanged on disk: ours already holds it all

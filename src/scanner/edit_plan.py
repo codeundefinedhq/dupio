@@ -7,6 +7,10 @@ Usage: edit_plan.py PLAN.json EXPECTED_GROUPS < {"<group index>": {"keep": [...]
 Prints the number of files to trash."""
 import json, os, sys
 
+from platforms import utf8_streams
+
+utf8_streams()
+
 path, expected = sys.argv[1], int(sys.argv[2])
 choice = json.load(sys.stdin)
 with open(path, encoding="utf-8") as f:

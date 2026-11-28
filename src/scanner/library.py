@@ -9,7 +9,7 @@ import leadin
 import verify
 from fpcache import CACHE_EVERY, load_cache, prune_cache, save_cache
 from media import CLIP_TOLERANCE, IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_job, kf_max_gap, signature, timeline_for
-from runtime import INTERRUPTED, PROGRESS, _worker_init, counted, pmap_jobs, progress, stop_pool
+from runtime import INTERRUPTED, MAX_WORKERS, PROGRESS, _worker_init, counted, pmap_jobs, progress, stop_pool
 from similar import lead
 
 def fingerprint_all(root, args, note, listing):
@@ -75,7 +75,7 @@ def fingerprint_all(root, args, note, listing):
     if todo:
         from concurrent.futures import ProcessPoolExecutor
         cpus = args.jobs                         # cores to use (a quarter with --gentle)
-        workers = min(cpus, len(todo))
+        workers = min(cpus, len(todo), MAX_WORKERS)
         threads = max(1, cpus // workers)       # few files: let each decode wider
         from concurrent.futures import as_completed
         # biggest files first, so one huge video doesn't start last and run alone

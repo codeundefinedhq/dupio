@@ -98,21 +98,35 @@ def _run(cmd, timeout):
     return r
 
 
-def _worker_init():
+MAX_WORKERS = 61 if sys.platform == "win32" else 10000     # Windows waits on 61 at most
+CAN_FORK = sys.platform != "win32"
+
+
+def _worker_init(module=None, state=None):
     import signal
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # the parent handles Ctrl-C
+    if module:                                      # no fork: the globals arrive pickled
+        import importlib
+        vars(importlib.import_module(module)).update(state or {})
 
 
-def fork_pool(jobs):
-    """`jobs` forked workers that share this process's memory. Objects made so far
-    are frozen out of the garbage collector first: each worker's first collection
-    walked every inherited object, copying each page it touched (1.2 s, 20k videos)."""
+def shared_pool(jobs, module, *names):
+    """`jobs` workers that see `module`'s globals `names`. Forked workers share them
+    in memory; Windows has no fork, so there each worker gets a copy."""
     import gc
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
-    gc.freeze()
+    jobs = min(jobs, MAX_WORKERS)
+    if CAN_FORK:
+        # frozen first: each worker's first collection walked every inherited
+        # object, copying each page it touched (1.2 s, 20k videos)
+        gc.freeze()
+        return ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                                   mp_context=multiprocessing.get_context("fork"))
+    state = {n: getattr(sys.modules[module], n) for n in names}
     return ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
-                               mp_context=multiprocessing.get_context("fork"))
+                               initargs=(module, state),
+                               mp_context=multiprocessing.get_context("spawn"))
 
 
 def stop_pool(pool):

@@ -9,6 +9,8 @@ import sys
 import threading
 from typing import Any
 
+from platforms import locked
+
 MISSING = object()
 MARSHAL_VERSION = 4     # readable by every Python 3.4+, so a Python upgrade keeps the caches
 
@@ -59,10 +61,8 @@ def read_or_convert(path, old):
     st, obj = read(path)
     if st is not None or old == path or not os.path.exists(old):
         return st, obj
-    import fcntl
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(path + ".lock"):
         st, obj = read(path)
         if st is not None:              # another scan converted it meanwhile
             return st, obj
@@ -155,14 +155,12 @@ class FileCache:
                 self.dirty.add(p)
 
     def save(self):
-        import fcntl
         with self.lock:
             if not self.dirty:
                 return
             try:
                 os.makedirs(os.path.dirname(self.file), exist_ok=True)
-                with open(self.file + ".lock", "w") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX)
+                with locked(self.file + ".lock"):
                     disk = read(self.file)[1]
                     if not isinstance(disk, dict):
                         disk = {}

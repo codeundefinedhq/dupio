@@ -9,7 +9,7 @@ from collections import defaultdict
 import verify
 from media import AUDIO_MIN_CORR, CODEC_COST, FRAMES, GRID, MATCH
 from naming import copied, naturalness
-from runtime import fork_pool, imgmatch, popcount, progress, stop_pool, vidmatch
+from runtime import imgmatch, popcount, progress, shared_pool, stop_pool, vidmatch
 
 STATIC_DIST = 4        # near-still videos must match this closely
 IMAGE_ASPECT = 0.05    # log-ratio two aspect ratios may differ: resizes, not crops
@@ -182,7 +182,7 @@ def all_matches(vids, maxd, jobs):
     _frame_index(vids)
     chunks = [range(c, n, 256) for c in range(256)]   # interleaved: even load
     res, done = {}, 0
-    pool = fork_pool(jobs)
+    pool = shared_pool(jobs, __name__, "_MATCH")
     try:
         for fut in as_completed([pool.submit(_matches_for, c) for c in chunks]):
             part = fut.result()

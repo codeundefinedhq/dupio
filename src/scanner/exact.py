@@ -14,7 +14,8 @@ from runtime import pmap, progress
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
 BLOCK = 1 << 22      # 4 MiB read block for full hashing
-SKIP_DIRS = {".git", ".svn", "node_modules", ".venv", "__pycache__", ".Trash"}
+SKIP_DIRS = {".git", ".svn", "node_modules", ".venv", "__pycache__", ".Trash",
+             "$RECYCLE.BIN", "System Volume Information"}
 
 
 FULL_HASH = {}       # path -> full digest from stage 3, reused when the plan is written
@@ -79,9 +80,9 @@ def walk(root, args):
             if not stat.S_ISREG(st.st_mode):
                 continue          # skips symlinks, devices, sockets
             key = (st.st_dev, st.st_ino)
-            if key in seen_inodes:
+            if st.st_ino and key in seen_inodes:
                 continue          # already a hardlink of a file we have
-            seen_inodes.add(key)
+            seen_inodes.add(key if st.st_ino else path)
             if len(seen_inodes) % 500 == 0:
                 progress("Listing files", len(seen_inodes), 0, path)
             if st.st_size >= min_bytes_for(name, args):

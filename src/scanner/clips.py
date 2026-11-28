@@ -15,7 +15,7 @@ import overlaps
 import verify
 import fpcache
 from media import CLIP_EXACT_MIN, CLIP_MIN, DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness, timed_frames
-from runtime import _run, clipvote, fork_pool, picturehash, popcount, progress, soundclip, stop_pool
+from runtime import _run, clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
 from similar import IMAGE_ASPECT, better_clip, damaged_among, with_damage
 
 EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
@@ -445,9 +445,8 @@ def _clip_chunk(rows):
 
 
 def all_clip_homes(vids, jobs):
-    """({clip: homes}, {video: overlaps}) over `jobs` processes. Workers are
-    forked so they share the index already in memory; with spawn each would
-    need its own copy."""
+    """({clip: homes}, {video: overlaps}) over `jobs` processes, which share the
+    index built here (shared_pool)."""
     n, out, over = len(vids), {}, {}
     phase = "Finding clips inside longer videos"
     if jobs <= 1 or n < 2000:
@@ -457,7 +456,7 @@ def all_clip_homes(vids, jobs):
         return out, over
     from concurrent.futures import as_completed
     chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
-    pool = fork_pool(jobs)
+    pool = shared_pool(jobs, __name__, "_CLIPS", "_CLIP_FILES", "_CLIP_SKIP")
     done = 0
     try:
         for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):

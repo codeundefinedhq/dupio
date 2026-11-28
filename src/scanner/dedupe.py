@@ -11,8 +11,8 @@ A scan changes nothing. It prints its report as JSON (--text for readable
 text), saves it as dedupe-report.json in the scanned folder, and writes the plan
 for the Trash step to dedupe-plan.json beside it. The options are the app's.
 
-  --delete PLAN.json   moves the copies the plan marks to the macOS Trash
-                       (Finder's Put Back restores them). Every file is checked
+  --delete PLAN.json   moves the copies the plan marks to the Trash (Recycle Bin
+                       on Windows), where they can be restored. Every file is checked
                        against the scan first; a file that changed is skipped.
 """
 
@@ -31,6 +31,7 @@ from library import fingerprint_all
 from media import IMAGE_DISTANCE, IMAGE_DISTANCE_MAX, VIDEO_EXT
 from naming import POLICIES, auto_junk
 from pipeline import image_select, video_select
+from platforms import lower_priority, utf8_streams
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
 from present import video_doc, video_json, video_print
 from runtime import NUMPY_MISSING, counted, human, pmap, shutil_which
@@ -38,6 +39,7 @@ from similar import safe_keep
 from trashing import apply_plan
 
 def main():
+    utf8_streams()
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", nargs="?", default=".", help="folder to scan (default: .)")
@@ -62,7 +64,7 @@ def main():
                     help="which copy to keep when copies share a folder: e=most readable "
                          "name (default), n=shortest name, o=oldest")
     ap.add_argument("--gentle", action="store_true",
-                    help="use a quarter of the cores at low priority, to keep the Mac "
+                    help="use a quarter of the cores at low priority, to keep the computer "
                          "responsive (the app's High performance turned off)")
     ap.add_argument("--clips", action="store_true",
                     help="also find videos that are a clip cut out of a longer video. "
@@ -86,7 +88,7 @@ def main():
     args.jobs = max(2, cores // 4) if args.gentle else cores
     runtime.IO_THREADS = 2 if args.gentle else runtime.IO_THREADS
     if args.gentle:
-        os.nice(10)                 # the worker processes inherit it
+        lower_priority()            # the worker processes inherit it
     args.types = {t.strip() for t in args.types.split(",") if t.strip()}
     if not args.types or args.types - {"video", "image", "other"}:
         sys.exit("--types takes video, image and/or other, e.g. --types video,image")
@@ -133,9 +135,9 @@ def main():
         vids, imgs, by_bytes = fingerprint_all(args.root, args, note, listing)
     else:
         note("ffmpeg not found: videos and images are only matched byte for byte "
-             "(brew install ffmpeg to match re-encoded copies too)")
+             "(install ffmpeg to match re-encoded copies too)")
         if args.clips:
-            sys.exit("--clips needs ffmpeg and ffprobe: brew install ffmpeg")
+            sys.exit("--clips needs ffmpeg and ffprobe: install ffmpeg")
 
     def exact_candidate(size, path):
         if not video_on or size == 0:
