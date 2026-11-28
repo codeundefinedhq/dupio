@@ -40,11 +40,11 @@ One command runs every check side by side and prints one line each, with the ful
 
 ## Comparing with the code before the change
 
-- **Groupings**: run the old code from a detached worktree with its own cache on the same `samples/`, run the new code, and diff the `--text -l` output with paths stripped. Only the intended groups may differ.
+- **Groupings**: run the old code from a detached worktree with its own cache on the same `samples/`, run the new code, and diff the `--text` output with paths stripped. Only the intended groups may differ.
 
   ```bash
   git worktree add --detach scratch/wt-old HEAD
-  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 src/scanner/dedupe.py ../../samples --text -l --clips) > scratch/before.txt
+  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 src/scanner/dedupe.py ../../samples --text --clips) > scratch/before.txt
   git worktree remove --force scratch/wt-old
   ```
 

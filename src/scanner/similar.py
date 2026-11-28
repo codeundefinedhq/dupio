@@ -91,7 +91,7 @@ def picture_pixels(v):
 def quality(v):
     """Sort key, best first: resolution, then length (an untrimmed copy beats a
     trimmed one), then bitrate adjusted for codec efficiency, then name.
-    A heuristic -- the interactive prompt shows the numbers so you can overrule it.
+    A heuristic -- the app shows the numbers so you can overrule it.
     """
     # round to ~5% so two encodes of one size don't split on a rounding pixel
     pixels = round(math.log(max(picture_pixels(v), 1), 1.05))

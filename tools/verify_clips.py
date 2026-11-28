@@ -53,7 +53,7 @@ EXPECT = {
 def scan(folder, cache):
     env = dict(os.environ, DEDUPE_CACHE=os.path.join(cache, "videos.marshal"))
     t = time.time()
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "src", "scanner", "dedupe.py"), folder, "-l", "--clips", "--cropped-clips"],
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "src", "scanner", "dedupe.py"), folder, "--clips", "--cropped-clips"],
                        capture_output=True, text=True, env=env, cwd=ROOT)
     took = time.time() - t
     if r.returncode != 0:

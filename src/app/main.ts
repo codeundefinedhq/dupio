@@ -19,7 +19,6 @@ let scanned: { root: string; report: Report } | null = null
 function run(
   args: string[],
   onLog: (line: string) => void,
-  nice = 0,
 ): Promise<{ code: number | null; signal: NodeJS.Signals | null; out: string; cancelled: boolean; last: string }> {
   return new Promise((resolve) => {
     let out = "",
@@ -33,12 +32,6 @@ function run(
       env: { ...process.env, DEDUPE_PROGRESS: "1" },
     })
     proc = child
-    // gentle mode: lower priority; the worker processes it starts inherit it
-    // no pid (python3 did not start): setPriority would lower the app itself
-    if (nice && child.pid)
-      try {
-        os.setPriority(child.pid, nice)
-      } catch {}
     child.stdout.on("data", (d) => (out += d))
     child.stderr.on("data", (d) => {
       // progress uses \r; split on both so the log stays readable
@@ -325,11 +318,7 @@ ipcMain.handle("scan", async (_e, root: string, flags: string[], settings: UiSet
   if (!fs.existsSync(DEDUPE)) return { error: "dedupe.py not found at " + DEDUPE }
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) return { error: "not a folder: " + root }
   scanned = null
-  // "--gentle" is the app's own flag: a quarter of the cores, 2 file readers, low priority
-  const gentle = flags.includes("--gentle")
-  flags = flags.filter((f) => f !== "--gentle")
-  if (gentle) flags.push("--jobs", String(Math.max(2, Math.floor(os.cpus().length / 4))), "--io-threads", "2")
-  const r = await run([root, "-l", ...flags], log, gentle ? 10 : 0)
+  const r = await run([root, ...flags], log)
   if (r.cancelled) return { cancelled: true }
   if (r.signal || r.code) return { error: r.code === 1 && r.last ? r.last : `scan stopped (${r.signal || "exit " + r.code})` }
   if (!r.out.trim()) return { report: null } // "no duplicates": no JSON, no plan

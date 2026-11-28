@@ -6,7 +6,6 @@ import subprocess
 import sys
 
 import fpcache
-from choose import sane_tty
 from exact import digest
 from fpcache import save_cache
 from media import signature
@@ -64,7 +63,7 @@ def _trash_by_hand(paths):
     return done
 
 
-def apply_plan(path, ask_first, note):
+def apply_plan(path, note):
     """Carry out a saved plan. Every file is re-verified against the hash recorded
     at scan time; anything that changed, moved or vanished is skipped, not guessed.
     """
@@ -82,13 +81,6 @@ def apply_plan(path, ask_first, note):
     sys.stderr.write(f"\nplan: {path}\n"
                      f"  {len(groups)} groups, {n_files} files to trash, "
                      f"{human(total)} reclaimable\n")
-    if ask_first and sys.stdin.isatty():
-        sane_tty()
-        sys.stderr.write(f"Move these {n_files} files to the Trash? [yes/no] > ")
-        sys.stderr.flush()
-        if sys.stdin.readline().strip().lower() not in ("y", "yes"):
-            sys.exit("aborted")
-
     def matches(p, size, want):
         """True if p is still exactly the file that was scanned."""
         try:

@@ -23,7 +23,7 @@ PROGRESS = bool(os.environ.get("DEDUPE_PROGRESS"))
 
 
 _progress_lock = threading.Lock()
-# files read at once by the byte-for-byte stages; --io-threads 1 for a spinning disk
+# files read at once by the byte-for-byte stages (2 with --gentle)
 IO_THREADS = min(8, os.cpu_count() or 4)
 
 

@@ -8,7 +8,7 @@ import filecache
 import leadin
 import verify
 from fpcache import CACHE_EVERY, load_cache, prune_cache, save_cache
-from media import IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_job, kf_max_gap, signature, timeline_for
+from media import CLIP_TOLERANCE, IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_job, kf_max_gap, signature, timeline_for
 from runtime import INTERRUPTED, PROGRESS, _worker_init, counted, pmap_jobs, progress, stop_pool
 from similar import lead
 
@@ -22,8 +22,8 @@ def fingerprint_all(root, args, note, listing):
     note(f"media    {len(paths) - n_img} videos, {n_img} images")
     cache = load_cache()
     want_dense = args.clips
-    want_snd = args.clips and getattr(args, "cropped_clips", False)   # sound places cropped clips
-    gap = kf_max_gap(args.clip_tolerance)
+    want_snd = args.clips and args.cropped_clips   # sound places cropped clips
+    gap = kf_max_gap(CLIP_TOLERANCE)
     todo, ready, seen, unsure = [], [], set(), []
     for size, p in paths:
         ap = os.path.abspath(p)
@@ -74,7 +74,7 @@ def fingerprint_all(root, args, note, listing):
     unreadable = []
     if todo:
         from concurrent.futures import ProcessPoolExecutor
-        cpus = args.jobs                         # --jobs: cores to use
+        cpus = args.jobs                         # cores to use (a quarter with --gentle)
         workers = min(cpus, len(todo))
         threads = max(1, cpus // workers)       # few files: let each decode wider
         from concurrent.futures import as_completed

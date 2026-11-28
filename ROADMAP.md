@@ -17,7 +17,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Similar images, across formats (HEIC/JPEG/PNG/WebP)                                                                                     | ✅     |
 | Clips cut from a longer video (`--clips`)                                                                                               | ✅     |
 | Sharper clips kept and listed as their own group                                                                                        | ✅     |
-| Keeper choice: quality, junk names, family names, folder rules remembered per folder set                                                | ✅     |
+| Keeper choice: quality, junk names, the same-folder naming rule (family words count)                                                    | ✅     |
 | Saved plan, re-verified before the Trash (`--delete`)                                                                                   | ✅     |
 | Fingerprint cache (`~/.cache/dedupe`)                                                                                                   | ✅     |
 | Damaged copies never kept while a sound copy exists; Damaged badge in the app                                                           | ✅     |

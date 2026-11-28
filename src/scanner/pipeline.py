@@ -4,13 +4,13 @@ import os
 
 import verify
 import fpcache
-from choose import select_clips, select_videos
 from clips import find_clips
+from media import CLIP_TOLERANCE
 from runtime import progress
-from similar import group_images, group_similar, image_match, video_distance
+from similar import group_images, group_similar
 
 def damage_check(args):
-    """check(files) -> {path: reason} for lead() and find_clips, over --jobs."""
+    """check(files) -> {path: reason} for lead() and find_clips, over args.jobs processes."""
     def check(vs):
         try:
             return verify.check(vs, fpcache.CACHE, args.jobs, progress, args.deep_damage_check)
@@ -20,24 +20,22 @@ def damage_check(args):
 
 
 def video_select(vids, args, note):
-    """Decide what to remove among similar videos (and clips with --clips).
-    Returns ([(keep_video, [remove_videos])], number of groups found, quit?)."""
+    """Decide what to remove among similar videos (and clips with --clips): the
+    best copy of each group stays. Returns ([(keep_video, [remove_videos])], groups found)."""
     check = damage_check(args)
     groups = (group_similar(vids, args.video_distance, args.jobs, check)
               if len(vids) > 1 else [])
     note(f"videos   {len(groups)} groups of similar videos")
-    maxd = args.video_distance
-    plan, quit_ = select_videos(groups, args.root, args.interactive,
-                                lambda a, b: video_distance(a, b, maxd))
+    plan = [(g[0], g[1:]) for g in groups]
     n_groups = len(groups)
 
-    if args.clips and not quit_:
+    if args.clips:
         removed = {v["path"] for _, r in plan for v in r}
         # a copy about to be removed is never searched as a clip, but a clip found
         # inside it belongs to the copy that stays (its group's keeper)
         stays = {v["path"]: (k["path"], bool(v.get("mirrored"))) for k, r in plan for v in r}
         found, held, overlapping = find_clips(vids, args.video_distance,
-                                              args.clip_tolerance, args.jobs, check, stays,
+                                              CLIP_TOLERANCE, args.jobs, check, stays,
                                               args.cropped_clips)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
@@ -46,14 +44,14 @@ def video_select(vids, args, note):
         if sharper:
             note(f"videos   {sharper} more clip{'' if sharper == 1 else 's'} kept: "
                  f"a better copy (resolution or bitrate) than the full video they come from")
-        plan += select_clips(clip_groups, args.root, args.interactive)
+        plan += clip_groups
         if overlapping:
             note(f"videos   {len(overlapping)} pair{'' if len(overlapping) == 1 else 's'} "
                  f"of videos sharing part of their footage (both kept)")
         # listed with nothing to remove: both copies stay unless the user picks
         plan += held + overlapping
         n_groups += len(clip_groups) + len(held) + len(overlapping)
-    return plan, n_groups, quit_
+    return plan, n_groups
 
 
 def image_select(imgs, exact_groups_found, exact_plan, args, note):
@@ -74,6 +72,4 @@ def image_select(imgs, exact_groups_found, exact_plan, args, note):
     maxd = args.image_distance
     groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
     note(f"images   {len(groups)} groups of similar images")
-    plan, _ = select_videos(groups, args.root, args.interactive,
-                            lambda a, b: image_match(a, b, maxd), "images")
-    return plan, len(groups)
+    return [(g[0], g[1:]) for g in groups], len(groups)

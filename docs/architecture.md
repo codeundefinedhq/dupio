@@ -9,7 +9,6 @@ src/scanner/dedupe.py       # the scanner's entry point: options, the scan in or
 src/scanner/runtime.py      # progress lines, thread and process pools, running ffmpeg, the numpy helpers
 src/scanner/exact.py        # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
 src/scanner/naming.py       # which file name reads like the original (dictionary, family words, copy marks)
-src/scanner/choose.py       # picking the copy to keep: folder rules, remembered answers, prompts
 src/scanner/media.py        # reading one video or image: probe, frames, sound, fingerprint, keyframes
 src/scanner/fpcache.py      # the fingerprint cache file (videos.marshal): load, save, prune
 src/scanner/library.py      # fingerprinting a scan's videos and images through the cache
@@ -80,7 +79,7 @@ Every check that guards a removal fails safe: when it cannot answer, the file st
 | `--delete`                           | a file changed since the scan                                                           | skipped (re-verified against size, hash or signature)                                              |
 | Cancel                               | a check was interrupted                                                                 | the scan stops; finished verdicts are kept, interrupted ones are never cached                      |
 
-The user can still choose: picking a copy by number in the terminal, or ticking it in the app, is their decision and is carried out.
+The user can still choose: ticking a copy in the app is their decision and is carried out.
 
 ## window.api (src/app/preload.ts)
 

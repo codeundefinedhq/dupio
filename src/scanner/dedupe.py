@@ -1,30 +1,19 @@
 #!/usr/bin/env python3
-"""List duplicate files under a directory (default: the current one).
+"""Find duplicate files under a folder: the scanner behind the Dupio app.
 
-Videos are matched by what they show, so re-encoded, resized, mirrored,
-letterboxed or slightly trimmed copies count as duplicates too (needs ffmpeg;
-fingerprints are cached in ~/.cache/dedupe). Images are matched byte for byte
-first, then by what they show among what is left, so resized, recompressed,
-converted (HEIC/JPEG/PNG/WebP) or mirrored copies are found too. Every other
-file is matched byte for byte.
+Videos and images are matched by what they show, so re-encoded, resized,
+converted, mirrored or trimmed copies count as duplicates too (needs ffmpeg and
+numpy 2); every other file is matched byte for byte (size, then a head+tail
+probe, then a full hash, then a byte compare, so a false match is impossible).
+Fingerprints are cached in $DEDUPE_CACHE (default ~/.cache/dedupe).
 
-Byte-for-byte check, cheapest filter first:
-  1. size          metadata only, no reads
-  2. head+tail     128 KiB probe per surviving file
-  3. full hash     BLAKE2b over the whole file
-  4. byte compare  confirms every reported group, so false positives are impossible
+A scan changes nothing. It prints its report as JSON (--text for readable
+text), saves it as dedupe-report.json in the scanned folder, and writes the plan
+for the Trash step to dedupe-plan.json beside it. The options are the app's.
 
-A scan changes nothing: it prints the plan as JSON (--text for readable text),
-saves that JSON as dedupe-report.json in the scanned folder, and writes the
-plan for --delete to dedupe-plan.json beside it; --delete FOLDER applies that
-saved plan (after one confirmation) instead of scanning again.
-Deleting is a separate step -- --delete -- which re-verifies every file first.
-
-In a terminal it runs interactively by default (-l to just list): you pick which
-folder to keep for each group, and the answer is remembered
-per *set of folders*: once you choose X over Y, every later X-vs-Y group is
-resolved the same way without asking. A group spanning X, Y and Z is a different
-set, so it is asked separately -- and then remembered on its own.
+  --delete PLAN.json   moves the copies the plan marks to the macOS Trash
+                       (Finder's Put Back restores them). Every file is checked
+                       against the scan first; a file that changed is skipped.
 """
 
 import argparse
@@ -37,10 +26,9 @@ import filecache
 import exact
 import fpcache
 import runtime
-from choose import select
 from exact import SKIP_DIRS, cached_digest, confirm_cached, regroup, walk
 from library import fingerprint_all
-from media import CLIP_EXACT_MIN, CLIP_MIN, CLIP_TOLERANCE, IMAGE_DISTANCE, IMAGE_DISTANCE_MAX, VIDEO_EXT
+from media import IMAGE_DISTANCE, IMAGE_DISTANCE_MAX, VIDEO_EXT
 from naming import POLICIES, auto_junk
 from pipeline import image_select, video_select
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
@@ -52,101 +40,60 @@ from trashing import apply_plan
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("root", nargs="?", default=".", help="directory to scan (default: .)")
-    ap.add_argument("--min-size", type=float, default=1, metavar="MB",
-                    help="ignore files (other than videos and images) smaller than this "
-                         "many megabytes; fractions are fine (0.5 = 512 KB). Default 1; "
-                         "0 includes empty files.")
-    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4, metavar="N",
-                    help="videos and images read at once (default: every core, "
-                         f"{os.cpu_count() or 4} here); lower it to keep the machine responsive")
-    ap.add_argument("--io-threads", type=int, default=runtime.IO_THREADS, metavar="N",
-                    help=f"files read at once while hashing and comparing (default "
-                         f"{runtime.IO_THREADS}); use 1 for a spinning hard disk")
+    ap.add_argument("root", nargs="?", default=".", help="folder to scan (default: .)")
     ap.add_argument("--types", default="video,image,other", metavar="LIST",
                     help="which files to scan, comma-separated: video, image, other "
                          "(default: all three)")
     ap.add_argument("--min-video-size", type=float, default=1, metavar="MB",
-                    help="ignore videos smaller than this many megabytes (default 1)")
+                    help="skip videos smaller than this many megabytes (default 1)")
     ap.add_argument("--min-image-size", type=float, default=100, metavar="KB",
-                    help="ignore images smaller than this many kilobytes (default 100)")
-    ap.add_argument("--all", action="store_true",
-                    help="scan everything: dotfiles, dot-directories, and "
-                         f"{', '.join(sorted(SKIP_DIRS))} (all skipped by default, "
-                         "since files there are duplicated by design)")
-    ap.add_argument("-l", "--list", action="store_true",
-                    help="just list duplicates; don't ask which folder to keep "
-                         "(automatic when stdin is not a terminal)")
-    ap.add_argument("--rule-depth", type=int, default=1, metavar="N",
-                    help="how broadly a remembered answer applies. Default 1 = the "
-                         "top-level folder, covering every file nested anywhere beneath "
-                         "it (the widest useful setting). Higher N narrows it to deeper "
-                         "folders; 0 narrows it to each file's exact folder.")
-    ap.add_argument("--delete", nargs="?", const="", metavar="PLAN.json",
-                    help=f"delete the copies marked 'remove'. With no argument, the "
-                         f"ones decided in this run (asks once to confirm); with a plan "
-                         f"file, the ones already reviewed in it. Every file's hash is "
-                         f"re-verified first.")
-    ap.add_argument("--no-auto-junk", action="store_true",
-                    help="don't auto-drop copies whose names match the built-in junk "
-                         "patterns when a real name exists in the same group")
-    ap.add_argument("--by-name", action="store_true",
-                    help="ignore folders entirely: in every group keep the file with "
-                         "the most English-looking name, wherever it lives")
-    ap.add_argument("--same-folder", choices=("e", "n", "o", "ask"), default="e",
-                    metavar="RULE",
-                    help="how to resolve duplicates sharing a folder, where no folder "
-                         "choice exists: e=keep the most English-looking name "
-                         "(default), n=shortest, o=oldest, ask=one question each")
-    ap.add_argument("--no-auto-kin", action="store_true",
-                    help="don't auto-keep the family-named file when a pair of "
-                         "same-folder copies has exactly one")
-    ap.add_argument("--ask-every", action="store_true",
-                    help="don't reuse answers; confirm every group individually")
-    ap.add_argument("--fast", action="store_true",
-                    help="trust the hash, skip the byte-for-byte confirmation")
-    ap.add_argument("--clips", action="store_true",
-                    help="also find videos that are a clip cut out of a longer "
-                         "video. Reads only each video's keyframes (a full picture "
-                         "every few seconds); later scans use the cache")
-    ap.add_argument("--cropped-clips", action="store_true",
-                    help="with --clips, also find clips cropped or reframed from a longer video "
-                         "(off-centre, 9:16, square), placed by their sound. Slower: both videos are "
-                         "decoded for every clip the pictures did not place")
-    ap.add_argument("--deep-damage-check", action="store_true",
-                    help="decode every frame of each similar copy about to be kept when "
-                         "checking it for damage, not only the keyframes of h264/HEVC "
-                         "(MP4, MOV, MKV): finds damage between keyframes. Much slower "
-                         "(about 30x on those files); cached per file")
-    ap.add_argument("--clip-tolerance", type=float, default=CLIP_TOLERANCE,
-                    metavar="SEC",
-                    help=f"--clips: how far apart in time a clip's picture and the "
-                         f"long video's picture may be and still be compared "
-                         f"(default {CLIP_TOLERANCE:g}). Raise it for videos with "
-                         f"rare keyframes (screen recordings); lower is stricter. "
-                         f"A video whose keyframes are on average more than twice "
-                         f"this apart is read in full instead (slow, cached), and so is a "
-                         f"video of {CLIP_MIN:g} s or more with fewer than {CLIP_EXACT_MIN} keyframes")
+                    help="skip images smaller than this many kilobytes (default 100)")
+    ap.add_argument("--min-size", type=float, default=1, metavar="MB",
+                    help="skip other files smaller than this many megabytes (default 1; "
+                         "0 includes empty files)")
     ap.add_argument("--video-distance", type=int, default=12, metavar="BITS",
-                    help="how different two video frames may be and still match, in "
-                         "bits out of 63 (default 12). Lower is stricter.")
-    ap.add_argument("--image-distance", type=int, default=IMAGE_DISTANCE,
-                    metavar="BITS",
-                    help=f"how different two images may be and still match, in bits "
-                         f"out of 63 (default {IMAGE_DISTANCE}, at most "
-                         f"{IMAGE_DISTANCE_MAX}). Lower is stricter; burst shots of "
-                         f"one scene can fall within it, so review image groups")
+                    help="video strictness: how different two frames may be and still "
+                         "match, 0-32 bits (default 12). Lower is stricter.")
+    ap.add_argument("--image-distance", type=int, default=IMAGE_DISTANCE, metavar="BITS",
+                    help=f"image strictness: how different two images may be and still "
+                         f"match, 0-{IMAGE_DISTANCE_MAX} bits (default {IMAGE_DISTANCE}). "
+                         f"Lower is stricter.")
+    ap.add_argument("--same-folder", choices=("e", "n", "o"), default="e", metavar="RULE",
+                    help="which copy to keep when copies share a folder: e=most readable "
+                         "name (default), n=shortest name, o=oldest")
+    ap.add_argument("--gentle", action="store_true",
+                    help="use a quarter of the cores at low priority, to keep the Mac "
+                         "responsive (the app's High performance turned off)")
+    ap.add_argument("--clips", action="store_true",
+                    help="also find videos that are a clip cut out of a longer video. "
+                         "Slower: reads each video's keyframes")
+    ap.add_argument("--cropped-clips", action="store_true",
+                    help="with --clips, also find clips cropped or reframed from a longer "
+                         "video (off-centre, 9:16, square), placed by their sound. Slower still")
+    ap.add_argument("--deep-damage-check", action="store_true",
+                    help="check every frame of each copy about to be kept for damage, not "
+                         "only its keyframes. Much slower (about 30x on MP4, MOV, MKV)")
+    ap.add_argument("--all", action="store_true",
+                    help="include hidden files: dotfiles and "
+                         f"{', '.join(sorted(SKIP_DIRS))}")
     ap.add_argument("--text", action="store_true",
-                    help="print readable text instead of JSON, and save no "
-                         "dedupe-report.json (JSON is the default)")
+                    help="print readable text instead of JSON, and save no dedupe-report.json")
+    ap.add_argument("--delete", metavar="PLAN.json",
+                    help="move the copies a saved plan marks to the Trash, after checking "
+                         "each file against the scan; nothing is scanned")
     args = ap.parse_args()
-    # interactive by default, but only where there's a terminal to ask on
-    args.interactive = not args.list and sys.stdin.isatty()
-    runtime.IO_THREADS = max(1, args.io_threads)
-    args.jobs = max(1, args.jobs)
+    cores = os.cpu_count() or 4
+    args.jobs = max(2, cores // 4) if args.gentle else cores
+    runtime.IO_THREADS = 2 if args.gentle else runtime.IO_THREADS
+    if args.gentle:
+        os.nice(10)                 # the worker processes inherit it
     args.types = {t.strip() for t in args.types.split(",") if t.strip()}
     if not args.types or args.types - {"video", "image", "other"}:
         sys.exit("--types takes video, image and/or other, e.g. --types video,image")
+    if min(args.min_size, args.min_video_size, args.min_image_size) < 0:
+        sys.exit("sizes cannot be negative")
+    if args.cropped_clips and not args.clips:
+        sys.exit("--cropped-clips works with --clips: add --clips")
     args.min_bytes = int(args.min_size * 1024 * 1024)
     args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
     args.min_image_bytes = int(args.min_image_size * 1024)
@@ -155,28 +102,15 @@ def main():
     def note(msg):
         print(msg, file=sys.stderr)
 
-    # "--delete DIR" means the directory to scan, not a plan file: --delete takes
-    # an optional argument, so a trailing path lands on it instead of on root.
-    if args.delete and os.path.isdir(args.delete):
-        saved = os.path.join(os.path.abspath(args.delete), PLAN_FILE)
-        if os.path.isfile(saved):              # the folder's own saved plan
-            apply_plan(saved, True, note)
-            return
-        if args.root == ".":
-            args.root = args.delete
-        args.delete = ""                       # no plan there: scan it, then delete
-
-    if args.delete:                # --delete PLAN.json: no scan needed
+    if args.delete is not None:     # the Trash step: no scan
         if not os.path.isfile(args.delete):
             sys.exit(f"no such plan file: {args.delete}")
-        apply_plan(args.delete, False, note)   # a named plan was already reviewed
+        apply_plan(args.delete, note)
         return
 
     if not os.path.isdir(args.root):
         sys.exit(f"not a directory: {args.root}")
 
-    if not (0.5 <= args.clip_tolerance <= 300):
-        sys.exit("--clip-tolerance must be between 0.5 and 300 seconds")
     if not 0 <= args.video_distance <= 32:
         sys.exit("--video-distance must be between 0 and 32")
     if not 0 <= args.image_distance <= IMAGE_DISTANCE_MAX:
@@ -243,12 +177,10 @@ def main():
             note(f"stage 3  after full hash -> {sum(len(g[1]) for g in groups)} candidates")
 
             # stage 4 -- byte-for-byte
-            if not args.fast:
-                todo4 = groups
-                step = counted("Comparing byte for byte", len(todo4),
-                               lambda paths, size: confirm_cached(size, paths))
-                groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), todo4) for g in res]
-                note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
+            step = counted("Comparing byte for byte", len(groups),
+                           lambda paths, size: confirm_cached(size, paths))
+            groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), groups) for g in res]
+            note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
     finally:
         exact.HASHES.prune(args.root)
         exact.HASHES.save()       # kept even on a Cancel
@@ -258,29 +190,15 @@ def main():
     for _, paths in groups:
         paths.sort()
 
-    # A plan is [(size, keep[], remove[])]. Non-interactively, keep the first path.
-    quit_ = False
-    if not groups:
-        plan = []
-    elif args.interactive:
-        plan, quit_ = select(groups, args.root, note, args.ask_every, args.rule_depth,
-                             args.no_auto_kin, args.same_folder, args.by_name,
-                             args.no_auto_junk)
-    else:
-        # Not a terminal (or -l): nobody to ask, so apply the automatic rules --
-        # junk names lose, then the naming policy decides. Deterministic, and the
-        # same answer the interactive run would reach without a folder preference.
-        plan = []
-        for size, paths in groups:
-            keep = (None if args.no_auto_junk else auto_junk(paths)) \
-                or min(paths, key=POLICIES[args.same_folder
-                                           if args.same_folder != "ask" else "e"])
-            plan.append((size, [keep], [p for p in paths if p != keep]))
+    # A plan is [(size, keep[], remove[])]: junk names lose, then the naming rule decides
+    plan = []
+    for size, paths in groups:
+        keep = auto_junk(paths) or min(paths, key=POLICIES[args.same_folder])
+        plan.append((size, [keep], [p for p in paths if p != keep]))
 
     vplan, vfound = [], 0
-    if video_on and not quit_:
-        vplan, vfound, quit_ = video_select(vids, args, note)
-    if video_on and not quit_:
+    if video_on:
+        vplan, vfound = video_select(vids, args, note)
         iplan, ifound = image_select(imgs, groups, plan, args, note)
         vplan += iplan
         vfound += ifound
@@ -320,12 +238,8 @@ def main():
     note(f"\n---\ngroups      : {len(plan) + len(vplan)}")
     note(f"reclaimable : {human(reclaimable)}")
 
-    if args.delete == "":          # --delete with no plan file: apply what we just decided
-        apply_plan(plan_path, True, note)      # decided just now -- confirm once
-    else:
-        note(f"nothing changed. To carry it out: "
-             f"python3 src/scanner/dedupe.py --delete {plan_path}")
-
+    note(f"nothing changed. To move the marked copies to the Trash: "
+         f"python3 src/scanner/dedupe.py --delete {plan_path}")
 
 if __name__ == "__main__":
     code = 0

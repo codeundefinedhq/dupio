@@ -133,17 +133,6 @@ def auto_junk(paths):
     return real[0] if len(real) == 1 and len(real) < len(paths) else None
 
 
-def auto_kin(paths):
-    """For a pair of copies, the one whose name mentions family -- but only when
-    it is the only one that does. Returns None whenever there is any ambiguity.
-    """
-    if len(paths) != 2:
-        return None
-    named = [p for p in paths
-             if any(kin_words(w) for w in re.findall(r"[A-Za-z]+", os.path.basename(p)))]
-    return named[0] if len(named) == 1 else None
-
-
 def kin_words(token):
     """Kinship words inside a token, including run-together ones ('momson')."""
     t = token.lower()
