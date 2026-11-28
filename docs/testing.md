@@ -31,6 +31,7 @@
 
 - **Speed**: `DEDUPE_CACHE=... python3 tools/bench.py --size 20` on the repo-local cache; `same result` must say `yes`.
 
+
 ## Driving the app over CDP
 
 - Start it with the repo-local cache on port 9333 (`npm run compile && npx electron . --remote-debugging-port=9333`). Use a small Node script with `Runtime.evaluate` and `awaitPromise: true`.

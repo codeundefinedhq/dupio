@@ -66,6 +66,14 @@ flowchart LR
 - **When a run comes back short** (two times on one frame below 1 fps, or no frame within that 1 s), `frames_at()` tries again with a seek per time, then without sound, then one ffmpeg per frame.
 - **Header times are decode-order times**, within a frame of ffprobe's on every sample. They only decide which times share a seek, never which frame is picked: a wrong guess costs decoding, not a different frame.
 
+## Measured and left as they are
+
+- **ffprobe start-up is the cost, not the reading.** One ffprobe run costs about 45 ms before it reads a byte (a bare process costs 4 ms), and about 6 ms per file at 16 at once, CPU-bound: more threads don't help. So the rule is fewer processes per file: read what a header holds in Python (`leadin.py`), or ask one ffprobe for everything at once.
+- **Hashing whole files**: the 4 MiB `read()` loop into BLAKE2b runs at 780 MB/s. `hashlib.file_digest` (466 MB/s) and `readinto` into a reused buffer (632 MB/s) were both slower on a 300 MB file.
+- **JPEG decode at reduced size (`-lowres`)** for image fingerprints flips 2–4 hash bits even at level 1, so it was rejected: cached and new fingerprints must stay comparable.
+- **Several images per ffmpeg run** saved under 5% CPU for 3.5–7x the memory.
+- **Thumbnails** (Quick Look, at most 4 at once): one thumbnail takes 0.2–0.4 s, about the same as `sips` or `ffmpeg`. A run of 64 thumbnails at 4, 8 and 16 at once didn't finish in 10 minutes, so concurrency is untested and unchanged.
+
 ## Caches
 
 Every step that reads file contents or runs ffmpeg is cached, so a second scan of an unchanged folder reads almost nothing. Per-file results are dropped the moment the file changes.
