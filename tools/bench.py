@@ -45,7 +45,7 @@ if __name__ == "__main__":
         out = [[(v["path"], v["dist"], v["mirrored"]) for v in g]
                for g in d.group_images(data, 6)]
     else:                   # cache: one save of a few changes into a copy
-        d.CACHE = data
+        d.CACHE = d.OLD_CACHE = data       # the copy, never a real cache beside it
         c = d.load_cache(); t = time.time()
         d.save_cache(c, list(c)[:50])
         out = len(c)
@@ -83,7 +83,7 @@ def slices(size, tmp):
         paths[k] = os.path.join(tmp, k + ".pkl")
         pickle.dump(v, open(paths[k], "wb"))
     import shutil
-    copy = os.path.join(tmp, "cache.json")
+    copy = os.path.join(tmp, os.path.basename(d.CACHE))
     shutil.copy(d.CACHE, copy)              # the real cache is never written
     paths["cache"] = os.path.join(tmp, "cache.pkl")
     pickle.dump(copy, open(paths["cache"], "wb"))

@@ -854,7 +854,8 @@ BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
 # thread per decoder beats frame-threading when we only need a frame or two
 DECODE = ["-skip_loop_filter", "all", "-flags2", "fast"]
 CACHE = os.path.abspath(os.path.expanduser(
-    os.environ.get("DEDUPE_CACHE") or "~/.cache/dedupe/videos.json"))
+    os.environ.get("DEDUPE_CACHE") or "~/.cache/dedupe/videos.marshal"))
+OLD_CACHE = os.path.join(os.path.dirname(CACHE), "videos.json")  # converted once
 CACHE_VERSION = 3
 CACHE_EVERY = 30     # seconds between cache saves while reading files
 INTERRUPTED = "interrupted"     # an ffmpeg was killed by a signal: don't cache
@@ -1238,26 +1239,38 @@ def stop_pool(pool):
 _CACHE_SEEN = (None, None)
 
 
-def _cache_stat(f=None):
-    try:
-        st = os.fstat(f.fileno()) if f else os.stat(CACHE)
-    except OSError:
-        return None
+def _cache_stat(st=None):
+    if st is None:
+        try:
+            st = os.stat(CACHE)
+        except OSError:
+            return None
     return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def _entries_of(doc):
+    """The entries of a cache file's content; {} when it is unreadable or was made
+    with other settings (every file is fingerprinted again)."""
+    try:
+        if doc["version"] == CACHE_VERSION and doc["frames"] == FRAMES \
+                and isinstance(doc["entries"], dict):
+            return doc["entries"]
+    except (TypeError, KeyError):
+        pass
+    return {}
 
 
 def load_cache():
     global _CACHE_SEEN
     try:
-        with open(CACHE, encoding="utf-8") as f:
-            seen = _cache_stat(f)
-            doc = json.load(f)
-        if doc.get("version") == CACHE_VERSION and doc.get("frames") == FRAMES:
-            _CACHE_SEEN = (seen, doc["entries"])
-            return doc["entries"]
-    except (OSError, ValueError, KeyError, AttributeError):
-        pass
-    return {}
+        st, doc = filecache.read_or_convert(CACHE, OLD_CACHE)
+    except OSError as e:
+        print(f"cannot read cache {CACHE}: {e}", file=sys.stderr)
+        return {}
+    entries = _entries_of(doc)
+    if st is not None:
+        _CACHE_SEEN = (_cache_stat(st), entries)
+    return entries
 
 
 def save_cache(entries, changed=(), removed=()):
@@ -1275,21 +1288,16 @@ def save_cache(entries, changed=(), removed=()):
             if entries is mine and seen is not None and seen == _cache_stat():
                 disk = entries          # unchanged on disk: ours already holds it all
             else:
-                disk = load_cache()
+                disk = _entries_of(filecache.read(CACHE)[1])
                 for k in changed:
                     if k in entries:
                         disk[k] = entries[k]
             for k in removed:
                 disk.pop(k, None)
-            tmp = CACHE + f".{os.getpid()}.tmp"
-            # dumps (the C encoder) is ~5x faster than dump to a file
-            text = json.dumps({"version": CACHE_VERSION, "frames": FRAMES,
-                               "entries": disk}, separators=(",", ":"))
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(tmp, CACHE)
-            _CACHE_SEEN = (_cache_stat(), disk)
-    except OSError as e:
+            st = filecache.write(CACHE, {"version": CACHE_VERSION, "frames": FRAMES,
+                                         "entries": disk})
+            _CACHE_SEEN = (_cache_stat(st), disk)
+    except (OSError, ValueError) as e:
         print(f"cannot write cache {CACHE}: {e}", file=sys.stderr)
 
 
@@ -1506,7 +1514,7 @@ def fingerprint_all(root, args, note, listing):
                     entry["kf_gap"] = gap
                     entry.pop("dense", None)
                     entry.pop("dense_iv", None)
-                cache[ap] = entry
+                cache[ap] = filecache.plain(entry)     # as it reads back next scan
                 changed.add(ap)
                 ready.append((size, p, ap, sig))
                 if time.monotonic() - saved_at > CACHE_EVERY:

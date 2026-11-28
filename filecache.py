@@ -1,11 +1,93 @@
 """Per-file results remembered across scans (hashes, damage verdicts). An entry
 holds only while its file's state is unchanged; see docs/performance.md, "Caches"."""
+import gc
 import json
+import marshal
 import os
 import sys
 import threading
 
 MISSING = object()
+MARSHAL_VERSION = 4     # readable by every Python 3.4+, so a Python upgrade keeps the caches
+
+
+def read(path):
+    """(stat, object) marshalled in `path`; (None, None) when there is no file,
+    (stat, None) when it can't be read back."""
+    try:
+        with open(path, "rb") as f:
+            st, data = os.fstat(f.fileno()), f.read()
+    except OSError:
+        return None, None
+    # the collector re-scans every object built so far as millions are made:
+    # off, a 200 MB load takes 1.1 s instead of 1.6 s
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        return st, marshal.loads(data)
+    except (ValueError, EOFError, TypeError):
+        return st, None
+    finally:
+        if was:
+            gc.enable()
+
+
+def write(path, obj):
+    """Replace `path` with `obj` marshalled, through a temp file and a rename so a
+    kill mid-write leaves the old file whole. Returns the new file's stat."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(marshal.dumps(obj, MARSHAL_VERSION))
+            f.flush()
+            st = os.fstat(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)      # a full disk would leave a partial file behind
+        except OSError:
+            pass                # never created
+        raise
+    return st
+
+
+def read_or_convert(path, old):
+    """read(path); when there is no file but the JSON file `old` is there, converts
+    it once under the lock (same content, now marshalled) and removes it."""
+    st, obj = read(path)
+    if st is not None or old == path or not os.path.exists(old):
+        return st, obj
+    import fcntl
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st, obj = read(path)
+        if st is not None:              # another scan converted it meanwhile
+            return st, obj
+        try:
+            with open(old, encoding="utf-8") as f:
+                obj = json.load(f)
+        except OSError:
+            return None, None           # can't be opened: kept, and the scan starts empty
+        except ValueError:
+            obj = None                  # unparsable: dropped like any lost cache
+        st = write(path, obj) if obj is not None else None
+        os.remove(old)
+        try:
+            os.remove(old + ".lock")
+        except OSError:
+            pass                        # none: it held no data anyway
+        return st, obj
+
+
+def plain(x):
+    """x as JSON would store it: tuples become lists. marshal keeps tuples, and a
+    tuple read back never == the list a fresh result is compared with."""
+    if isinstance(x, dict):
+        return {k: plain(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [plain(v) for v in x]
+    return x
 
 
 def state(path):

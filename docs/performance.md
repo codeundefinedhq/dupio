@@ -34,16 +34,16 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 ## What makes each step fast
 
-| Step                      | How                                                                                                                                                                                           |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                           |
-| Reading videos and images | `ffmpeg` over `--jobs` processes (every core)                                                                                                                                                 |
-| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state |
-| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                               |
-| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                   |
-| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                              |
-| Cache saves               | `json.dumps` (C encoder, ~5x faster than `json.dump`); no re-read of the ~200 MB file while no other scan has written it; saves every 30 s while reading, not every 50 files                  |
-| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                     |
+| Step                      | How                                                                                                                                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                              |
+| Reading videos and images | `ffmpeg` over `--jobs` processes (every core)                                                                                                                                                                    |
+| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                    |
+| Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                                                  |
+| Finding clips             | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays                                                                                      |
+| Matching similar images   | numpy finds every hash-close pair at once, then grouping runs in order as before                                                                                                                                 |
+| Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files |
+| Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                        |
 
 Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
 
@@ -53,7 +53,7 @@ Every step that reads file contents or runs ffmpeg is cached, so a second scan o
 
 | Step                                            | Cache                                      | Key                        | Measured                                                                                                                             |
 | ----------------------------------------------- | ------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Video and image fingerprints, clip keyframes    | `videos.json`                              | size, mtime, inode         | see the table below; a cached video without `off` is checked once: MP4-family header read in ~0.4 ms (`leadin.py`), else one ffprobe |
+| Video and image fingerprints, clip keyframes    | `videos.marshal`                           | size, mtime, inode         | see the table below; a cached video without `off` is checked once: MP4-family header read in ~0.4 ms (`leadin.py`), else one ffprobe |
 | Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`)             | size, mtime, ctime, inode  | 3 x 300 MB: 0.90 s cold, 0.18 s warm                                                                                                 |
 | Byte-for-byte compare (stage 4)                 | `hashes.json`: each proven-identical set   | the same, for every member | a new copy is compared with one known member, not the whole set                                                                      |
 | Damage check                                    | `verified.json` (`filecache.py`)           | size, mtime, ctime, inode  | a rescan reads none of the files it checked                                                                                          |
@@ -69,16 +69,50 @@ Not cached, and why:
 
 ctime is in the key because it moves on every write and no tool can set it back. A file edited in place with its mtime restored (`touch -r`) is still read again; this was tested.
 
-## Measured (16-core Mac, real cache)
+## The fingerprint cache file
 
-| Stage                   | Original                  | Now       | Data                 |
-| ----------------------- | ------------------------- | --------- | -------------------- |
-| Matching similar videos | 67.8 s                    | 3.6 s     | all 26,943 videos    |
-| Finding clips           | 18.2 s                    | 1.3 s     | 3,000-video slice    |
-| Matching similar images | 11.2 s                    | 4.3 s     | all 51,203 images    |
-| One cache save          | 17.5 s                    | 3.3 s     | 119k entries, 187 MB |
-| Cancel                  | 11 s; a second click hung | 0.3–2.5 s | mid-scan             |
+`videos.marshal` (path: `$DEDUPE_CACHE`, default `~/.cache/dedupe/videos.marshal`) holds `{"version": 3, "frames": 12, "entries": {abs path: {"sig", "fp", "kf", ...}}}`. `load_cache()`, `save_cache()` and `prune_cache()` in `dedupe.py` own it; the file reads and writes go through `filecache.read()` / `filecache.write()`.
+
+```mermaid
+flowchart LR
+  fa[fingerprint_all] --> lc[load_cache] --> rc[filecache.read_or_convert]
+  rc --> fr[filecache.read]
+  rc -- no file, videos.json beside it --> fw[filecache.write]
+  fa --> sc[save_cache] -- file changed by another scan --> fr
+  sc --> fw
+  lc & sc --> eo[_entries_of: version and settings check]
+```
+
+Decisions:
+
+- **marshal, not JSON or pickle.** Measured on a 145k-entry, 201 MB synthetic cache built from real sample entries (median of 3, fresh processes):
+
+  | Format          | Load, GC on | Load, GC off | Save  | Size   |
+  | --------------- | ----------- | ------------ | ----- | ------ |
+  | JSON            | 8.5–10.8 s  | 3.3 s        | 3.1 s | 201 MB |
+  | pickle (prot 5) | 2.1 s       | 1.4 s        | 1.6 s | 117 MB |
+  | marshal (v4)    | 1.6 s       | 1.1 s        | 0.4 s | 147 MB |
+
+  pickle would load a little slower and save 4x slower, and loading a pickle can run code; marshal only builds plain values.
+
+- **Format version 4 is pinned** (`filecache.MARSHAL_VERSION`). Every Python 3.4+ reads it, so the app switching Python (macOS 3.9, python.org, Homebrew) keeps the cache. An unreadable file is a lost cache, which means hours of reading the library again.
+- **Garbage collector off while loading.** The collector re-scans every container built so far as millions are made; off, the same load is about a third faster (JSON: 3x).
+- **Tuples are stored as lists** (`filecache.plain()` on each new entry). JSON turned `fp["bars"]` (a tuple) into a list; marshal would keep it, and a tuple never `==` a list.
+- **Unreadable means empty.** A truncated, foreign or other-version file loads as `{}` (everything is fingerprinted again) and the next save replaces it. Nothing raises into the scan.
+- **Not loaded lazily.** A whole-library scan looks up every entry, so decoding each on first use would spend the same second, only spread out; a save would also have to tell decoded entries from raw ones.
+- **Migration, once.** When `videos.marshal` is missing and `videos.json` (the JSON the scanner wrote before) is beside it, `filecache.read_or_convert()` converts it under the lock: the same content, marshalled, then `videos.json` and its lock are removed. A JSON that can't be parsed is removed and the scan starts empty; one of another version is converted and then reads as empty; one that can't be opened (permissions) is left and the scan starts empty. Of two scans starting at once, the second waits on the lock and reads the converted file. No code reads the JSON as a cache: it is only ever converted.
+
+## Measured (16-core Mac, real cache unless noted)
+
+| Stage                   | Original                          | Now                                               | Data                                                      |
+| ----------------------- | --------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| Matching similar videos | 67.8 s                            | 3.6 s                                             | all 26,943 videos                                         |
+| Finding clips           | 18.2 s                            | 1.3 s                                             | 3,000-video slice                                         |
+| Matching similar images | 11.2 s                            | 4.3 s                                             | all 51,203 images                                         |
+| One cache save          | 17.5 s; JSON at its fastest 5.0 s | 1.3 s; 2.8 s when another scan wrote it meanwhile | 145k synthetic entries, 201 MB as JSON, 147 MB as marshal |
+| Cache load              | 4.1 s (JSON)                      | 1.6 s                                             | the same                                                  |
+| Cancel                  | 11 s; a second click hung         | 0.3–2.5 s                                         | mid-scan                                                  |
 
 ## Cancel
 
-The app runs the scanner in its own process group and sends SIGINT to the whole group, so workers and `ffmpeg` stop too. The scanner ignores further SIGINTs while it saves the cache and exits. The app sends SIGKILL if the scanner is still running after 15 s. The cache file is written to a temp file and renamed, so a kill can't corrupt it. A Cancel during the cache load (one C call, ~3 s) takes effect when the load ends.
+The app runs the scanner in its own process group and sends SIGINT to the whole group, so workers and `ffmpeg` stop too. The scanner ignores further SIGINTs while it saves the cache and exits. The app sends SIGKILL if the scanner is still running after 15 s. The cache file is written to a temp file and renamed, so a kill can't corrupt it. A Cancel during the cache load (one C call, ~1.5 s) takes effect when the load ends. A write that fails (a full disk) removes its temp file and leaves the old cache whole.

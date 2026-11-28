@@ -48,16 +48,17 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
 
 Every check that guards a removal fails safe: when it cannot answer, the file stays and nothing is ticked. A failed check is never read as a pass.
 
-| Where                          | Unsure case                                                              | Safe result                                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `verify.damage()`              | ffmpeg can't run, the read times out, any error-level line, an exit code | the file is "not proven sound"; only a clean read to the end is sound                              |
-| `filecache` (hashes, verdicts) | cache unreadable, or the file changed (size, mtime, ctime or inode)      | the result is worked out again from the file                                                       |
-| `verify.check()`               | file unreadable, verdict cache unreadable                                | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached      |
-| `lead()` / `find_clips()`      | the would-be keeper is not proven sound                                  | it drops behind every sound copy; a clip never goes into an unsound long video                     |
-| `safe_keep()` → plan           | the kept copy is damaged or was never checked                            | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable      |
-| `sure()` in the app            | `keep_damage` set or `keep_checked` false (an old report included)       | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
-| `--delete`                     | a file changed since the scan                                            | skipped (re-verified against size, hash or signature)                                              |
-| Cancel                         | a check was interrupted                                                  | the scan stops; finished verdicts are kept, interrupted ones are never cached                      |
+| Where                                | Unsure case                                                                             | Safe result                                                                                        |
+| ------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `verify.damage()`                    | ffmpeg can't run, the read times out, any error-level line, an exit code                | the file is "not proven sound"; only a clean read to the end is sound                              |
+| fingerprint cache (`videos.marshal`) | unreadable, truncated, of another version or settings; the old `videos.json` unparsable | `{}`: every file is fingerprinted again; a failed save keeps the old file whole                    |
+| `filecache` (hashes, verdicts)       | cache unreadable, or the file changed (size, mtime, ctime or inode)                     | the result is worked out again from the file                                                       |
+| `verify.check()`                     | file unreadable, verdict cache unreadable                                               | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached      |
+| `lead()` / `find_clips()`            | the would-be keeper is not proven sound                                                 | it drops behind every sound copy; a clip never goes into an unsound long video                     |
+| `safe_keep()` → plan                 | the kept copy is damaged or was never checked                                           | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable      |
+| `sure()` in the app                  | `keep_damage` set or `keep_checked` false (an old report included)                      | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
+| `--delete`                           | a file changed since the scan                                                           | skipped (re-verified against size, hash or signature)                                              |
+| Cancel                               | a check was interrupted                                                                 | the scan stops; finished verdicts are kept, interrupted ones are never cached                      |
 
 The user can still choose: picking a copy by number in the terminal, or ticking it in the app, is their decision and is carried out.
 

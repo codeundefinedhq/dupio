@@ -5,7 +5,7 @@
 ## Test media: generated, never borrowed
 
 - **`npm run samples`** (`make-samples.sh`) builds `samples/`. It holds copies, re-encodes, mirrored and trimmed copies, clips, a higher-bitrate clip, two videos sharing footage, .ts recordings with their copies, and `Damaged/` (cut, blotted, broken sound, a group where every copy is damaged). Re-run it after any Trash test.
-- **One-off variants** go in `scratch/` (git-ignored). The scanner's cache goes there too: `DEDUPE_CACHE="$PWD/scratch/cache/videos.json"`. Nothing outside the repo is read.
+- **One-off variants** go in `scratch/` (git-ignored). The scanner's cache goes there too: `DEDUPE_CACHE="$PWD/scratch/cache/videos.marshal"`. Nothing outside the repo is read.
 - **`python3 tools/verify_samples.py`** runs the damage check on every sample: files under `samples/Damaged/` must be flagged, all others sound. It must end `all as expected`.
 
 ## Making test media that tests what you think
@@ -25,7 +25,7 @@
 
   ```bash
   git worktree add --detach scratch/wt-old HEAD
-  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.json" python3 dedupe.py ../../samples --text -l --clips) > scratch/before.txt
+  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 dedupe.py ../../samples --text -l --clips) > scratch/before.txt
   git worktree remove --force scratch/wt-old
   ```
 
