@@ -5,49 +5,49 @@
 ## Files
 
 ```
-dedupe.py         # the scanner's entry point: options, the scan in order, --delete (CLI; the app runs it)
-runtime.py        # progress lines, thread and process pools, running ffmpeg, the numpy helpers
-exact.py          # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
-naming.py         # which file name reads like the original (dictionary, family words, copy marks)
-choose.py         # picking the copy to keep: folder rules, remembered answers, prompts
-media.py          # reading one video or image: probe, frames, sound, fingerprint, keyframes
-fpcache.py        # the fingerprint cache file (videos.marshal): load, save, prune
-library.py        # fingerprinting a scan's videos and images through the cache
-similar.py        # videos and images that show the same thing, grouped, best copy first
-clips.py          # clips of a longer video (keyframes, exact times, sound) and shared footage
-present.py        # showing groups: text lines, links, tags, the JSON report
-pipeline.py       # the video and image steps of a scan, from fingerprints to groups
-plan.py           # dedupe-plan.json and dedupe-report.json
-trashing.py       # the Trash step: re-verify every file, then move it to the macOS Trash
-edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
-clipvote.py       # clip voting with numpy, from a flat keyframe index
-vidmatch.py       # video matching's frame test with numpy, a batch of videos at a time
-imgmatch.py       # image matching's candidate pairs with numpy, all at once
-picturehash.py    # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
-soundclip.py      # where a clip sits in a longer video by its sound (loudness timeline, voted)
-overlaps.py       # videos that share part of their footage (with --clips)
-leadin.py         # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
-verify.py         # damage check for the copy a similar group keeps
-filecache.py      # per-file results kept across scans; the marshal read/write every cache uses
-src/main.ts       # Electron main process
-src/preload.ts    # window.api bridge (contextBridge)
-index.html        # the page: markup and <style>
-src/app.ts        # the page's script (index.html loads out/app.js; script-src 'self')
-out/              # src/*.ts compiled by npm run compile (git-ignored)
-make-samples.sh   # builds samples/ with ffmpeg
-types.d.ts          # the report, plan choices and window.api shapes, for the type check
+scanner/dedupe.py       # the scanner's entry point: options, the scan in order, --delete (CLI; the app runs it)
+scanner/runtime.py      # progress lines, thread and process pools, running ffmpeg, the numpy helpers
+scanner/exact.py        # byte-for-byte duplicates: walk, size, head+tail and full hash, byte compare
+scanner/naming.py       # which file name reads like the original (dictionary, family words, copy marks)
+scanner/choose.py       # picking the copy to keep: folder rules, remembered answers, prompts
+scanner/media.py        # reading one video or image: probe, frames, sound, fingerprint, keyframes
+scanner/fpcache.py      # the fingerprint cache file (videos.marshal): load, save, prune
+scanner/library.py      # fingerprinting a scan's videos and images through the cache
+scanner/similar.py      # videos and images that show the same thing, grouped, best copy first
+scanner/clips.py        # clips of a longer video (keyframes, exact times, sound) and shared footage
+scanner/present.py      # showing groups: text lines, links, tags, the JSON report
+scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
+scanner/plan.py         # dedupe-plan.json and dedupe-report.json
+scanner/trashing.py     # the Trash step: re-verify every file, then move it to the macOS Trash
+scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
+scanner/clipvote.py     # clip voting with numpy, from a flat keyframe index
+scanner/vidmatch.py     # video matching's frame test with numpy, a batch of videos at a time
+scanner/imgmatch.py     # image matching's candidate pairs with numpy, all at once
+scanner/picturehash.py  # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
+scanner/soundclip.py    # where a clip sits in a longer video by its sound (loudness timeline, voted)
+scanner/overlaps.py     # videos that share part of their footage (with --clips)
+scanner/leadin.py       # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
+scanner/verify.py       # damage check for the copy a similar group keeps
+scanner/filecache.py    # per-file results kept across scans; the marshal read/write every cache uses
+src/main.ts             # Electron main process
+src/preload.ts          # window.api bridge (contextBridge)
+src/index.html          # the page: markup and <style>
+src/app.ts              # the page's script (src/index.html loads out/app.js; script-src 'self')
+out/                    # src/*.ts compiled by npm run compile (git-ignored)
+tools/make-samples.sh   # builds samples/ with ffmpeg
+src/types.d.ts          # the report, plan choices and window.api shapes, for the type check
 pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process, the page and the tools
-tools/test.mts    # npm test (docs/testing.md)
-tools/bench.py    # short old-vs-new speed test on a cache slice (docs/performance.md)
-samples/          # test duplicates (git-ignored)
-screenshots/      # reference screenshots of the UI
-dist/             # npm run build output (git-ignored)
+tools/test.mts          # npm test (docs/testing.md)
+tools/bench.py          # short old-vs-new speed test on a cache slice (docs/performance.md)
+samples/                # test duplicates (git-ignored)
+screenshots/            # reference screenshots of the UI
+dist/                   # npm run build output (git-ignored)
 ```
 
 ## Data Flow
 
 ```
-src/app.ts ──api.scan──▶ src/main.ts ──spawn──▶ python3 dedupe.py ROOT --flags
+src/app.ts ──api.scan──▶ src/main.ts ──spawn──▶ python3 scanner/dedupe.py ROOT --flags
                                               │ stderr: log + "@progress" lines
                                               │ stdout: report JSON
                                               ▼

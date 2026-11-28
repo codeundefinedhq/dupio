@@ -24,8 +24,16 @@ export DEDUPE_CACHE="$PWD/scratch/cache/videos.marshal"
 
 ## Where things live
 
-- **The scanner is Python** (`dedupe.py` and its modules): everything that reads, compares or decides.
-- **The app is TypeScript** (`src/`, `index.html`): it runs the scanner and shows the results, nothing more.
+- **The scanner is Python** (`scanner/`: `dedupe.py` and its modules): everything that reads, compares or decides.
+- **The app is TypeScript** (`src/`): it runs the scanner and shows the results, nothing more.
+
+```
+scanner/   the Python scanner; scanner/dedupe.py is the entry point
+src/       the Electron app: main.ts, preload.ts, app.ts, index.html, types.d.ts
+tools/     tests, benchmarks, test media, screenshots, the brand builder
+docs/      how each part works
+brand/     logo, emblem, app icon (brand/README.md)
+```
 
 Read the doc for the part you are changing first: [architecture](docs/architecture.md), [scanner](docs/scanner.md), [app](docs/app.md), [styling](docs/styling.md), [performance](docs/performance.md), [testing](docs/testing.md).
 

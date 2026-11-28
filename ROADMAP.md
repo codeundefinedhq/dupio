@@ -8,7 +8,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ## Implementation Status
 
-### Scanner (`dedupe.py` and its modules)
+### Scanner (`scanner/`: `dedupe.py` and its modules)
 
 | Feature                                                                                                                                 | Status |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------ |

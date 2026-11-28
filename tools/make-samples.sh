@@ -5,7 +5,7 @@
 # other files >= 1 MB); the "Small" folder holds duplicates below them, which
 # a default scan should skip.
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 rm -rf samples && mkdir -p samples/Camera samples/Downloads "samples/Family Album" samples/Docs samples/Small samples/Damaged
 S=samples
 ff() { ffmpeg -v error -y "$@"; }

@@ -22,7 +22,7 @@ One command runs every check side by side and prints one line each, with the ful
 
 ## Test media: generated, never borrowed
 
-- **`npm run samples`** (`make-samples.sh`) builds `samples/`. It holds copies, re-encodes, mirrored and trimmed copies, clips, a higher-bitrate clip, two videos sharing footage, .ts recordings with their copies, and `Damaged/` (cut, blotted, broken sound, a group where every copy is damaged). Re-run it after any Trash test.
+- **`npm run samples`** (`tools/make-samples.sh`) builds `samples/`. It holds copies, re-encodes, mirrored and trimmed copies, clips, a higher-bitrate clip, two videos sharing footage, .ts recordings with their copies, and `Damaged/` (cut, blotted, broken sound, a group where every copy is damaged). Re-run it after any Trash test.
 - **One-off variants** go in `scratch/` (git-ignored). The scanner's cache goes there too: `DEDUPE_CACHE="$PWD/scratch/cache/videos.marshal"`. Nothing outside the repo is read.
 - **`python3 tools/verify_samples.py`** runs the damage check on every sample: files under `samples/Damaged/` must be flagged, all others sound. It must end `all as expected`.
 - **`tools/make_clipset.sh`** builds `scratch/clipset/` (9 clips of one 2-minute video: plain, sparse or dense keyframes, mirrored, letterboxed, recoloured, cropped, 9 s short, cut from a mirrored copy) `scratch/clipset-reframe/` (`r1` 9:16 and `r2` square, each the whole video re-cut; both expected at 0:00) and `scratch/clipset-trim/` (a keeper trimmed shorter than the copy it replaces, plus a clip of it). **`python3 tools/verify_clips.py`** scans both cold and warm in a cache of its own, checks each clip is found in the right video at the right time and mirroring, and prints the times. It must end `all as expected`; run it on the old code too to compare times.
@@ -44,7 +44,7 @@ One command runs every check side by side and prints one line each, with the ful
 
   ```bash
   git worktree add --detach scratch/wt-old HEAD
-  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 dedupe.py ../../samples --text -l --clips) > scratch/before.txt
+  (cd scratch/wt-old && DEDUPE_CACHE="$PWD/../cache-old/videos.marshal" python3 scanner/dedupe.py ../../samples --text -l --clips) > scratch/before.txt
   git worktree remove --force scratch/wt-old
   ```
 

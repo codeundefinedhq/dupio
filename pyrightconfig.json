@@ -1,5 +1,6 @@
 {
-  "include": ["*.py", "tools"],
+  "include": ["scanner", "tools"],
+  "extraPaths": ["scanner"],
   "exclude": ["node_modules", "scratch", "dist", "samples"],
   "pythonVersion": "3.11",
   "typeCheckingMode": "basic",

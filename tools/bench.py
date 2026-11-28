@@ -19,6 +19,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCANNER = os.path.join(HERE, "scanner")
 STAGES = ("sim", "clips", "images", "cache")
 
 # One stage in a child process: `dedupe` must be importable under that name so
@@ -66,7 +67,7 @@ if __name__ == "__main__":
 def slices(size, tmp):
     """{stage: pickled input}: a run of videos of neighbouring lengths (so real
     duplicate pairs stay together), images likewise by size, and a cache copy."""
-    sys.path.insert(0, HERE)
+    sys.path.insert(0, SCANNER)
     import fpcache
     import media
     t = time.time()
@@ -126,18 +127,19 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         old_dir = os.path.join(tmp, "old")
         os.mkdir(old_dir)
-        # every module of the old commit: dedupe.py alone would import the new helpers
-        names = subprocess.run(["git", "-C", HERE, "ls-tree", "--name-only", args.old],
-                               capture_output=True, text=True, check=True).stdout.split()
-        for name in (n for n in names if n.endswith(".py")):
+        # every module of the old commit: dedupe.py alone would import the new helpers.
+        # They sit in scanner/, or at the top level in commits from before that folder.
+        names = subprocess.run(["git", "-C", HERE, "ls-tree", "-r", "--name-only", args.old],
+                               capture_output=True, text=True, check=True).stdout.splitlines()
+        for name in (n for n in names if n.endswith(".py") and os.path.dirname(n) in ("", "scanner")):
             src = subprocess.run(["git", "-C", HERE, "show", f"{args.old}:{name}"],
                                  capture_output=True, text=True, check=True).stdout
-            open(os.path.join(old_dir, name), "w").write(src)
+            open(os.path.join(old_dir, os.path.basename(name)), "w").write(src)
         paths = slices(args.size, tmp)
         print(f"{'stage':8} {args.old:>10} {'now':>8} {'speedup':>8}  same result")
         for st in args.stages or STAGES:
             (o, oerr), (n, nerr) = (run(old_dir, st, paths[st], args.jobs),
-                                    run(HERE, st, paths[st], args.jobs))
+                                    run(SCANNER, st, paths[st], args.jobs))
             if oerr or nerr or o is None or n is None:
                 print(f"{st:8} failed: {oerr or nerr}")
                 continue

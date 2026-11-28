@@ -35,7 +35,7 @@ Heavy edits of one video sit close to the limit (10% crop: diff 10.0; a watermar
 - **A 256-bit hash of the same frames**: watermark 0.17 against the false pair's 0.18.
 - **Each video's frames minus its median frame** (only what moves): that false pair turned out to scroll identically (correlation 0.99). The test, not the matcher, was at fault.
 
-Change the matcher only once a real failing pair is in hand, and add it to `make-samples.sh`.
+Change the matcher only once a real failing pair is in hand, and add it to `tools/make-samples.sh`.
 
 ## Images
 

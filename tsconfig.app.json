@@ -9,5 +9,5 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "types": []
   },
-  "include": ["src/app.ts", "types.d.ts"]
+  "include": ["src/app.ts", "src/types.d.ts"]
 }
