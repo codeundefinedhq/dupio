@@ -69,7 +69,7 @@ flowchart LR
 
 ## Slow passes are options
 
-A pass that stays slow after caching and the speed work above is an option the user turns on, not a cost every scan pays (see "Slow passes are options" in docs/performance.md): a checkbox in the app's Options with a short line on what it costs, and a scanner flag. _Find clips in longer videos_ (`--clips`) is one: it reads every video's keyframes and decodes the long videos at exact times. Skipping a pass finds less, never more: nothing it would have checked is treated as checked.
+A pass that stays slow after caching and the speed work above is an option the user turns on, not a cost every scan pays (see "Slow passes are options" in docs/performance.md): a checkbox in the app's Options with a short line on what it costs, and a scanner flag. _Find clips in longer videos_ (`--clips`) is one: it reads every video's keyframes and decodes the long videos at exact times. _Also find cropped clips_ (`--cropped-clips`) is another: it decodes both videos for every clip the pictures did not place (8.6 s for the 8 clips of the off-centre test set, against 0.3 s without it). Skipping a pass finds less, never more: nothing it would have checked is treated as checked.
 
 ## Measured and left as they are
 

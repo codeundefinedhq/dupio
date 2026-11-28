@@ -82,9 +82,9 @@ Decisions:
 - **Cost**: a keyframe timeline cached without zoomed hashes is read again (`timeline_for()`), so the first `--clips` scan after this re-reads every video's keyframes. The zoomed index holds 5 entries per keyframe; its bucket cap scales with that (`BUCKET_CAP` x 5). On 500 synthetic videos the clip step took the same time with 5 zooms as with 3, with the same result.
 - **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size, 20% and 30% are found. A 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes, get no picture votes; with their sound they are placed by sound instead. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
 
-### Clips placed by sound
+### Clips placed by sound (`--cropped-clips`)
 
-A clip the pictures place nowhere is looked for by its sound, then confirmed on its pictures at any crop size and position. This finds crops away from the centre (a corner, one side), crops to another shape (9:16 or 1:1 cut from 16:9), and clips with fewer than 3 keyframes, as long as the clip kept its sound. It is marked `cropped` when the matching window is not the whole frame.
+Only with `--cropped-clips` (the app's _Also find cropped clips_, off by default): it decodes both videos for every clip the pictures did not place, the slowest part of a clip scan (see "Slow passes are options" in docs/performance.md). Without it those clips are not found; nothing else changes. A clip the pictures place nowhere is looked for by its sound, then confirmed on its pictures at any crop size and position. This finds crops away from the centre (a corner, one side), crops to another shape (9:16 or 1:1 cut from 16:9), and clips with fewer than 3 keyframes, as long as the clip kept its sound. It is marked `cropped` when the matching window is not the whole frame.
 
 **Where it lives**: `soundclip.py` reads each video's loudness timeline (`timeline()`, stored as `snd` with the keyframes), indexes it (`SoundIndex`), places a clip (`locate()`) and sharpens the offset (`refine()`). In `clips.py`, `sound_clip_homes()` runs it for clips with no picture home, and `_window_distance()` confirms each place with `picturehash.best_window()`.
 
@@ -157,16 +157,17 @@ Two videos that share a long stretch while neither holds the other: 0–60 s and
 
 ## Options
 
-| Option                                                 | Default              | Effect                                       |
-| ------------------------------------------------------ | -------------------- | -------------------------------------------- |
-| `--types`                                              | `video,image,other`  | what to scan                                 |
-| `--min-size` / `--min-video-size` / `--min-image-size` | 1 MB / 1 MB / 100 KB | skip smaller files                           |
-| `--all`                                                | off                  | include dotfiles, `.git`, `node_modules`     |
-| `--video-distance` / `--image-distance`                | 12 / 6               | how different pictures may be                |
-| `--clips`, `--clip-tolerance`                          | off, 5 s             | find clips in longer videos                  |
-| `--jobs`, `--io-threads`                               | every core, ≤ 8      | parallelism (reading files, matching videos) |
-| `-l`, `--text`                                         |                      | only list; readable text instead of JSON     |
-| `--delete [PLAN]`                                      |                      | apply a saved plan: re-verify, then Trash    |
+| Option                                                 | Default              | Effect                                                                                            |
+| ------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------- |
+| `--types`                                              | `video,image,other`  | what to scan                                                                                      |
+| `--min-size` / `--min-video-size` / `--min-image-size` | 1 MB / 1 MB / 100 KB | skip smaller files                                                                                |
+| `--all`                                                | off                  | include dotfiles, `.git`, `node_modules`                                                          |
+| `--video-distance` / `--image-distance`                | 12 / 6               | how different pictures may be                                                                     |
+| `--clips`, `--clip-tolerance`                          | off, 5 s             | find clips in longer videos                                                                       |
+| `--cropped-clips`                                      | off                  | with `--clips`: also clips cropped off-centre or to another shape, placed by their sound (slower) |
+| `--jobs`, `--io-threads`                               | every core, ≤ 8      | parallelism (reading files, matching videos)                                                      |
+| `-l`, `--text`                                         |                      | only list; readable text instead of JSON                                                          |
+| `--delete [PLAN]`                                      |                      | apply a saved plan: re-verify, then Trash                                                         |
 
 Fingerprints are cached in `~/.cache/dedupe` (or the folder of `$DEDUPE_CACHE`); damage verdicts in `verified.marshal` beside them.
 

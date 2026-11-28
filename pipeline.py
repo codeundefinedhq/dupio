@@ -37,7 +37,8 @@ def video_select(vids, args, note):
         # inside it belongs to the copy that stays (its group's keeper)
         stays = {v["path"]: (k["path"], bool(v.get("mirrored"))) for k, r in plan for v in r}
         found, held, overlapping = find_clips(vids, args.video_distance,
-                                              args.clip_tolerance, args.jobs, check, stays)
+                                              args.clip_tolerance, args.jobs, check, stays,
+                                              args.cropped_clips)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")

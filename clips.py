@@ -393,7 +393,7 @@ def all_clip_homes(vids, jobs):
     return out, over
 
 
-def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
+def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, by_sound=False):
     """Videos that are a cut-out of a longer one, and pairs that only share part
     of their footage: ([(container, [clips])], [held], [overlapping pairs]).
 
@@ -437,7 +437,8 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
             lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
         for ai in homes:
             homes[ai] = settled(ai)
-        homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
+        if by_sound:        # --cropped-clips: slow, so the user's choice (see "Slow passes are options" in docs/performance.md)
+            homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
     finally:

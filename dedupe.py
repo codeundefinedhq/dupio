@@ -109,6 +109,10 @@ def main():
                     help="also find videos that are a clip cut out of a longer "
                          "video. Reads only each video's keyframes (a full picture "
                          "every few seconds); later scans use the cache")
+    ap.add_argument("--cropped-clips", action="store_true",
+                    help="with --clips, also find clips cropped or reframed from a longer video "
+                         "(off-centre, 9:16, square), placed by their sound. Slower: both videos are "
+                         "decoded for every clip the pictures did not place")
     ap.add_argument("--clip-tolerance", type=float, default=CLIP_TOLERANCE,
                     metavar="SEC",
                     help=f"--clips: how far apart in time a clip's picture and the "

@@ -82,8 +82,10 @@ function applyTypes() {
   ;["clips", "minvid", "vd"].forEach((id) => ($(id).disabled = !vid))
   ;["minimg", "id"].forEach((id) => ($(id).disabled = !img))
   $("minsize").disabled = !$("other").checked
+  $("cropclips").disabled = !vid || !$("clips").checked
 }
 $("other").addEventListener("change", applyTypes)
+$("clips").addEventListener("change", applyTypes)
 applyTypes()
 $("optbtn").onclick = () => {
   $("opts").hidden = !$("opts").hidden
@@ -130,7 +132,7 @@ function setBusy(b: boolean) {
 }
 
 // the settings a scan used are saved with its results and restored on load
-const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "perf", "all", "thr", "sure", "sort"]
+const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "cropclips", "perf", "all", "thr", "sure", "sort"]
 function getSettings() {
   const o: UiSettings = { types: $$(".on", $("types"))[0].dataset.t ?? "" }
   SETTINGS.forEach((id) => (o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value))
@@ -138,8 +140,10 @@ function getSettings() {
 }
 function applySettings(o: UiSettings | undefined) {
   if (!o) return
+  // a setting the saved scan predates was not used by it: its default, not what is on screen
   SETTINGS.forEach((id) => {
-    if (id in o) $(id).type === "checkbox" ? ($(id).checked = !!o[id]) : ($(id).value = String(o[id]))
+    const v = id in o ? o[id] : DEFAULTS[id]
+    $(id).type === "checkbox" ? ($(id).checked = !!v) : ($(id).value = String(v))
   })
   const tab = $$(":scope > *", $("types")).find((b) => b.dataset.t === o.types)
   if (tab) $$("button", $("types")).forEach((x) => x.classList.toggle("on", x === tab))
@@ -243,6 +247,7 @@ async function scan() {
   const types = $$(".on", $("types"))[0].dataset.t + ($("other").checked ? ",other" : "")
   flags.push("--types", types)
   if ($("clips").checked && !$("clips").disabled) flags.push("--clips")
+  if ($("cropclips").checked && !$("cropclips").disabled) flags.push("--cropped-clips")
   if (!$("perf").checked) flags.push("--gentle")
   if ($("all").checked) flags.push("--all")
   clearLog()
