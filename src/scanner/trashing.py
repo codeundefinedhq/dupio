@@ -1,8 +1,7 @@
-"""The Trash step: re-verify every file, then move it to the macOS Trash."""
+"""The Trash step: re-verify every file, then move it to the Trash (recycle.py)."""
 
 import json
 import os
-import subprocess
 import sys
 
 import fpcache
@@ -10,58 +9,8 @@ from exact import digest
 from fpcache import save_cache
 from media import signature
 from plan import READABLE_PLANS
+from recycle import trash
 from runtime import human
-
-def trash(paths):
-    """Move files to the Trash instead of unlinking them, so anything the rules
-    got wrong can be dragged back out. Returns the paths actually trashed.
-
-    Finder is asked in one batch (fast, and gives a working "Put Back"); if that
-    is unavailable, fall back to moving the file into ~/.Trash by hand.
-    """
-    if not paths:
-        return []
-    done = []
-    if sys.platform == "darwin":
-        for chunk in (paths[i:i + 100] for i in range(0, len(paths), 100)):
-            items = ", ".join('POSIX file "%s"' % p.replace('\\', '\\\\').replace('"', '\\"')
-                              for p in chunk)
-            script = f'tell application "Finder" to delete every item of {{{items}}}'
-            try:
-                r = subprocess.run(["osascript", "-e", script],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                   stdin=subprocess.DEVNULL, timeout=300)
-                if r.returncode == 0:
-                    done += [p for p in chunk if not os.path.exists(p)]
-                    continue
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-            done += _trash_by_hand(chunk)
-    else:
-        done += _trash_by_hand(paths)
-    return done
-
-
-def _trash_by_hand(paths):
-    """Last resort: rename into ~/.Trash, keeping names unique."""
-    home_trash = os.path.expanduser("~/.Trash")
-    done = []
-    for p in paths:
-        try:
-            os.makedirs(home_trash, exist_ok=True)
-            base = os.path.basename(p)
-            dest = os.path.join(home_trash, base)
-            stem, ext = os.path.splitext(base)
-            n = 1
-            while os.path.exists(dest):
-                dest = os.path.join(home_trash, f"{stem} {n}{ext}")
-                n += 1
-            os.rename(p, dest)          # same volume only
-            done.append(p)
-        except OSError as e:
-            print(f"cannot trash {p}: {e}", file=sys.stderr)
-    return done
-
 
 def apply_plan(path, note):
     """Carry out a saved plan. Every file is re-verified against the hash recorded
