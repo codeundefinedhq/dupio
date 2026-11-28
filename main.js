@@ -5,9 +5,11 @@ const fs = require('fs');
 const path = require('path');
 
 const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, 'dedupe.py');
-// an app opened from Finder gets a bare PATH: add where python3 and ffmpeg live
-process.env.PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin',
-  '/Library/Frameworks/Python.framework/Versions/Current/bin'].join(':');
+// an app opened from Finder gets a bare PATH, where python3 is macOS's own old
+// 3.9 (slower, and without the packages installed for the user's Python): put
+// where the user's python3 and ffmpeg live first
+process.env.PATH = ['/Library/Frameworks/Python.framework/Versions/Current/bin',
+  '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':');
 const PLAN_FILE = 'dedupe-plan.json';
 let win, proc = null, scanned = null; // scanned = {root, report}
 
