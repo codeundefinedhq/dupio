@@ -86,7 +86,8 @@ def add(fp, kf):
     global n
     sig = [R.randrange(10 ** 5, 10 ** 9), 1700000000000000000 + n, n]
     entries[f"/syn/v/{n:06d}.mp4"] = {"sig": sig, "fp": fp, "kf": kf,
-                                     "kf_full": False, "kf_gap": 10.0}
+                                     "kf_full": False, "kf_gap": 10.0,
+                                     "snd": None}
     n += 1
 
 

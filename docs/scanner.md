@@ -52,7 +52,7 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 - A clip goes with the longest video it was found in that is being kept. Copies the similar step removes are searched as long videos too, never as clips: a clip found only inside a removed copy (cut from a re-upload, say) belongs to that copy's keeper, with its mirroring corrected. A removed copy is decoded only for clips its keeper does not already hold, and a keeper is never taken as a clip of itself (a keeper trimmed shorter than the copy it replaces).
 - A clip that is the better copy of its part is **sharper** (`better_clip()`): more than 1.1x the long video's pixels, or the same picture size at over 1.5x its codec-adjusted bitrate (within 1.5x is encoder noise, as in `quality()`). It is listed in a `hold` group and nothing is suggested for removal.
 - Speed: clips are searched over `--jobs` forked processes (2,000+ videos), which share one index instead of copying it. `clipvote.py` (numpy) holds the index as flat arrays, each bucket sorted longest video first, and casts each clip's votes in bulk.
-- Limit: a clip that shares no keyframe moment with the long video and whose pictures differ by more than the voting bands allow gets no votes, so it is never checked. So does a clip with fewer than 3 keyframes. Trimmed copies are found only with `--clips` ("Find clips" in the app).
+- Limit: a clip that shares no keyframe moment with the long video and whose pictures differ by more than the voting bands allow gets no votes, so the pictures never check it. Nor do they check a clip with fewer than 3 keyframes. Both can still be placed by sound (below). Trimmed copies are found only with `--clips` ("Find clips" in the app).
 
 ### Cropped clips
 
@@ -80,7 +80,31 @@ Decisions:
 - **One margin for the whole clip.** The exact-time check tries margins 0–11 on the decoded frames (`picturehash.MARGINS`). Each margin must pass on its own, and the smallest margin within 1 bit of the best wins. Noise then can't call an uncut clip cropped; a 5% crop matches at margin 0 and is not marked.
 - **Numpy hash**: `picturehash.hashes()` gives the same bits as the Python loop it replaced (1,484 frames, 4 crops) at 20x the speed. Each keyframe now costs four hashes, and the exact-time check needs 8 margins x 18 frames.
 - **Cost**: a keyframe timeline cached without zoomed hashes is read again (`timeline_for()`), so the first `--clips` scan after this re-reads every video's keyframes. The zoomed index holds 5 entries per keyframe; its bucket cap scales with that (`BUCKET_CAP` x 5). On 500 synthetic videos the clip step took the same time with 5 zooms as with 3, with the same result.
-- **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size, 20% and 30% are found. A 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes are missed. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
+- **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size, 20% and 30% are found. A 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes, get no picture votes; with their sound they are placed by sound instead. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
+
+### Clips placed by sound
+
+A clip the pictures place nowhere is looked for by its sound, then confirmed on its pictures at any crop size and position. This finds crops away from the centre (a corner, one side) and clips with fewer than 3 keyframes, as long as the clip kept its sound. It is marked `cropped` when the matching window is not the whole frame.
+
+**Where it lives**: `soundclip.py` reads each video's loudness timeline (`timeline()`, stored as `snd` with the keyframes), indexes it (`SoundIndex`), places a clip (`locate()`) and sharpens the offset (`refine()`). In `dedupe.py`, `sound_clip_homes()` runs it for clips with no picture home, and `_window_distance()` confirms each place with `picturehash.best_window()`.
+
+```mermaid
+flowchart LR
+  P[picture votes and checks] -- no home --> S["SoundIndex.locate(): key votes, then timeline correlation ≥ 0.9"]
+  S --> R["refine(): 100 Hz loudness, offset to ~10 ms"]
+  R --> W["_window_distance(): clip and long video decoded at 6 even times"]
+  W --> B["best_window(): every crop 42-64 px, every position, both orientations"]
+  B -- 80% of frames within the distance, one window --> H[clip home, cropped if not the whole frame]
+```
+
+Decisions:
+
+- **Sound finds the place; the picture decides.** A crop changes the picture but never the sound. Covering every crop position in the picture index would take about 285 hashes per keyframe (4 GB of index for the synthetic library); one loudness timeline is 10 bytes a second. Sound alone is never enough: the same song under other footage (`x1` in the test set) is placed by sound and rejected on the picture (its best frame is 18 bits off, against a limit of 12).
+- **Keys are which way the loudness moves**: 16 comparisons of 0.3 s means, 4.8 s of sound. That survives re-encoding and volume changes. A step under 1 dB may go either way, so both are probed (keys with more than 2 such steps are skipped: silence, a hum). The index keeps every 2nd position to halve its memory. 4 votes at one offset (to 0.2 s) earn a correlation check of the whole timeline. Repeating sound (a chorus) gives several places; the picture check settles which one.
+- **The clip's own frames, not its keyframes.** Both files are decoded at 6 evenly spaced times. An encoder can give a 14 s clip only 2 keyframes, and that clip would otherwise never be checked.
+- **One window for the whole clip**, as with centred crops. The first frame ranks all 5,525 windows (×2 orientations), and the best 60 are tried on every frame. About 1.4 s per place, cached per pair of file states (`soundchecks.marshal`).
+- **Only clips nothing else placed** go through it, and at most 3 places each. A clip with no sound, or with its sound replaced (`x2`), is not found this way.
+- **Measured** (`scratch/clipset-offcentre`, `tools/verify_clips.py`): 10% from a corner, 15% from the other corner, 20% off-centre at a smaller size, 10% at one side mirrored, and 30% off-centre are all found at their offsets. Both decoys are not matched. The first scan of that set takes 25.5 s; a rescan takes 0.3 s. Samples are unchanged. Reading sound costs 0.14 s for a 120 s video, against 0.64 s for its keyframes. The sound index has not been measured on a real library.
 
 ## Damaged files
 

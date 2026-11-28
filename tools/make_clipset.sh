@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds scratch/clipset/ (clips of one 2 min video, cut the way they come) and
 # scratch/clipset-trim/ (a keeper trimmed shorter than the copy it replaces).
+# scratch/clipset-offcentre/ (crops away from the centre, found by their sound).
 # tools/verify_clips.py checks what the scanner finds in both.
 set -e
 cd "$(dirname "$0")/.."
@@ -8,7 +9,7 @@ cd "$(dirname "$0")/.."
 # between runs (random noise once made one clip come and go). Not gradients: its
 # seed=4 still gives other frames each run (ffmpeg 8.1)
 ff() { ffmpeg -v error -y -fflags +bitexact "${@:1:$#-1}" -flags +bitexact "${@: -1}"; }
-mkdir -p scratch/clipset scratch/clipset-trim
+mkdir -p scratch/clipset scratch/clipset-trim scratch/clipset-offcentre
 cd scratch/clipset
 # 20 scenes of 6 s from different sources, so it has scene cuts
 srcs=("testsrc2=size=1280x720:rate=25" "mandelbrot=size=1280x720:rate=25:start_scale=2" "cellauto=size=1280x720:rate=25:rule=30:seed=1"
@@ -38,4 +39,20 @@ cd ../clipset-trim
 ff -t 60 -i ../clipset/long.mp4 -vf scale=640:360 -c:v libx264 -crf 30 -g 50 -c:a aac full_small.mp4 &
 ff -ss 1 -t 59 -i ../clipset/long.mp4 -c:v libx264 -crf 18 -g 50 -c:a aac trimmed_sharp.mp4
 ff -ss 10 -t 20 -i trimmed_sharp.mp4 -vf scale=960:540 -c:v libx264 -crf 26 -g 50 -c:a aac clip_of_keeper.mp4
+wait
+# the test video's picture with sound that never repeats (bursts of pink noise at
+# drifting times): a periodic tone could be placed anywhere
+cd ../clipset-offcentre
+ff -i ../clipset/long.mp4 -f lavfi -i "anoisesrc=d=120:c=pink:seed=7,volume='0.05+0.95*between(mod(t*1.7+3*sin(t*0.37),2.3),0,0.8)':eval=frame" \
+  -map 0:v -map 1:a -c:v copy -c:a aac -shortest long.mp4
+cut() { ff -ss $1 -t $2 -i long.mp4 -vf "$3" -c:v libx264 -c:a aac "$4"; }
+cut 50 14 "crop=iw*0.9:ih*0.9:0:0,scale=1280:720" o1_crop10_corner.mp4 &
+cut 20 15 "crop=iw*0.85:ih*0.85:iw*0.15:ih*0.15,scale=1280:720" o2_crop15_other_corner.mp4 &
+cut 64 12 "crop=iw*0.8:ih*0.8:iw*0.04:ih*0.15,scale=960:540" o3_crop20_offcentre_small.mp4 &
+cut 33 16 "crop=iw*0.9:ih*0.9:0:ih*0.05,hflip,scale=1280:720" o4_crop10_left_mirrored.mp4 &
+cut 88 14 "crop=iw*0.7:ih*0.7:iw*0.25:ih*0.05,scale=1280:720" o5_crop30_offcentre.mp4 &
+wait
+# not clips of long.mp4: other footage with the same sound, and an off-centre crop whose sound was replaced
+ff -ss 40 -t 14 -i long.mp4 -f lavfi -i "testsrc2=size=1280x720:rate=25" -map 1:v -map 0:a -t 14 -c:v libx264 -c:a aac x1_same_sound_other_picture.mp4 &
+ff -ss 75 -t 14 -i long.mp4 -f lavfi -i "sine=f=440:d=14" -map 0:v -map 1:a -vf "crop=iw*0.9:ih*0.9:0:0,scale=1280:720" -c:v libx264 -c:a aac x2_crop_new_sound.mp4 &
 wait

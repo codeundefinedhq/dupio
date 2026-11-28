@@ -11,6 +11,7 @@ clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a batch of videos at a time
 imgmatch.py       # image matching's candidate pairs with numpy, all at once
 picturehash.py    # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
+soundclip.py      # where a clip sits in a longer video by its sound (loudness timeline, voted)
 overlaps.py       # videos that share part of their footage (with --clips)
 leadin.py         # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
 verify.py         # damage check for the copy a similar group keeps

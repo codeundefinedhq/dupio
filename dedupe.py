@@ -49,10 +49,11 @@ try:        # numpy does the heavy loops of the similar-video and image steps
     import clipvote
     import imgmatch
     import picturehash
+    import soundclip
     import vidmatch
     NUMPY_MISSING = None
 except ImportError as e:
-    clipvote = imgmatch = picturehash = vidmatch = None
+    clipvote = imgmatch = picturehash = soundclip = vidmatch = None
     NUMPY_MISSING = str(e)
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
@@ -1218,8 +1219,9 @@ def timeline_for(entry, gap):
     """The cached keyframe timeline, False if it must be read, None if reading
     failed before (reading again won't help). A keyframes-only timeline accepted
     at a wider gap than `gap` may be too sparse now, so it is read again, and so
-    is one whose hashes lack the zoomed-in ones (cropped clips go unfound without)."""
-    if not entry or "kf" not in entry:
+    is one whose hashes lack the zoomed-in ones, or that lacks the sound timeline
+    (cropped clips go unfound without)."""
+    if not entry or "kf" not in entry or "snd" not in entry:
         return False
     kf = entry["kf"]
     if kf and len(kf[0][1]) < 2 + len(picturehash.ZOOMS):
@@ -1238,7 +1240,7 @@ def _fingerprint_job(task):
             if need_fp else None
         if need_fp and need_dense:
             dur = fp["dur"] if fp else 0
-        dense = keyframes(path, threads, gap, dur) if need_dense else None
+        dense = keyframes(path, threads, gap, dur) + (soundclip.timeline(path),) if need_dense else None
     except Killed:
         return INTERRUPTED
     return fp, dense
@@ -1550,7 +1552,7 @@ def fingerprint_all(root, args, note, listing):
                 entry = cache.get(ap) if not need_fp else None
                 entry = dict(entry) if entry else {"sig": sig, "fp": fp}
                 if need_dense:
-                    entry["kf"], entry["kf_full"] = dense
+                    entry["kf"], entry["kf_full"], entry["snd"] = dense
                     entry["kf_gap"] = gap
                     entry.pop("dense", None)
                     entry.pop("dense_iv", None)
@@ -1591,6 +1593,7 @@ def fingerprint_all(root, args, note, listing):
             continue
         if want_dense:
             v["kf"] = timeline_for(entry, gap) or None
+            v["snd"] = entry.get("snd")
         vids.append(v)
     if unreadable:
         note(f"videos   {len(unreadable)} unreadable as video "
@@ -2003,6 +2006,81 @@ def exact_clip_checks(pending, jobs):
         cache.save()
 
 
+def _window_distance(a, b, off):
+    """[mean distance, mirrored, cropped] if clip a's frames match one crop window
+    of video b's frames at the same moments (+ off), else None. Both sides are
+    decoded at evenly spaced times, so the clip's own keyframes don't matter."""
+    _, _, durs, _, maxd, _ = _CLIPS
+    paths, bars = _CLIP_FILES
+    if off < -CLIP_EXTRA or off + durs[a] > durs[b] + CLIP_EXTRA:
+        return None                     # the whole clip must lie inside b
+    lo, hi = max(0.0, -off) + 0.1, min(durs[a], durs[b] - off) - 0.2
+    if hi <= lo:
+        return None
+    times = [lo + (hi - lo) * (i + 0.5) / EXACT_KEYS for i in range(EXACT_KEYS)]
+    mid = len(EXACT_SLACK) // 2
+    own = picturehash.hashes([trio[mid] for trio in frames_near(paths[a], times)], bars[a])
+    keep = [i for i, h in enumerate(own) if h]
+    if len(keep) < CLIP_EXACT_MIN:
+        return None
+    trios = frames_near(paths[b], [times[i] + off for i in keep])
+    # windows sit inside b's black bars, like every other hash of b
+    t, bt, l, r = bars[b]
+    sy, sx = (GRID - t - bt) / GRID, (GRID - l - r) / GRID
+    wins = list(dict.fromkeys(
+        (t + round(y * sy), bt + round(y2 * sy), l + round(x * sx), r + round(x2 * sx))
+        for y, y2, x, x2 in picturehash.windows(GRID, GRID - 2 * picturehash.MARGINS[-1])))
+    best = picturehash.best_window([own[i][0] for i in keep], trios, wins, maxd, MATCH)
+    if best is None:
+        return None
+    d, w, mir = best
+    return [d, bool(mir), tuple(w) != tuple(bars[b])]
+
+
+def sound_clip_homes(vids, homes, stand_in, jobs):
+    """{clip: [(container, offset s, dist, mirrored, cropped)]} for clips the
+    pictures placed nowhere: placed by their sound (soundclip.py), then confirmed
+    on frames decoded there at any crop window. Cached per pair of file states."""
+    from concurrent.futures import ThreadPoolExecutor
+    durs = _CLIPS[2]
+    paths = _CLIP_FILES[0]
+    lone = [ai for ai in homes if not homes[ai] and ai not in _CLIP_SKIP and vids[ai].get("snd")
+            and durs[ai] >= CLIP_MIN]
+    if not lone:
+        return {}
+    index = soundclip.SoundIndex([v.get("snd") for v in vids], durs)
+    tasks = [(ai, bi, off) for ai in lone for bi, off in index.locate(ai, durs[ai] + CLIP_EXTRA)]
+    if not tasks:
+        return {}
+    cache = filecache.FileCache(CACHE, "soundchecks")
+
+    def check(task):
+        ai, bi, off = task
+        sa, sb = filecache.state(paths[ai]), filecache.state(paths[bi])
+        field = f"{os.path.abspath(paths[bi])}|{sb}|{off:.1f}"
+        hit = cache.get(paths[ai], field, sa)
+        if hit is filecache.MISSING:
+            fine = soundclip.refine(paths[ai], paths[bi], off, durs[ai])
+            found = _window_distance(ai, bi, fine)
+            hit = [fine] + found if found else None
+            cache.put(paths[ai], field, hit, sa)
+        return task, hit
+    out = defaultdict(list)
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+            for (ai, bi, _), hit in ex.map(check, tasks):
+                if hit is None:
+                    continue
+                off, d, mir, cropped = hit
+                if bi in stand_in:
+                    bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
+                if bi != ai:
+                    out[ai].append((bi, off, d, mir, int(cropped)))
+    finally:
+        cache.save()
+    return dict(out)
+
+
 def _clip_homes(ai, votes):
     """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes,
     each with whether keyframes may settle it. A dist of None marks an offset left
@@ -2126,6 +2204,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
             lambda ai, bi: bi in stand_in and stand_in[bi][0] not in held[ai]), jobs))
         for ai in homes:
             homes[ai] = settled(ai)
+        homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
     finally:

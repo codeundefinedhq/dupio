@@ -24,6 +24,40 @@ def inset(crop, m, grid):
     return (t + dy, b + dy, l + dx, r + dx)
 
 
+def windows(grid, smallest):
+    """Every square-proportioned crop of a grid-px frame down to `smallest` px a
+    side, at every whole-pixel position: (top, bottom, left, right)."""
+    return [(y, grid - s - y, x, grid - s - x) for s in range(grid, smallest - 1, -1)
+            for y in range(grid - s + 1) for x in range(grid - s + 1)]
+
+
+def best_window(clip, trios, wins, maxd, match, shortlist=60):
+    """(mean bits, window, mirrored) for the crop of the long video's frames that
+    matches the clip's keyframe hashes, or None. `trios` holds the long video's
+    frames around each keyframe's time. The first keyframe ranks every window;
+    only the best `shortlist` are tried on all of them, one window for all."""
+    n = len(trios[0])
+    pick = []
+    for w in wins:
+        hs = [h for h in hashes(trios[0], w) if h]
+        for mir in (0, 1):
+            if hs:
+                pick.append((min(bin(clip[0] ^ h[mir]).count("1") for h in hs), w, mir))
+    pick.sort()
+    flat = [px for trio in trios for px in trio]
+    best = None
+    for _, w, mir in pick[:shortlist]:
+        hb = hashes(flat, w)
+        ds = [min([bin(h ^ x[mir]).count("1") for x in hb[i * n:(i + 1) * n] if x], default=64)
+              for i, h in enumerate(clip)]
+        close = [x for x in ds if x <= maxd]
+        if len(close) >= match * len(clip):
+            m = sum(close) / len(close)
+            if best is None or m < best[0]:
+                best = (m, w, mir)
+    return best
+
+
 def _bits(coef):
     med = np.sort(coef[:, 1:], axis=1)[:, 31]
     return ((coef > med[:, None]) * _WEIGHT).sum(axis=1, dtype=np.uint64)
