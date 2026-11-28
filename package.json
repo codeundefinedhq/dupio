@@ -26,7 +26,7 @@
   "scripts": {
     "start": "npm run compile && electron .",
     "compile": "tsc -p . && tsc -p tsconfig.app.json",
-    "build": "rm -rf dist && npm run compile && ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 electron node_modules/@electron/packager/bin/electron-packager.js . Dedupe --out=dist --ignore='^/dist' --ignore='^/\\.claude' --ignore='^/samples' --ignore='^/scratch' --ignore='^/screenshots' --ignore='make-samples' --ignore='^/tools' --ignore='__pycache__' --ignore='^/docs' --ignore='^/src' --ignore='\\.md$' --ignore='^/types\\.d\\.ts$' --ignore='^/tsconfig' --ignore='^/pyrightconfig'",
+    "build": "rm -rf dist && npm run compile && ELECTRON_RUN_AS_NODE=1 ELECTRON_NO_ASAR=1 electron node_modules/@electron/packager/bin/electron-packager.js . Dedupe --out=dist --ignore='^/dist' --ignore='^/\\.claude' --ignore='^/samples' --ignore='^/scratch' --ignore='^/screenshots' --ignore='^/\\.github' --ignore='make-samples' --ignore='^/tools' --ignore='__pycache__' --ignore='^/docs' --ignore='^/src' --ignore='\\.md$' --ignore='^/types\\.d\\.ts$' --ignore='^/tsconfig' --ignore='^/pyrightconfig'",
     "samples": "./make-samples.sh",
     "format": "prettier --write .",
     "typecheck": "pyright && tsc -p . --noEmit && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.tools.json",
