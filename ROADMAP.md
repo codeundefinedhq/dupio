@@ -26,7 +26,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Damage only in the soundtrack is caught (the first audio track is decoded too)                        | ✅     |
 | Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught        | ⬜     |
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                             | ✅     |
-| Trimmed copies whose keyframes are far apart on fast-changing footage                                 | 🟡     |
+| Clips cut mid-scene or encoded with other keyframes (checked on frames decoded at exact times)        | ✅     |
+| Clips cropped by about 10% get no votes and are missed                                                | ⬜     |
 | Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                      | ✅     |
 
 ### App
