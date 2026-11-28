@@ -9,3 +9,4 @@ dedupe-report.json
 *.tmp
 scratch/
 out/
+.claude/
