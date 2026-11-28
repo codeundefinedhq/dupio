@@ -27,8 +27,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught        | ⬜     |
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                             | ✅     |
 | Clips cut mid-scene or encoded with other keyframes (checked on frames decoded at exact times)        | ✅     |
-| Clips cropped evenly by up to about 20% (marked cropped, never auto-ticked)                           | ✅     |
-| Clips cropped by 30% or more, off-centre, or to another shape (16:9 to square or 9:16) are missed     | ⬜     |
+| Clips cropped evenly by up to about 30% (marked cropped, never auto-ticked)                           | ✅     |
+| Clips cropped by over a third, off-centre, or to another shape (16:9 to square or 9:16) are missed    | ⬜     |
 | Clips with fewer than 3 keyframes are not looked for (an encoder can give a 14 s clip only 2)         | ⬜     |
 | Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                      | ✅     |
 

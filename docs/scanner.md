@@ -56,31 +56,31 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 
 ### Cropped clips
 
-A clip cropped evenly (edges cut off, then scaled back up) is found, up to about a 20% crop, and marked `cropped`. The app never auto-ticks it: the crop may be the point of the copy.
+A clip cropped evenly (edges cut off, then scaled back up) is found, up to about a 30% crop, and marked `cropped`. The app never auto-ticks it: the crop may be the point of the copy.
 
 **Where it lives**: `picturehash.py` computes the hash of a frame and of the frame zoomed in (`inset()`, `ZOOMS`). `keyframes()` in `dedupe.py` stores the zoomed hashes with each keyframe, and `clip_index()` builds a second `clipvote.ClipIndex` over them. `_clip_finds()` votes against both. `_exact_distance()` picks the crop margin.
 
 ```mermaid
 flowchart LR
-  K["keyframes(): hash + mirror + 3 zoomed hashes"] --> I1["ClipIndex: pictures"]
-  K --> I2["ClipIndex slots 2-4: zoomed pictures"]
+  K["keyframes(): hash + mirror + 5 zoomed hashes"] --> I1["ClipIndex: pictures"]
+  K --> I2["ClipIndex slots 2-6: zoomed pictures"]
   C[clip's picture hashes] --> I1 & I2
   I1 -- full vote --> V[keyframe check]
   I1 -- thin vote --> E
-  V -- fails --> E["exact-time check: margins 0-7, one for the whole clip"]
+  V -- fails --> E["exact-time check: margins 0-11, one for the whole clip"]
   I2 -- any vote --> E
   E --> R["clip, cropped = margin > 0"]
 ```
 
 Decisions:
 
-- **Zoom the long video, not the clip.** A crop is the long video zoomed in, and a clip can't be zoomed out: its edges are gone. So the index holds each keyframe zoomed in by 2, 4 and 6 of 64 px a side (6%, 12%, 19% of the picture), and the clip probes it with its plain hashes, mirrored too. The zoomed hashes are not mirrored: the zoom is centred, so the clip's mirror hash still matches.
-- **Why a ladder of 2 px**: a 10% crop is 10–14 bits from the uncropped frame, past what one 16-bit band survives. 1 px (1.6% a side) off the right zoom costs 2–6 bits, and 3 px costs 6–16. Rungs 2 px apart are never more than 1 px off for crops from about 3% to 22%. Below that the plain index already matches.
+- **Zoom the long video, not the clip.** A crop is the long video zoomed in, and a clip can't be zoomed out: its edges are gone. So the index holds each keyframe zoomed in by 2, 4, 6, 8 and 10 of 64 px a side (6%, 12%, 19%, 25%, 31% of the picture), and the clip probes it with its plain hashes, mirrored too. The zoomed hashes are not mirrored: the zoom is centred, so the clip's mirror hash still matches.
+- **Why a ladder of 2 px**: a 10% crop is 10–14 bits from the uncropped frame, past what one 16-bit band survives. 1 px (1.6% a side) off the right zoom costs 2–6 bits, and 3 px costs 6–16. Rungs 2 px apart are never more than 1 px off for crops from about 3% to 34%. A 30% crop is 2–8 bits from the 9–10 px zoom. Below that the plain index already matches.
 - **Zoomed votes never pass on keyframes.** The keyframe check takes any keyframe within 5 s. Zooming footage (a Mandelbrot render in `samples/`) passed it uncropped against unrelated zooming footage. Zoomed votes go to the exact-time check only.
-- **One margin for the whole clip.** The exact-time check tries margins 0–7 on the decoded frames (`picturehash.MARGINS`). Each margin must pass on its own, and the smallest margin within 1 bit of the best wins. Noise then can't call an uncut clip cropped; a 5% crop matches at margin 0 and is not marked.
+- **One margin for the whole clip.** The exact-time check tries margins 0–11 on the decoded frames (`picturehash.MARGINS`). Each margin must pass on its own, and the smallest margin within 1 bit of the best wins. Noise then can't call an uncut clip cropped; a 5% crop matches at margin 0 and is not marked.
 - **Numpy hash**: `picturehash.hashes()` gives the same bits as the Python loop it replaced (1,484 frames, 4 crops) at 20x the speed. Each keyframe now costs four hashes, and the exact-time check needs 8 margins x 18 frames.
-- **Cost**: a keyframe timeline cached without zoomed hashes is read again (`timeline_for()`), so the first `--clips` scan after this re-reads every video's keyframes. The zoomed index holds 3 entries per keyframe; its bucket cap scales with that (`BUCKET_CAP` x 3).
-- **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size and 20% are found. 30%, a 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes are missed. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
+- **Cost**: a keyframe timeline cached without zoomed hashes is read again (`timeline_for()`), so the first `--clips` scan after this re-reads every video's keyframes. The zoomed index holds 5 entries per keyframe; its bucket cap scales with that (`BUCKET_CAP` x 5). On 500 synthetic videos the clip step took the same time with 5 zooms as with 3, with the same result.
+- **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size, 20% and 30% are found. A 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes are missed. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
 
 ## Damaged files
 

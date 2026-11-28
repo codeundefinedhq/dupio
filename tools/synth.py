@@ -35,10 +35,10 @@ def flip(h, k):
 def footage(dur):
     gap = R.choice((1.0, 2.0, 2.0, 4.0, 5.0, 10.0))
     t, out = 0.0, []
-    h = H(5)            # a keyframe: picture, mirror image, three zooms
+    h = H(7)            # a keyframe: picture, mirror image, five zooms
     while t < dur:
         # scenes: consecutive keyframes sometimes stay close
-        h = flip(h, R.randrange(2, 6)) if R.random() < 0.4 else H(5)
+        h = flip(h, R.randrange(2, 6)) if R.random() < 0.4 else H(7)
         out.append([round(t, 2), h])
         t += gap * R.uniform(0.8, 1.2)
     return out

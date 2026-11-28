@@ -7,7 +7,7 @@ import numpy as np
 
 N = 32                 # the DCT input, after the crop
 FLAT = 8               # a frame whose brightness spans less than this is blank
-ZOOMS = (2, 4, 6)      # clip index: margins cut off each side, in 64ths of the frame
+ZOOMS = (2, 4, 6, 8, 10)   # clip index: margins cut off each side, in 64ths of the frame
 MARGINS = range(ZOOMS[-1] + 2)   # exact-time check: every margin, one past the last indexed
 _COS = np.cos((2 * np.arange(N)[None, :] + 1) * np.arange(8)[:, None] * np.pi / (2 * N))
 # mirroring a picture left-right flips the sign of odd horizontal frequencies
