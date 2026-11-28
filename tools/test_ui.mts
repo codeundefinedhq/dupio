@@ -159,7 +159,11 @@ async function drive(wsUrl: string) {
   await step("loaded with a broken folds field", "")
   await step("scan a missing folder", `$("root").value="/nope/missing"; (async()=>{await scan(); return true})()`, 400)
   // the last step's message would still show, or not, depending on how fast this one is
-  await step("scan an empty folder", `$("toast").hidden=true; $("root").value=${JSON.stringify(EMPTY)}; (async()=>{await scan(); return true})()`, 600)
+  await step(
+    "scan an empty folder",
+    `$("toast").hidden=true; $("root").value=${JSON.stringify(EMPTY)}; (async()=>{await scan(); return true})()`,
+    600,
+  )
   ws.close()
   return out.map((l) => l.split(ROOT).join("<repo>"))
 }
@@ -176,7 +180,8 @@ async function drive(wsUrl: string) {
   } finally {
     try {
       if (app.pid && process.platform === "win32") spawnSync("taskkill", ["/pid", String(app.pid), "/T", "/F"])
-      else if (app.pid) process.kill(-app.pid, "SIGTERM")
+      // SIGKILL: asked politely, the app on Linux arm64 took 3 minutes to leave CI
+      else if (app.pid) process.kill(-app.pid, "SIGKILL")
     } catch {} // already gone
   }
   if (update) {

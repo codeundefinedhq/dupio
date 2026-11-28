@@ -102,3 +102,4 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
           retention-days: 3 # the release keeps its own copy
+          compression-level: 0 # already zipped
