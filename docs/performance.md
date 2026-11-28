@@ -36,6 +36,7 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 
 | Step                      | How                                                                                                                                                                                           |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                           |
 | Reading videos and images | `ffmpeg` over `--jobs` processes (every core)                                                                                                                                                 |
 | Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state |
 | Matching similar videos   | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check                               |

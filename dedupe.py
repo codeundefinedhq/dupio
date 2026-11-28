@@ -1417,11 +1417,11 @@ def better_clip(clip, full):
     return cp * 1.1 >= fp and coded_rate(clip) > 1.5 * coded_rate(full)
 
 
-def fingerprint_all(root, args, note):
+def fingerprint_all(root, args, note, listing):
     """Fingerprint every video and image under root (cached). Returns the readable
     videos, the readable images, and the videos to compare byte for byte instead."""
     kinds = VIDEO_EXT | IMAGE_EXT
-    paths = [(s, p) for s, p in walk(root, args)
+    paths = [(s, p) for s, p in listing
              if os.path.splitext(p)[1].lower() in kinds]
     n_img = sum(os.path.splitext(p)[1].lower() in IMAGE_EXT for _, p in paths)
     note(f"media    {len(paths) - n_img} videos, {n_img} images")
@@ -2476,6 +2476,9 @@ def main():
     # Videos are compared by what they show, images byte for byte and then by what
     # they show, other files byte for byte. Without ffmpeg every file gets only the
     # byte-for-byte check.
+    # one walk, shared by the media step and the byte-for-byte step: a second
+    # walk lstat()s every file again (about 1 s per 120k files, more on a slow drive)
+    listing = list(walk(args.root, args))
     vids, imgs, by_bytes = [], [], set()
     video_on = bool(shutil_which("ffmpeg") and shutil_which("ffprobe"))
     if video_on and NUMPY_MISSING:
@@ -2484,7 +2487,7 @@ def main():
         sys.exit(f"matching similar videos and images needs numpy 2 ({NUMPY_MISSING}): "
                  f"{sys.executable} -m pip install numpy")
     if video_on:
-        vids, imgs, by_bytes = fingerprint_all(args.root, args, note)
+        vids, imgs, by_bytes = fingerprint_all(args.root, args, note, listing)
     else:
         note("ffmpeg not found: videos and images are only matched byte for byte "
              "(brew install ffmpeg to match re-encoded copies too)")
@@ -2502,7 +2505,7 @@ def main():
     # stage 1 -- size
     by_size = defaultdict(list)
     total = 0
-    for size, path in walk(args.root, args):
+    for size, path in listing:
         if not exact_candidate(size, path):
             continue
         total += 1
