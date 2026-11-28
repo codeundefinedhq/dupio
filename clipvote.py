@@ -37,9 +37,10 @@ class ClipIndex:
         self.shift = np.arange(BANDS, dtype=np.uint64) * np.uint64(16)
         self.band = np.arange(BANDS, dtype=np.int64) * KEYS
 
-    def candidates(self, ai, longer, tol, need):
+    def candidates(self, ai, tol, need, longer):
         """[((video, mirrored), [offsets])] with at least `need` votes, most
-        votes first, ties in the order the loop first saw them."""
+        votes first, ties in the order the loop first saw them. Only videos after
+        ai (overlaps) or at least `longer` s long (clips): no caller wants others."""
         a, b = self.koff[ai], self.koff[ai + 1]
         t = self.kt[a:b]
         # probe keys in the loop's order: keyframe, then mirrored, then band
@@ -51,7 +52,7 @@ class ClipIndex:
             return []
         probe = np.repeat(np.arange(len(pk)), ln)
         idx = np.arange(total) - np.repeat(np.cumsum(ln) - ln, ln) + np.repeat(s, ln)
-        keep = self.ed[idx] >= longer           # the loop stops at the first shorter one
+        keep = (self.ev[idx] > ai) | (self.ed[idx] >= longer)
         idx, probe = idx[keep], probe[keep]
         if len(idx) == 0:
             return []

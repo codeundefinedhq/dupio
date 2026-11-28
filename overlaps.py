@@ -30,16 +30,13 @@ def verify(state, a, b, off, mir, a0, a1, match, popcount):
     return total / ok if ok >= match * len(keys) else None
 
 
-def of(ai, state, match, popcount, still):
+def of(ai, state, match, popcount, votes):
     """[(b, offset s, dist, mirrored, a0, a1)] for every later video b that shares
-    a long stretch with video ai, neither holding the other. Each pair is found
-    once, from its lower index."""
-    tl, _, durs, index, _, tol = state
-    x = tl[ai]
-    if len(x) < MIN_KEYS or still([h for _, h in x]):
-        return []
+    a long stretch with video ai, neither holding the other, from ai's votes of at
+    least MIN_KEYS. Each pair is found once, from its lower index."""
+    _, _, durs, _, _, tol = state
     tried, out = [], []
-    for (bi, mir), offs in index.candidates(ai, 0.0, tol, MIN_KEYS):
+    for (bi, mir), offs in votes:
         if bi <= ai:
             continue
         if len(tried) >= 8:

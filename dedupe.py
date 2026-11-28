@@ -1850,21 +1850,32 @@ def _clip_verify(a, b, off, mir):
     return total / ok if n and ok >= MATCH * n else None
 
 
-def _clip_homes(ai):
-    """[(container, offset s, dist, mirrored)] for clip ai. Reads only the
-    shared state, so any process can run it for any clip."""
-    tl, ts, durs, index, maxd, tol = _CLIPS
+def _clip_finds(ai):
+    """(homes, overlaps) of video ai, from one vote over the index. Reads only
+    the shared state, so any process can run it for any video."""
+    tl, _, durs, index, _, tol = _CLIPS
     x = tl[ai]
-    if durs[ai] < CLIP_MIN or len(x) < 3:
-        return []
-    if stillness([h for _, h in x]) < 2:
-        return []                       # one frozen picture: nothing to place
-    need = max(3, 0.2 * len(x))
+    homes_need = max(3, 0.2 * len(x)) if durs[ai] >= CLIP_MIN and len(x) >= 3 else math.inf
+    over_need = overlaps.MIN_KEYS if len(x) >= overlaps.MIN_KEYS else math.inf
+    need = min(homes_need, over_need)
+    if need == math.inf or stillness([h for _, h in x]) < 2:
+        return [], []                   # too few keyframes, or one frozen picture
     # any longer copy: the similar step samples by position, so even a trim
     # inside its 3% length window shifts every sample and is missed there
     longer = durs[ai] + CLIP_EXTRA
+    votes = index.candidates(ai, tol, need, longer)
+    homes = _clip_homes(ai, [c for c in votes if len(c[1]) >= homes_need
+                             and durs[c[0][0]] >= longer])
+    shared = overlaps.of(ai, _CLIPS, MATCH, popcount,
+                         [c for c in votes if len(c[1]) >= over_need])
+    return homes, shared
+
+
+def _clip_homes(ai, votes):
+    """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes."""
+    _, _, durs, _, _, tol = _CLIPS
     tried, homes = [], []
-    for (bi, mir), offs in index.candidates(ai, longer, tol, need):
+    for (bi, mir), offs in votes:
         if len(tried) >= 8:
             break
         off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
@@ -1887,12 +1898,8 @@ def _clip_homes(ai):
     return homes
 
 
-def _clip_overlaps(ai):
-    return overlaps.of(ai, _CLIPS, MATCH, popcount, lambda hs: stillness(hs) < 2)
-
-
 def _clip_chunk(rows):
-    return [(ai, _clip_homes(ai), _clip_overlaps(ai)) for ai in rows]
+    return [(ai,) + _clip_finds(ai) for ai in rows]
 
 
 def all_clip_homes(vids, jobs):
@@ -1904,7 +1911,7 @@ def all_clip_homes(vids, jobs):
     if jobs <= 1 or n < 2000:
         for ai in range(n):
             progress(phase, ai + 1, n, vids[ai]["path"])
-            out[ai], over[ai] = _clip_homes(ai), _clip_overlaps(ai)
+            out[ai], over[ai] = _clip_finds(ai)
         return out, over
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
