@@ -1393,11 +1393,26 @@ def quality(v):
         rate = v["size"] / IMAGE_COST.get(ext, 1.0)
         return (-pixels, -round(math.log(max(rate, 1), 1.5)), v["mtime"],
                 copied(v["path"]), -round(naturalness(v["path"]), 3), v["path"])
-    rate = v["size"] / v["dur"] / CODEC_COST.get(v.get("codec"), 1.5)
+    rate = coded_rate(v)
     # bitrates within ~1.5x of each other are encoder noise, not a real quality
     # gap; there the oldest file wins, since a source predates its re-encodes
     return (-pixels, -round(v["dur"]), -round(math.log(max(rate, 1), 1.5)),
             v["mtime"], copied(v["path"]), -round(naturalness(v["path"]), 3), v["path"])
+
+
+def coded_rate(v):
+    """Bytes per second, adjusted for how efficient the codec is (CODEC_COST)."""
+    return v["size"] / v["dur"] / CODEC_COST.get(v.get("codec"), 1.5)
+
+
+def better_clip(clip, full):
+    """Is the clip a better copy of its part than the full video? More than 1.1x
+    the pixels, or the same picture size at over 1.5x the codec-adjusted bitrate
+    (within 1.5x is encoder noise, as in quality())."""
+    cp, fp = picture_pixels(clip), picture_pixels(full)
+    if cp > 1.1 * fp:
+        return True
+    return cp * 1.1 >= fp and coded_rate(clip) > 1.5 * coded_rate(full)
 
 
 def fingerprint_all(root, args, note):
@@ -1866,9 +1881,9 @@ def find_clips(vids, maxd, tol, jobs=1, check=None):
             start = max(0.0, off)
             clip = with_damage(vids[ai], dist=d, mirrored=mir,
                                at=(start, start + vids[ai]["dur"]))
-            if picture_pixels(vids[ai]) > 1.1 * picture_pixels(vids[bi]):
-                # the clip has more detail than the full video: it is the better
-                # copy of that part, so both stay; listed so the user can choose
+            if better_clip(vids[ai], vids[bi]):
+                # the clip is the better copy of that part, so both stay; listed
+                # so the user can choose
                 sharp_in[bi].append(dict(clip, sharper=True))
                 continue
             removed.add(ai)
@@ -2050,7 +2065,7 @@ def video_select(vids, args, note):
         sharper = sum(len(c) for _, c in held)
         if sharper:
             note(f"videos   {sharper} more clip{'' if sharper == 1 else 's'} kept: "
-                 f"sharper than the full video they come from")
+                 f"a better copy (resolution or bitrate) than the full video they come from")
         plan += select_clips(clip_groups, args.root, args.interactive)
         # listed with nothing to remove: both copies stay unless the user picks
         plan += held
