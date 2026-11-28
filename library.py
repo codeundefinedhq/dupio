@@ -124,6 +124,10 @@ def fingerprint_all(root, args, note, listing):
              f"that no longer exist")
 
     vids, imgs, bad_img = [], [], 0
+    # listing order, not the order fingerprints finished in: ties in matching
+    # depend on it, and a cold scan must group like a rescan
+    listed = {p: i for i, (_, p) in enumerate(paths)}
+    ready.sort(key=lambda r: listed[r[1]])
     for size, p, ap, sig in ready:
         entry = cache.get(ap) or {}
         is_image = os.path.splitext(p)[1].lower() in IMAGE_EXT
