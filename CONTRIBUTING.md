@@ -32,7 +32,7 @@ src/scanner/   the Python scanner; src/scanner/dedupe.py is the entry point
 src/app/       the Electron app: main.ts, preload.ts, app.ts, index.html, types.d.ts
 tools/         tests, benchmarks, test media, screenshots
 docs/          how each part works
-brand/         logo, emblem, app icon (brand/README.md)
+assets/        the app icon and the README logo
 ```
 
 Read the doc for the part you are changing first: [architecture](docs/architecture.md), [scanner](docs/scanner.md), [app](docs/app.md), [styling](docs/styling.md), [performance](docs/performance.md), [testing](docs/testing.md).

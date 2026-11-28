@@ -369,7 +369,7 @@ app.whenReady().then(() => {
   })
   win.loadFile(path.join("src", "app", "index.html"))
   // the built app takes its icon from the bundle; the dev app would show Electron's
-  if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "brand", "Emblem", "Emblem With Background.png"))
+  if (!app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "assets", "icon.png"))
 })
 // quitting mid-thumbnail used to leave qlmanage running for hours
 const thumbJobs = new Set<ChildProcess>()

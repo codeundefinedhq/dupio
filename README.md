@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/Logo/Logo%20White.svg" />
-    <img src="brand/Logo/Logo%20Black.svg" width="420" alt="Dupio" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-white.svg" />
+    <img src="assets/logo-black.svg" width="420" alt="Dupio" />
   </picture>
 </h1>
 
@@ -147,7 +147,6 @@ Fingerprints and checks are cached per file, so a second scan only reads what ch
 | [Performance](docs/performance.md)   | Caches and how the slow steps are made fast               |
 | [Testing](docs/testing.md)           | Test media, the test suite, driving the app               |
 | [Roadmap](ROADMAP.md)                | What is built and what is not yet                         |
-| [Brand](brand/README.md)             | Logo, emblem, app icon and colours                        |
 
 ## Contributing
 
