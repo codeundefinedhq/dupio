@@ -158,9 +158,10 @@ ipcMain.handle('thumb', async (_e, p) => {
     const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ql-'));
     await new Promise((r) => {
       const q = spawn('qlmanage', ['-t', '-s', '360', '-o', dir, p], { stdio: 'ignore' });
+      thumbJobs.add(q);
       const t = setTimeout(() => q.kill(), 20000);
-      q.on('close', () => { clearTimeout(t); r(); });
-      q.on('error', () => { clearTimeout(t); r(); });
+      q.on('close', () => { clearTimeout(t); thumbJobs.delete(q); r(); });
+      q.on('error', () => { clearTimeout(t); thumbJobs.delete(q); r(); });
     });
     const made = fs.readdirSync(dir).find((f) => f.endsWith('.png'));
     if (made) { fs.mkdirSync(THUMBS, { recursive: true }); fs.renameSync(path.join(dir, made), out); }
@@ -234,4 +235,6 @@ app.whenReady().then(() => {
   });
   win.loadFile('index.html');
 });
-app.on('window-all-closed', () => { stop(); app.quit(); });
+// quitting mid-thumbnail used to leave qlmanage running for hours
+const thumbJobs = new Set();
+app.on('window-all-closed', () => { stop(); thumbJobs.forEach((q) => q.kill()); app.quit(); });
