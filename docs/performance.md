@@ -50,13 +50,13 @@ Parallel steps use processes only for sets of 2,000+ items: for fewer, starting 
 
 Every step that reads file contents or runs ffmpeg is cached, so a second scan of an unchanged folder reads almost nothing. Per-file results are dropped the moment the file changes.
 
-| Step                                            | Cache                                      | Key                        | Measured                                                        |
-| ----------------------------------------------- | ------------------------------------------ | -------------------------- | --------------------------------------------------------------- |
-| Video and image fingerprints, clip keyframes    | `videos.json`                              | size, mtime, inode         | see the table below                                             |
-| Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`)             | size, mtime, ctime, inode  | 3 x 300 MB: 0.90 s cold, 0.18 s warm                            |
-| Byte-for-byte compare (stage 4)                 | `hashes.json`: each proven-identical set   | the same, for every member | a new copy is compared with one known member, not the whole set |
-| Damage check                                    | `verified.json` (`filecache.py`)           | size, mtime, ctime, inode  | a rescan reads none of the files it checked                     |
-| Thumbnails                                      | Quick Look PNGs in `$TMPDIR/dedupe-thumbs` | path, size, mtime          |                                                                 |
+| Step                                            | Cache                                      | Key                        | Measured                                                                        |
+| ----------------------------------------------- | ------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------- |
+| Video and image fingerprints, clip keyframes    | `videos.json`                              | size, mtime, inode         | see the table below; a cached video without `off` costs one short ffprobe, once |
+| Head + tail hash (stage 2), full hash (stage 3) | `hashes.json` (`filecache.py`)             | size, mtime, ctime, inode  | 3 x 300 MB: 0.90 s cold, 0.18 s warm                                            |
+| Byte-for-byte compare (stage 4)                 | `hashes.json`: each proven-identical set   | the same, for every member | a new copy is compared with one known member, not the whole set                 |
+| Damage check                                    | `verified.json` (`filecache.py`)           | size, mtime, ctime, inode  | a rescan reads none of the files it checked                                     |
+| Thumbnails                                      | Quick Look PNGs in `$TMPDIR/dedupe-thumbs` | path, size, mtime          |                                                                                 |
 
 All three live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
 

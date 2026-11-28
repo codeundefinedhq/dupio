@@ -10,23 +10,23 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Scanner (`dedupe.py`)
 
-| Feature                                                                                                                                                                       | Status |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| Identical files: size → head/tail → full hash → byte compare                                                                                                                  | ✅     |
-| Similar videos: frame fingerprints, mirrored copies, black bars, soundtrack check                                                                                             | ✅     |
-| Similar images, across formats (HEIC/JPEG/PNG/WebP)                                                                                                                           | ✅     |
-| Clips cut from a longer video (`--clips`)                                                                                                                                     | ✅     |
-| Sharper clips kept and listed as their own group                                                                                                                              | ✅     |
-| Keeper choice: quality, junk names, family names, folder rules remembered per folder set                                                                                      | ✅     |
-| Saved plan, re-verified before the Trash (`--delete`)                                                                                                                         | ✅     |
-| Fingerprint cache (`~/.cache/dedupe`)                                                                                                                                         | ✅     |
-| Damaged copies never kept while a sound copy exists; Damaged badge in the app                                                                                                 | ✅     |
-| A .ts recording joined mid-stream and its copies: frames at the same time are read at different moments (ffmpeg normalises their timestamps differently), so they don't match | ⬜     |
-| Partial overlaps (x 0–100 s, y 50–150 s) are not reported: neither is a copy or a clip of the other                                                                           | ⬜     |
-| Damage hidden in h264/HEVC non-keyframes, in a WMV packet ASF drops silently, or only in the soundtrack, is not caught                                                        | ⬜     |
-| Trimmed copies (a few seconds cut from the start or end), with Find clips                                                                                                     | ✅     |
-| Trimmed copies whose keyframes are far apart on fast-changing footage                                                                                                         | 🟡     |
-| Clips: a same-resolution, higher-bitrate cut is still suggested for the Trash                                                                                                 | ⬜     |
+| Feature                                                                                                                | Status |
+| ---------------------------------------------------------------------------------------------------------------------- | ------ |
+| Identical files: size → head/tail → full hash → byte compare                                                           | ✅     |
+| Similar videos: frame fingerprints, mirrored copies, black bars, soundtrack check                                      | ✅     |
+| Similar images, across formats (HEIC/JPEG/PNG/WebP)                                                                    | ✅     |
+| Clips cut from a longer video (`--clips`)                                                                              | ✅     |
+| Sharper clips kept and listed as their own group                                                                       | ✅     |
+| Keeper choice: quality, junk names, family names, folder rules remembered per folder set                               | ✅     |
+| Saved plan, re-verified before the Trash (`--delete`)                                                                  | ✅     |
+| Fingerprint cache (`~/.cache/dedupe`)                                                                                  | ✅     |
+| Damaged copies never kept while a sound copy exists; Damaged badge in the app                                          | ✅     |
+| .ts recordings joined mid-stream match their stream copies and re-encodes                                              | ✅     |
+| Partial overlaps (x 0–100 s, y 50–150 s) are not reported: neither is a copy or a clip of the other                    | ⬜     |
+| Damage hidden in h264/HEVC non-keyframes, in a WMV packet ASF drops silently, or only in the soundtrack, is not caught | ⬜     |
+| Trimmed copies (a few seconds cut from the start or end), with Find clips                                              | ✅     |
+| Trimmed copies whose keyframes are far apart on fast-changing footage                                                  | 🟡     |
+| Clips: a same-resolution, higher-bitrate cut is still suggested for the Trash                                          | ⬜     |
 
 ### App
 

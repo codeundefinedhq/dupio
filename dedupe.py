@@ -150,6 +150,17 @@ def pmap(fn, items):
         return list(ex.map(fn, items))
 
 
+def pmap_jobs(fn, paths, jobs):
+    """fn(path, None) over `jobs` threads, for work that waits on a child process
+    (ffprobe) rather than the disk; results in input order."""
+    paths = list(paths)
+    if jobs <= 1 or len(paths) < 2:
+        return [fn(p, None) for p in paths]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        return list(ex.map(lambda p: fn(p, None), paths))
+
+
 def human(n):
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if abs(n) < 1024 or unit == "TiB":
@@ -877,7 +888,7 @@ def probe(path):
     """Facts about a file's first real video stream, or None if it has none."""
     r = _run(["ffprobe", "-v", "error",
               "-show_entries", "stream=codec_type,width,height,duration,codec_name"
-              ":stream_disposition=attached_pic:format=duration",
+              ":stream_disposition=attached_pic:format=duration,start_time",
               "-of", "json", path], 60)
     if r is None or r.returncode != 0:
         return None
@@ -895,8 +906,35 @@ def probe(path):
         return None
     if dur <= 0 or w <= 0 or h <= 0:
         return None
-    return {"dur": dur, "w": w, "h": h, "codec": st.get("codec_name") or "?",
+    try:
+        start = float(doc.get("format", {}).get("start_time") or 0)
+    except ValueError:
+        start = 0.0
+    return {"dur": dur, "w": w, "h": h, "codec": st.get("codec_name") or "?", "start": start,
             "audio": any(s.get("codec_type") == "audio" for s in streams)}
+
+
+LEAD_MIN = 0.05        # seconds of lead-in below which a video starts on its first frame
+STREAM_PREROLL = 10.0  # seconds a .ts seek starts early: past a broadcast GOP (0.5-5 s)
+
+
+def lead_in(path, start, dur):
+    """Seconds from the file's start to its first keyframe: what a recording
+    joined mid-stream (a .ts capture) carries before it can show a picture.
+    Copies of it drop or keep that lead-in alike, so frames are sampled after it."""
+    r = _run(["ffprobe", "-v", "quiet", "-select_streams", "v:0", "-read_intervals", "%+15",
+              "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path], 60)
+    if r is None or r.returncode != 0:
+        return 0.0
+    for line in r.stdout.decode(errors="ignore").splitlines():
+        t, _, flags = line.partition(",")
+        if "K" in flags:
+            try:
+                off = float(t) - start
+            except ValueError:
+                return 0.0
+            return off if LEAD_MIN <= off < dur / 2 else 0.0
+    return 0.0
 
 
 def bars(frames):
@@ -964,15 +1002,21 @@ def frames_at(path, times, audio):
     any seek comes back empty, so each frame stays tied to its own time."""
     import tempfile
     n, G = len(times), GRID
+    # a seek in a .ts can land past the time asked for, and the picture then waits
+    # for the next keyframe: seek early, then cut to the exact time by timestamp
+    pre = STREAM_PREROLL if os.path.splitext(path)[1].lower() in verify.STREAM else 0.0
+    seek = [max(0.0, t - pre) for t in times]
+    cut = [f"trim=start={t - s:.3f},setpts=PTS-STARTPTS," if pre else "" for t, s in zip(times, seek)]
     cmd = ["ffmpeg", "-v", "error", "-nostdin"]
-    for t in times:
-        cmd += DECODE + ["-threads", "1", "-ss", f"{t:.3f}", "-i", path]
-    fc = [f"[{i}:v:0]trim=end_frame=1,scale={G}:{G}:flags=area,format=gray,setsar=1[v{i}]"
+    for s in seek:
+        cmd += DECODE + ["-threads", "1", "-ss", f"{s:.3f}", "-i", path]
+    fc = [f"[{i}:v:0]{cut[i]}trim=end_frame=1,scale={G}:{G}:flags=area,format=gray,setsar=1[v{i}]"
           for i in range(n)]
     fc.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vout]")
     tmp = None
     if audio:
-        fc += [f"[{i}:a:0]atrim=duration={AUDIO_WIN},aresample={AUDIO_RATE},"
+        fc += [f"[{i}:a:0]atrim={f'start={times[i] - seek[i]:.3f}:' if pre else ''}duration={AUDIO_WIN},"
+               f"asetpts=PTS-STARTPTS,aresample={AUDIO_RATE},"
                f"aformat=sample_fmts=s16:channel_layouts=mono,"
                f"apad=whole_dur={AUDIO_WIN}[a{i}]" for i in range(n)]
         fc.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[aout]")
@@ -999,10 +1043,10 @@ def frames_at(path, times, audio):
     if audio:
         return frames_at(path, times, False)    # maybe the sound was the problem
     out = []
-    for t in times:
+    for s, c in zip(seek, cut):
         r = _run(["ffmpeg", "-v", "error", "-nostdin"] + DECODE +
-                 ["-ss", f"{t:.3f}", "-i", path, "-an", "-sn", "-dn",
-                  "-frames:v", "1", "-vf", f"scale={G}:{G}:flags=area,format=gray",
+                 ["-ss", f"{s:.3f}", "-i", path, "-an", "-sn", "-dn",
+                  "-frames:v", "1", "-vf", f"{c}scale={G}:{G}:flags=area,format=gray",
                   "-f", "rawvideo", "pipe:1"], 120)
         ok = r is not None and r.returncode == 0 and len(r.stdout) == G * G
         out.append(r.stdout if ok else None)
@@ -1054,12 +1098,13 @@ def fingerprint(path):
     info = probe(path)
     if info is None:
         return None
-    times = [info["dur"] * (i + 0.5) / FRAMES for i in range(FRAMES)]
+    off = lead_in(path, info["start"], info["dur"])
+    times = [off + (info["dur"] - off) * (i + 0.5) / FRAMES for i in range(FRAMES)]
     raw, sound = frames_at(path, times, info["audio"])
     crop = bars(raw)
     hashes = [phash(px, crop) if px is not None else None for px in raw]
     return {"dur": info["dur"], "w": info["w"], "h": info["h"],
-            "codec": info["codec"], "frames": hashes, "bars": crop,
+            "codec": info["codec"], "frames": hashes, "bars": crop, "off": off,
             "static": stillness(hashes) < STATIC,
             "audio": loudness(sound, times, info["dur"]) if sound else None}
 
@@ -1366,7 +1411,7 @@ def fingerprint_all(root, args, note):
     cache = load_cache()
     want_dense = args.clips
     gap = kf_max_gap(args.clip_tolerance)
-    todo, ready, seen = [], [], set()
+    todo, ready, seen, unsure = [], [], set(), []
     for size, p in paths:
         ap = os.path.abspath(p)
         seen.add(ap)
@@ -1378,15 +1423,38 @@ def fingerprint_all(root, args, note):
         is_video = os.path.splitext(p)[1].lower() in VIDEO_EXT
         need_dense = want_dense and is_video and (
             hit is None or (hit.get("fp") and timeline_for(hit, gap) is False))
-        if need_fp or need_dense:
+        if hit and is_video and hit.get("fp") and "off" not in hit["fp"]:
+            unsure.append((size, p, ap, sig, need_dense))
+        elif need_fp or need_dense:
             todo.append((size, p, ap, sig, need_fp, need_dense))
         else:
             ready.append((size, p, ap, sig))
+    changed = set()
+    if unsure:
+        # fingerprints cached before frames were sampled after the lead-in (and
+        # .ts seeks made exact): only files where that changes anything are read again
+        def lead(item):
+            p = item[2]
+            if os.path.splitext(p)[1].lower() in verify.STREAM:
+                return True
+            info = probe(p)
+            return bool(info and lead_in(p, info["start"], info["dur"]))
+        step = counted("Checking cached videos", len(unsure), lambda p, _: lead(byp[p]))
+        byp = {it[1]: it for it in unsure}
+        flags = pmap_jobs(step, [it[1] for it in unsure], args.jobs)
+        for (size, p, ap, sig, need_dense), stale in zip(unsure, flags):
+            if stale:
+                todo.append((size, p, ap, sig, True, want_dense))
+            else:
+                cache[ap] = dict(cache[ap], fp=dict(cache[ap]["fp"], off=0.0))
+                changed.add(ap)
+                (todo.append((size, p, ap, sig, False, True)) if need_dense
+                 else ready.append((size, p, ap, sig)))
     note(f"media    {len(paths) - len(todo)} cached, {len(todo)} to fingerprint"
          + ("  (--clips reads keyframes only)" if want_dense and todo
             else ""))
 
-    unreadable, changed = [], set()
+    unreadable = []
     if todo:
         from concurrent.futures import ProcessPoolExecutor
         cpus = args.jobs                         # --jobs: cores to use
@@ -1435,7 +1503,7 @@ def fingerprint_all(root, args, note):
         sys.stderr.write("\n")
     gone = prune_cache(cache, root)
     pruned = len(gone)
-    if todo or pruned:
+    if todo or pruned or changed:
         save_cache(cache, changed, gone)
     if pruned:
         note(f"media    forgot {pruned} cached file{'' if pruned == 1 else 's'} "

@@ -69,6 +69,10 @@ z=$(stat -f %z "$S/Camera/rec.tmp.ts")
 tail -c +$(( (z / 20 / 188) * 188 + 1 )) "$S/Camera/rec.tmp.ts" | head -c $(( (z * 9 / 10 / 188) * 188 + 100 )) > "$S/Camera/match recording.ts"
 rm "$S/Camera/rec.tmp.ts"
 blot "$S/Camera/match recording.ts" "$S/Damaged/match recording glitch.ts" 50 3000
+# its copies: a stream copy keeps the lead-in before the first keyframe, a
+# re-encode drops it; all three must group (frames are sampled after the lead-in)
+ff -i "$S/Camera/match recording.ts" -c copy "$S/Downloads/match recording.mp4"
+ff -i "$S/Camera/match recording.ts" -vf scale=640:360 -c:v libx264 -b:v 600k -c:a aac "$S/Downloads/match recording (small).mp4"
 
 touch -t 202001010000 "$S/Damaged/"*
 
