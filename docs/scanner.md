@@ -58,6 +58,8 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 
 A clip cropped evenly (edges cut off, then scaled back up) is found, up to about a 30% crop, and marked `cropped`. The app never auto-ticks it: the crop may be the point of the copy.
 
+All of it runs only with `--cropped-clips`: without it, no zoomed-in index is built, the exact-time check tries the whole frame only, and no sound is read. An exact-time answer is cached with the number of margins tried, so a whole-frame "no" is never reused as a cropped one.
+
 **Where it lives**: `picturehash.py` computes the hash of a frame and of the frame zoomed in (`inset()`, `ZOOMS`). `keyframes()` in `media.py` stores the zoomed hashes with each keyframe, and `clip_index()` builds a second `clipvote.ClipIndex` over them. `_clip_finds()` votes against both. `_exact_distance()` picks the crop margin.
 
 ```mermaid
@@ -103,6 +105,8 @@ Decisions:
 - **Keys are which way the loudness moves**: 16 comparisons of 0.3 s means, 4.8 s of sound. That survives re-encoding and volume changes. A step under 1 dB may go either way, so both are probed (keys with more than 2 such steps are skipped: silence, a hum). The index keeps every 2nd position to halve its memory. 4 votes at one offset (to 0.2 s) earn a correlation check of the whole timeline. Repeating sound (a chorus) gives several places; the picture check settles which one.
 - **The clip's own frames, not its keyframes.** Both files are decoded at 6 evenly spaced times. An encoder can give a 14 s clip only 2 keyframes, and that clip would otherwise never be checked.
 - **Thousands of windows, one running-sum image.** A search tries 4,324 windows (13,623 for a 9:16 crop). `picturehash.window_hashes()` builds each frame's running-sum image once and hashes every window from it in numpy batches; `hashes()` is the one-window case of the same code, so a window's hash is bit for bit a fingerprint's. The first ranking pass compares bits in numpy without making Python lists. The clip and the long video are decoded at the same time, the long one at all 6 moments (the moments the clip shows blank are dropped after). On the off-centre test set: 36.7 s → 8.6 s, every report field the same.
+- **A partner as long as the clip counts too** (down to 0.5 s shorter): a whole video re-cut to 9:16 or square is a crop of all of it, which the similar step (whole frames, same shape) misses. It shows as a cropped clip from 0:00 to the end.
+- **The shape a video plays at.** The window's shape uses the size each video is shown at, with rotation applied (`media.display_size()`, one ffprobe per video checked). A phone stores a vertical video wide; when ffprobe can't tell, the check fails safe.
 - **A window has the clip's shape.** The clip's picture (inside its black bars) is width/height of its file; the window's width over height is that over the long video's (`_content_aspect()`). Within 5% (`IMAGE_ASPECT`) it counts as the same shape. A crop to another shape costs no wider search: only size and position vary. A phone video whose size is stored before rotation gives the wrong shape, and its check fails safe (not found).
 - **One window for the whole clip**, as with centred crops. The first frame ranks all 5,525 windows (×2 orientations), and the best 60 are tried on every frame. About 1.4 s per place, cached per pair of file states (`soundchecks.marshal`).
 - **Only clips nothing else placed** go through it, and at most 3 places each. A clip with no sound, or with its sound replaced (`x2`), is not found this way.

@@ -93,7 +93,11 @@ Every step that reads file contents or runs ffmpeg is cached, so a second scan o
 | Clips judged at exact times                        | `clipchecks.marshal` (`filecache.py`)       | the clip's state; the long video's path, state, offset and mirroring in the field; the value is `[distance, crop margin]` or `null`    | the clip test set: 6.7 s cold, 0.2 s rescan (`tools/verify_clips.py`)                                                                |
 | Thumbnails                                         | Quick Look PNGs in `$TMPDIR/dedupe-thumbs`  | path, size, mtime                                                                                                                      |                                                                                                                                      |
 
-All three live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
+All of them live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
+
+- **Sound timelines** (`snd` in `videos.marshal`) are read only with `--cropped-clips`. Turning the option on later reads only sound, about 0.14 s per 120 s video, not the keyframes again.
+- **`clipchecks.marshal`**: a field ends with the number of crop margins tried, so an answer from a scan without `--cropped-clips` is never taken for one with it.
+- **With the option off**, the clip step on 500 synthetic videos takes 1.35 s instead of 1.9 s.
 
 Not cached, and why:
 
