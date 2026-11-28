@@ -1280,6 +1280,18 @@ def _worker_init():
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # the parent handles Ctrl-C
 
 
+def fork_pool(jobs):
+    """`jobs` forked workers that share this process's memory. Objects made so far
+    are frozen out of the garbage collector first: each worker's first collection
+    walked every inherited object, copying each page it touched (1.2 s, 20k videos)."""
+    import gc
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    gc.freeze()
+    return ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                               mp_context=multiprocessing.get_context("fork"))
+
+
 def stop_pool(pool):
     """Stop a process pool now, on Ctrl-C or Cancel. Further Ctrl-Cs are ignored
     so the cleanup that follows (saving the cache) isn't cut off by a traceback,
@@ -1671,8 +1683,7 @@ def all_matches(vids, maxd, jobs):
             res.update(_matches_for(rows, vids, durs, maxd))
             progress("Matching similar videos", rows[-1] + 1, n, vids[rows[-1]]["path"])
         return res
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures import as_completed
     global _MATCH
     # forked workers share the videos and the numpy frame index built here,
     # instead of each receiving a copy and rebuilding it
@@ -1680,8 +1691,7 @@ def all_matches(vids, maxd, jobs):
     _frame_index(vids)
     chunks = [range(c, n, 256) for c in range(256)]   # interleaved: even load
     res, done = {}, 0
-    pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
-                               mp_context=multiprocessing.get_context("fork"))
+    pool = fork_pool(jobs)
     try:
         for fut in as_completed([pool.submit(_matches_for, c) for c in chunks]):
             part = fut.result()
@@ -1915,11 +1925,9 @@ def all_clip_homes(vids, jobs):
             progress(phase, ai + 1, n, vids[ai]["path"])
             out[ai], over[ai] = _clip_finds(ai)
         return out, over
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures import as_completed
     chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
-    pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
-                               mp_context=multiprocessing.get_context("fork"))
+    pool = fork_pool(jobs)
     done = 0
     try:
         for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):

@@ -46,7 +46,7 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 | Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files                                                                                                                                 |
 | Exit                      | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel                                                                                                                                                                                                                                        |
 
-Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
+Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second. `fork_pool()` calls `gc.freeze()` first: without it, each worker's first garbage collection walked every object it inherited and copied each memory page it touched, 1.2 s of a 1.9 s match of 20,000 videos.
 
 ## Reading a video's 12 frames
 
