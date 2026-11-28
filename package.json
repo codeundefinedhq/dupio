@@ -28,7 +28,7 @@
     "start": "npm run compile && electron .",
     "compile": "tsc -p . && tsc -p tsconfig.app.json",
     "build": "npm run compile && node tools/build.mts",
-    "samples": "./tools/make-samples.sh",
+    "samples": "bash tools/make-samples.sh",
     "format": "prettier --write .",
     "typecheck": "pyright && tsc -p . --noEmit && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.tools.json",
     "test": "node tools/test.mts",
