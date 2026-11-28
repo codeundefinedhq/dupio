@@ -1628,18 +1628,19 @@ def _matches_for(rows, vids=None, durs=None, maxd=None):
     import bisect
     if vids is None:
         vids, durs, maxd = _MATCH
-    frames = _frame_index(vids)
-    out = []
+    lo, hi = [], []
     for i in rows:
+        a = vids[i]["dur"]
+        tol = dur_tolerance(a * 1.05)
+        lo.append(bisect.bisect_left(durs, a - tol))
+        hi.append(bisect.bisect_right(durs, a + tol))
+    # numpy drops the pairs whose frames fail, every row's window at once;
+    # the few left get the full check (sound, still pictures)
+    out = []
+    for i, js in zip(rows, _frame_index(vids).passing(rows, lo, hi, maxd)):
         a = vids[i]
-        tol = dur_tolerance(a["dur"] * 1.05)
-        lo = bisect.bisect_left(durs, a["dur"] - tol)
-        hi = bisect.bisect_right(durs, a["dur"] + tol)
-        # numpy drops the pairs whose frames fail, the whole window at once;
-        # the few left get the full check (sound, still pictures)
-        js = frames.passing(i, lo, hi, maxd).tolist()
         found = []
-        for j in js:
+        for j in js.tolist():
             m = video_distance(a, vids[j], maxd)
             if m is not None:
                 found.append((j, m))
@@ -1665,9 +1666,10 @@ def all_matches(vids, maxd, jobs):
     n = len(vids)
     if jobs <= 1 or n < 2000:       # small sets: starting workers costs more
         res = {}
-        for k in range(n):
-            progress("Matching similar videos", k + 1, n, vids[k]["path"])
-            res.update(_matches_for([k], vids, durs, maxd))
+        for k in range(0, n, 64):
+            rows = range(k, min(k + 64, n))
+            res.update(_matches_for(rows, vids, durs, maxd))
+            progress("Matching similar videos", rows[-1] + 1, n, vids[rows[-1]]["path"])
         return res
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, as_completed
