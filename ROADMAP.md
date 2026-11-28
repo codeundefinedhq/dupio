@@ -23,7 +23,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Damaged copies never kept while a sound copy exists; Damaged badge in the app | ✅ |
 | A .ts recording joined mid-stream and its copies: frames at the same time are read at different moments (ffmpeg normalises their timestamps differently), so they don't match | ⬜ |
 | Damage hidden in h264/HEVC non-keyframes, in a WMV packet ASF drops silently, or only in the soundtrack, is not caught | ⬜ |
-| Copies trimmed by 3%–10% (too long for a clip, too short for similar) | ⬜ |
+| Trimmed copies (a few seconds cut from the start or end), with Find clips | ✅ |
+| Trimmed copies whose keyframes are far apart on fast-changing footage | 🟡 |
 | Clips: a same-resolution, higher-bitrate cut is still suggested for the Trash | ⬜ |
 
 ### App

@@ -22,12 +22,12 @@ One picture hash, no bar crop, within `--image-distance` (default 6, max 7) and 
 
 Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 
-- The long video must be at least 1.1x the clip's length plus 2 s; clips under 10 s are not looked for.
+- The long video must be at least `CLIP_EXTRA` (0.5 s) longer; clips under 10 s are not looked for. This also finds trimmed copies, even ones within the similar step's 3% length window. That step samples at fixed positions, so a 1.5 s trim of a 60 s video shifts every sample and fails there. A trimmed copy shows as a clip (`clip at 0:02-1:00`).
 - Each clip is checked picture by picture at its offset, and rejected if it would also fit a clip-length away (footage too uniform to place).
 - A clip goes with the longest video it was found in that is being kept.
 - A clip with more than 1.1x the long video's pixels is **sharper**: it is listed in a `hold` group and nothing is suggested for removal.
 - Speed: clips are searched over `--jobs` forked processes (2,000+ videos), which share one index instead of copying it. `clipvote.py` (numpy) holds the index as flat arrays, each bucket sorted longest video first, and casts each clip's votes in bulk.
-- Gap: copies trimmed by more than about 3% but less than the clip rule (e.g. 57 s of a 60 s video) are caught by neither step.
+- Limit: the clip step compares keyframes within `--clip-tolerance` (5 s) of each other. With keyframes 10 s apart on fast-changing footage, a trim that shifts them by 2 s may still be missed. Trimmed copies are found only with `--clips` ("Find clips" in the app).
 
 ## Damaged files
 

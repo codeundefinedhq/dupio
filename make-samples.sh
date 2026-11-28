@@ -35,6 +35,9 @@ ff -i "$S/Family Album/birthday party.mp4" -f lavfi -i "$(snd 300 2.7)" -map 0:v
 # a 30 s moving video and a 12 s clip cut from it -> found only with "Find clips"
 ff -f lavfi -i "mandelbrot=size=960x540:rate=25,noise=alls=6:allf=t" -t 30 -c:v libx264 -g 50 -b:v 2500k -pix_fmt yuv420p "$S/Family Album/holiday trip.mp4"
 ff -ss 10 -t 12 -i "$S/Family Album/holiday trip.mp4" -c:v libx264 -g 50 -b:v 2500k "$S/Downloads/trip highlight.mp4"
+# the first 1.5 s cut off: every position-based sample shifts, so only
+# "Find clips" (which aligns by time) catches it
+ff -ss 1.5 -i "$S/Family Album/holiday trip.mp4" -c:v libx264 -g 50 -b:v 2500k "$S/Downloads/holiday trip (trimmed).mp4"
 # a different video, no duplicate
 ff -f lavfi -i "life=size=640x480:rate=25:mold=10,format=yuv420p" -t 12 -c:v libx264 -b:v 1000k "$S/Camera/life.mp4"
 

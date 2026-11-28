@@ -786,6 +786,7 @@ IMAGE_COST = {".heic": 0.5, ".heif": 0.5, ".avif": 0.45, ".webp": 0.75,
 FULL_STEP = 2.0        # --clips, sparse keyframes: one picture per this many seconds
 KF_GAP_OLD = 10.0      # the fixed gap cached timelines without "kf_gap" were read at
 CLIP_MIN = 10.0        # --clips: shortest clip looked for, in seconds
+CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
 BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
 # cheaper decoding: the frames end up 64x64, so deblocking is wasted work, and one
 # thread per decoder beats frame-threading when we only need a frame or two
@@ -1657,7 +1658,9 @@ def _clip_homes(ai):
     if stillness([h for _, h in x]) < 2:
         return []                       # one frozen picture: nothing to place
     need = max(3, 0.2 * len(x))
-    longer = durs[ai] * 1.1 + 2         # a container must be clearly longer
+    # any longer copy: the similar step samples by position, so even a trim
+    # inside its 3% length window shifts every sample and is missed there
+    longer = durs[ai] + CLIP_EXTRA
     tried, homes = [], []
     for (bi, mir), offs in index.candidates(ai, longer, tol, need):
         if len(tried) >= 8:
