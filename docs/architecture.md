@@ -35,7 +35,7 @@ index.html ──api.scan──▶ main.js ──spawn──▶ python3 dedupe.p
                       ROOT/dedupe-report.json   (what the app shows)
                       ROOT/dedupe-plan.json     (what --delete acts on)
 
-index.html ──api.saveTicks──▶ main.js: ticks saved into dedupe-report.json
+index.html ──api.saveChoices──▶ main.js: ticks, folds, view settings saved into dedupe-report.json
 index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks → plan)
                                           ──▶ dedupe.py --delete PLAN (re-verify, Trash)
 ```
@@ -71,7 +71,7 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
 | `saved(root)`                              | `{none}`, `{fresh}`, `{report, missing}`, `{error}`, or `{}` when cancelled                                                     |
 | `scan(root, flags, settings)`              | runs the scanner; resolves to the report                                                                                        |
 | `cancel()`                                 | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
-| `saveTicks(ticks)`                         | stores `{path: ticked}` in the report                                                                                           |
+| `saveChoices({ticks, view, folds})`        | stores `{path: ticked}`, the folded groups and the view settings in the report                                                  |
 | `del(choice)`                              | `{groupIndex: {keep, remove}}` → plan → Trash                                                                                   |
 | `thumb(path)`                              | Quick Look thumbnail PNG path, cached; newest request first                                                                     |
 | `open(path)`, `reveal(path)`, `copy(text)` | default app, Finder, clipboard                                                                                                  |
@@ -113,8 +113,9 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
       "reclaimable": 5169152,
     },
   ],
-  "ui": {/* the app's settings for this scan */},
+  "ui": {/* the app's settings: as scanned, then sort, thr and sure as last set */},
   "ticks": { "/abs/y.mp4": true }, // added by the app
+  "folds": { "all": false, "flip": [3, 7] }, // added by the app: group numbers folded away from "all"
 }
 ```
 

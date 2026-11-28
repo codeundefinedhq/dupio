@@ -1303,8 +1303,10 @@
 
       function show(rep, msg) {
         report = rep
-        foldAll = false
-        folds = new Set()
+        // saved folds by group number: the report keeps its group order (see the plan)
+        const sf = rep?.folds
+        foldAll = sf?.all === true
+        folds = new Set((Array.isArray(sf?.flip) ? sf.flip : []).filter((gi) => Number.isInteger(gi) && gi >= 0 && gi < rep.groups.length))
         foldLabel()
         if (report) autoZoom(report.groups.reduce((n, g) => n + nFiles(g), 0))
         if (!report) {
@@ -1550,7 +1552,10 @@
         if (!b) return
         $("sort").value = b.dataset.s
         syncSort()
-        if (report) render(false)
+        if (report) {
+          render(false)
+          saveChoices()
+        }
       })
       function render(retick) {
         syncSort()
@@ -1702,19 +1707,22 @@
           if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
         })
         syncTiles()
-        saveTicks()
+        saveChoices()
       }
 
-      // ticks are saved with the results (by path) shortly after each change, and
-      // put back when the results are loaded again
+      // what the user chose is saved with the results shortly after each change and put
+      // back when they are loaded again: ticks by path, folded groups, the view settings
+      const VIEW = ["sort", "thr", "sure"]
       let saveT
-      function saveTicks() {
+      function saveChoices() {
         clearTimeout(saveT)
         saveT = setTimeout(() => {
           if (!report) return
-          const o = {}
-          eachFile((g, gi, fi, f) => (o[f.path] = !!ticks.get(key(gi, fi))))
-          api.saveTicks(o)
+          const ticked = {},
+            view = {}
+          eachFile((g, gi, fi, f) => (ticked[f.path] = !!ticks.get(key(gi, fi))))
+          VIEW.forEach((id) => (view[id] = $(id).value))
+          api.saveChoices({ ticks: ticked, view, folds: { all: foldAll, flip: [...folds] } })
         }, 400)
       }
       function restoreTicks(saved) {
@@ -1817,20 +1825,20 @@
         const sec = document.querySelector(`.g[data-g="${gi}"]`)
         if (sec) sec.querySelectorAll(".rm").forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f))))
         syncTiles()
-        saveTicks()
+        saveChoices()
       }
 
       $("thr").onchange = $("sure").onchange = () => {
         if (report) {
           render(true)
-          saveTicks()
+          saveChoices()
         }
       }
       $("sort").onchange = () => report && render(false)
       $("autotick").onclick = () => {
         if (report) {
           autoTick()
-          saveTicks()
+          saveChoices()
         }
       }
       $("tickall").onclick = () => report && setAll(true)
@@ -1842,6 +1850,7 @@
         // redrawn rather than toggled: groups off screen remember their old height,
         // which would leave the scrollbar the wrong length
         render(false)
+        saveChoices()
       }
       // tile size from the zoom slider; once moved it is remembered, otherwise
       // results with more than SMALL_AT files start at the smallest size
@@ -1995,6 +2004,7 @@
           const sec = e.target.closest(".g"),
             gi = +sec.dataset.g
           folds.has(gi) ? folds.delete(gi) : folds.add(gi)
+          saveChoices()
           return setFold(sec, gi)
         }
         if (ga) {

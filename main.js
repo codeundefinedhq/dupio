@@ -215,13 +215,15 @@ ipcMain.handle("saved", async (_e, root) => {
   }
 })
 
-// ticks the user set, saved into dedupe-report.json as {path: ticked}
-ipcMain.handle("saveTicks", (_e, ticks) => {
+// what the user chose, saved into dedupe-report.json: ticks as {path: ticked},
+// folded groups, and the view settings over those the scan was run with
+ipcMain.handle("saveChoices", (_e, { ticks, view, folds }) => {
   if (!scanned) return
-  scanned.report.ticks = ticks
+  const r = scanned.report
+  Object.assign(r, { ticks, folds, ui: { ...r.ui, ...view } })
   try {
-    writeJson(path.join(scanned.root, "dedupe-report.json"), scanned.report)
-  } catch {} // a read-only folder only loses the saved ticks
+    writeJson(path.join(scanned.root, "dedupe-report.json"), r)
+  } catch {} // a read-only folder only loses the saved choices
 })
 
 ipcMain.handle("reveal", (_e, p) => shell.showItemInFolder(p))
