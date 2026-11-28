@@ -113,6 +113,11 @@ def main():
                     help="with --clips, also find clips cropped or reframed from a longer video "
                          "(off-centre, 9:16, square), placed by their sound. Slower: both videos are "
                          "decoded for every clip the pictures did not place")
+    ap.add_argument("--deep-damage-check", action="store_true",
+                    help="decode every frame of each similar copy about to be kept when "
+                         "checking it for damage, not only the keyframes of h264/HEVC "
+                         "(MP4, MOV, MKV): finds damage between keyframes. Much slower "
+                         "(about 30x on those files); cached per file")
     ap.add_argument("--clip-tolerance", type=float, default=CLIP_TOLERANCE,
                     metavar="SEC",
                     help=f"--clips: how far apart in time a clip's picture and the "

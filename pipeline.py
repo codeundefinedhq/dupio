@@ -13,7 +13,7 @@ def damage_check(args):
     """check(files) -> {path: reason} for lead() and find_clips, over --jobs."""
     def check(vs):
         try:
-            return verify.check(vs, fpcache.CACHE, args.jobs, progress)
+            return verify.check(vs, fpcache.CACHE, args.jobs, progress, args.deep_damage_check)
         except verify.Interrupted:
             raise KeyboardInterrupt
     return check

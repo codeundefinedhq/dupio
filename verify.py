@@ -38,6 +38,7 @@ RULES = __import__("hashlib").blake2b(
           CONCEAL.pattern, JOINED.pattern, KEYFRAME.pattern, "threads 1", "audio", "stream first GOP", "stream end 2")).encode(),
     digest_size=4).hexdigest()
 FIELD = f"damage-{RULES}"
+FIELD_DEEP = f"damage-deep-{RULES}"   # --deep-damage-check: every frame decoded
 _verdict = {}        # path -> reason or None: every file checked by this process
 _lock = threading.Lock()
 _cache = None
@@ -47,14 +48,15 @@ class Interrupted(Exception):
     """ffmpeg was stopped by a signal (Cancel): its silence proves nothing."""
 
 
-def command(v):
-    """The ffmpeg read for one fingerprinted file (`v` has path, and codec or image)."""
+def command(v, deep=False):
+    """The ffmpeg read for one fingerprinted file (`v` has path, and codec or image);
+    `deep` decodes every frame of h264/HEVC too, where damage between keyframes hides."""
     if v.get("image"):
         # no -map and no -vf: a HEIC's picture is a grid of streams that refuses -vf
         how, pick, level = SMALL, [], "level+warning"
     else:
         ext = os.path.splitext(v["path"])[1].lower()
-        how = KEYS_ONLY if v.get("codec") in PARSED and ext in LENGTH_PREFIXED else SMALL
+        how = KEYS_ONLY if v.get("codec") in PARSED and ext in LENGTH_PREFIXED and not deep else SMALL
         # showinfo logs each decoded keyframe (one info line each): see damage()
         # and the first soundtrack, decoded in full: damage there counts too
         pick, level = ["-map", "0:v:0", "-map", "0:a:0?", "-vf", r"select=eq(pict_type\,PICT_TYPE_I),showinfo"], "level+info"
@@ -123,7 +125,18 @@ def damage(cmd):
     return None, True
 
 
-def check(vs, cache, jobs, progress=None):
+def _cached(verdicts, ap, st, deep):
+    """The cached verdict that answers for this mode, or MISSING. A full decode's
+    verdict answers a keyframe check too; a keyframe check's only when it found damage."""
+    hit = verdicts.get(ap, FIELD_DEEP, st)
+    if hit is filecache.MISSING:
+        hit = verdicts.get(ap, FIELD, st)
+        if deep and hit is None:
+            return filecache.MISSING
+    return hit
+
+
+def check(vs, cache, jobs, progress=None, deep=False):
     """{path: reason} for every file of `vs` not proven sound, reading only the
     files with no cached verdict for their current state. Biggest first, so one
     long video does not finish alone at the end."""
@@ -136,7 +149,7 @@ def check(vs, cache, jobs, progress=None):
     for v in vs:
         ap = os.path.abspath(v["path"])
         st = states[ap] = filecache.state(ap)
-        hit = verdicts.get(ap, FIELD, st)
+        hit = _cached(verdicts, ap, st, deep)
         if st is None:
             _verdict[ap] = "not checked: the file could not be read"
         elif hit is not filecache.MISSING:
@@ -149,14 +162,15 @@ def check(vs, cache, jobs, progress=None):
 
         def one(v):
             ap = os.path.abspath(v["path"])
-            r, final = damage(command(v))
+            cmd = command(v, deep)
+            r, final = damage(cmd)
             with _lock:
                 done[0] += 1
                 if progress:
                     progress("Checking kept copies for damage", done[0], len(todo), v["path"])
                 _verdict[ap] = r
             if final:
-                verdicts.put(ap, FIELD, r, states[ap])
+                verdicts.put(ap, FIELD_DEEP if cmd != command(v) else FIELD, r, states[ap])
         try:
             with ThreadPoolExecutor(max_workers=min(jobs, len(todo))) as ex:
                 list(ex.map(one, todo))

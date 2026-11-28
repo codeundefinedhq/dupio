@@ -79,7 +79,7 @@ function applyTypes() {
   const t = $$(".on", $("types"))[0].dataset.t ?? ""
   const vid = t.includes("video"),
     img = t.includes("image")
-  ;["clips", "minvid", "vd"].forEach((id) => ($(id).disabled = !vid))
+  ;["clips", "minvid", "vd", "deepdamage"].forEach((id) => ($(id).disabled = !vid))
   ;["minimg", "id"].forEach((id) => ($(id).disabled = !img))
   $("minsize").disabled = !$("other").checked
   $("cropclips").disabled = !vid || !$("clips").checked
@@ -132,7 +132,7 @@ function setBusy(b: boolean) {
 }
 
 // the settings a scan used are saved with its results and restored on load
-const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "cropclips", "perf", "all", "thr", "sure", "sort"]
+const SETTINGS = ["minvid", "minimg", "minsize", "vd", "id", "sf", "other", "clips", "cropclips", "deepdamage", "perf", "all", "thr", "sure", "sort"]
 function getSettings() {
   const o: UiSettings = { types: $$(".on", $("types"))[0].dataset.t ?? "" }
   SETTINGS.forEach((id) => (o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value))
@@ -248,6 +248,7 @@ async function scan() {
   flags.push("--types", types)
   if ($("clips").checked && !$("clips").disabled) flags.push("--clips")
   if ($("cropclips").checked && !$("cropclips").disabled) flags.push("--cropped-clips")
+  if ($("deepdamage").checked && !$("deepdamage").disabled) flags.push("--deep-damage-check")
   if (!$("perf").checked) flags.push("--gentle")
   if ($("all").checked) flags.push("--all")
   clearLog()

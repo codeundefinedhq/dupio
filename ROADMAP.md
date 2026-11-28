@@ -24,7 +24,8 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | .ts recordings joined mid-stream match their stream copies and re-encodes                                                               | ✅     |
 | Partial overlaps (0–100 s and 50–150 s of one recording) listed together, both kept (with Find clips)                                   | ✅     |
 | Damage only in the soundtrack is caught (the first audio track is decoded too)                                                          | ✅     |
-| Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught                                          | ⬜     |
+| Damage hidden in h264/HEVC non-keyframes caught with `--deep-damage-check` (off by default: about 30x slower on those files)            | ✅     |
+| A WMV packet ASF drops silently is not caught                                                                                           | ⬜     |
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                                                               | ✅     |
 | Clips cut mid-scene or encoded with other keyframes (checked on frames decoded at exact times)                                          | ✅     |
 | Clips cropped evenly by up to about 30% (marked cropped, never auto-ticked)                                                             | ✅     |

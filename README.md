@@ -96,15 +96,16 @@ The app is written to `dist/Dedupe-darwin-x64/Dedupe.app`. Drag it to Applicatio
   <img alt="The Options panel: minimum file sizes, matching strictness, and switches for clips, cropped clips and hidden files" src="screenshots/options-light.png" />
 </picture>
 
-| Option                          | What it does                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **Skip small files**            | Ignore videos, images or other files under a size.                                               |
-| **Video / Image strictness**    | Lower numbers match only closer copies.                                                          |
-| **Same-folder copies**          | Which copy to keep when both sit in the same folder (for example the more readable name).        |
-| **High performance**            | Uses every core. Turn it off to keep the Mac responsive while it scans.                          |
-| **Find clips in longer videos** | Finds a short video cut out of a longer one. Slower: it reads every video's keyframes.           |
-| **Also find cropped clips**     | Finds clips cropped off-centre or re-cut to 9:16 or square, placed by their sound. Slower still. |
-| **Include hidden files**        | Also scans dotfiles, `.git` and `node_modules`.                                                  |
+| Option                           | What it does                                                                                              |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Skip small files**             | Ignore videos, images or other files under a size.                                                        |
+| **Video / Image strictness**     | Lower numbers match only closer copies.                                                                   |
+| **Same-folder copies**           | Which copy to keep when both sit in the same folder (for example the more readable name).                 |
+| **High performance**             | Uses every core. Turn it off to keep the Mac responsive while it scans.                                   |
+| **Find clips in longer videos**  | Finds a short video cut out of a longer one. Slower: it reads every video's keyframes.                    |
+| **Also find cropped clips**      | Finds clips cropped off-centre or re-cut to 9:16 or square, placed by their sound. Slower still.          |
+| **Check every frame for damage** | Decodes all of each video it would keep, not only its keyframes, to catch damage in between. Much slower. |
+| **Include hidden files**         | Also scans dotfiles, `.git` and `node_modules`.                                                           |
 
 ## Use it from the terminal
 
