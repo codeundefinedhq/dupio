@@ -647,8 +647,8 @@
       .acts .only {
         margin-left: auto;
       }
-      /* badges sit on the thumbnail's bottom corners, clear of the Keep/Trash pill,
-     so the details line below shows only the file's own facts */
+      /* chips sit on the thumbnail, clear of the Keep/Trash pill (top-left):
+     match top-right, diff bottom-left, the rest bottom-right */
       .tags {
         position: absolute;
         bottom: 8px;
@@ -664,11 +664,16 @@
         left: 8px;
         align-items: flex-start;
       }
+      .tags.top {
+        bottom: auto;
+        top: 8px;
+      }
       .tags .badge {
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
         cursor: default;
-        font-size: 10px;
-        padding: 0 6px;
+        font-size: 9.5px;
+        line-height: 15px;
+        padding: 0 5px;
       }
       .b-dist {
         background: rgba(0, 0, 0, 0.6);
@@ -682,6 +687,10 @@
       #out.compact .tags.left {
         right: auto;
         left: 5px;
+      }
+      #out.compact .tags.top {
+        bottom: auto;
+        top: 5px;
       }
       .pick {
         position: absolute;
@@ -901,8 +910,9 @@
         font-size: 10px;
       }
       #out.compact .badge {
-        font-size: 9.5px;
-        padding: 0 5px;
+        font-size: 9px;
+        line-height: 13px;
+        padding: 0 4px;
       }
       #out.compact .name {
         font-size: 11px;
@@ -1442,8 +1452,9 @@
         const extra = []
         // [text, tooltip]
         if (r && r.mirrored) extra.push(["mirrored", "A left-right flipped copy"])
-        if (r && r.clip_at)
-          extra.push([`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`, "Where this clip sits inside the longer video, in seconds"])
+        const clip = r?.clip_at
+          ? `<span class="badge b-dist" title="Where this clip sits inside the longer video, in seconds">clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s</span>`
+          : ""
         const info = exact ? human(g.size) : r ? r.info : g.keep_info
         const sound = r ? r.sound : null
         const snd = sound == null ? "" : `<span class="badge ${sound < +$("thr").value ? "b-low" : "b-ok"}">sound ${sound.toFixed(2)}</span> `
@@ -1460,11 +1471,12 @@
           : unchecked
             ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>'
             : ""
-        const cb = c == null ? "" : `<span class="badge b-conf ${c < 0.7 ? "lo" : ""}">match ${Math.round(c * 100)}%</span> `
+        const cb =
+          c == null ? "" : `<div class="tags top"><span class="badge b-conf ${c < 0.7 ? "lo" : ""}">match ${Math.round(c * 100)}%</span></div>`
         return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
     <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
       ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ""}${cb}${snd}</div>${dist}</div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}</div>${cb}${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
