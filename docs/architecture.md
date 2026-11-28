@@ -14,6 +14,7 @@ main.js           # Electron main process
 preload.js        # window.api bridge (contextBridge)
 index.html        # the whole UI: markup, <style>, <script>
 make-samples.sh   # builds samples/ with ffmpeg
+tools/bench.py    # short old-vs-new speed test on a cache slice (docs/performance.md)
 samples/          # test duplicates (git-ignored)
 screenshots/      # reference screenshots of the UI
 dist/             # npm run build output (git-ignored)

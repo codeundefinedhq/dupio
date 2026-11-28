@@ -1,0 +1,60 @@
+# Performance
+
+How the slow steps are made fast, and how to test a speed change.
+
+## Testing a speed change: short runs only
+
+- **About a minute per run, never more.** Compare old and new code on a small slice of real data, not on the whole library.
+- **Use `tools/bench.py`.** It takes a slice from the fingerprint cache, runs each stage with the old code (`--old`, default `HEAD`) and the new code in fresh processes, and prints the times and whether the results match:
+
+  ```bash
+  python3 tools/bench.py                    # every stage, working tree vs HEAD
+  python3 tools/bench.py sim clips          # only some stages
+  python3 tools/bench.py --size 2000 clips  # a smaller slice
+  ```
+
+  Stages: `sim` (matching similar videos), `clips`, `images`, `cache` (one save). The default slice is 3,000 videos and 12,000 images.
+
+- **`same result` must say `yes`** unless the change was meant to change results. A speedup that changes results is a bug.
+- The slice is a run of videos of neighbouring lengths, so real duplicate pairs stay together. A random sample would lose them.
+- Never run the old code on the full library to compare: the old clip step takes 20+ minutes there.
+
+## numpy: required
+
+`clipvote.py`, `vidmatch.py` and `imgmatch.py` do the heavy loops with numpy (2.0+, for `bitwise_count`). There is no plain-Python copy of them: a scan that would match similar videos or images without numpy stops before reading anything and prints the install command (`python3 -m pip install numpy` for the Python the app runs). Byte-for-byte scans and the Trash step don't need numpy.
+
+**Which Python the app runs**: `main.js` puts `/Library/Frameworks/Python.framework/Versions/Current/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited `PATH`. An app opened from Finder gets a bare `PATH`, where `python3` is macOS's own 3.9: slower, and without the user's packages.
+
+Rules the numpy code keeps so results match the original Python (`tools/bench.py --old origin/main`):
+
+- Same order as the loop wherever order decides a tie (votes, first sightings, the 8 offsets tried).
+- `np.round` rounds half to even, like `round()`.
+- Float compares near a threshold stay in Python when numpy's own maths could differ in the last bit (the image aspect test uses `math.log`).
+- No `np.unique` on big arrays: in numpy 2.5 it uses a hash table that took 8 s where sort-and-drop-repeats takes 0.1 s.
+
+## What makes each step fast
+
+| Step | How |
+|---|---|
+| Reading videos and images | `ffmpeg` over `--jobs` processes (every core) |
+| Matching similar videos | `--jobs` forked processes sharing the videos; numpy runs the 12-frame test on a whole window of candidates at once, and only pairs that pass get the full check |
+| Finding clips | `--jobs` forked processes sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays |
+| Matching similar images | numpy finds every hash-close pair at once, then grouping runs in order as before |
+| Cache saves | `json.dumps` (C encoder, ~5x faster than `json.dump`); no re-read of the ~200 MB file while no other scan has written it; saves every 30 s while reading, not every 50 files |
+| Exit | `os._exit` after flushing: freeing every fingerprint one by one took ~3 s after each scan and each Cancel |
+
+Parallel steps use processes only for sets of 2,000+ items: for fewer, starting workers costs more than it saves. Workers are forked so they share what the main process built; forking a big scan takes about a second.
+
+## Measured (16-core Mac, real cache)
+
+| Stage | Original | Now | Data |
+|---|---|---|---|
+| Matching similar videos | 67.8 s | 3.6 s | all 26,943 videos |
+| Finding clips | 18.2 s | 1.3 s | 3,000-video slice |
+| Matching similar images | 11.2 s | 4.3 s | all 51,203 images |
+| One cache save | 17.5 s | 3.3 s | 119k entries, 187 MB |
+| Cancel | 11 s; a second click hung | 0.3–2.5 s | mid-scan |
+
+## Cancel
+
+The app runs the scanner in its own process group and sends SIGINT to the whole group, so workers and `ffmpeg` stop too. The scanner ignores further SIGINTs while it saves the cache and exits. The app sends SIGKILL if the scanner is still running after 15 s. The cache file is written to a temp file and renamed, so a kill can't corrupt it. A Cancel during the cache load (one C call, ~3 s) takes effect when the load ends.
