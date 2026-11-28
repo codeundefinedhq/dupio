@@ -106,6 +106,7 @@ async function drive(wsUrl: string) {
     await sleep(250)
   }
   await step("scan", `$("root").value=${fix}; (async()=>{await scan(); return true})()`, 600)
+  if (!(await ev("report && report.groups.length"))) throw new Error(`the scan found nothing. The app's log:\n${await ev(`$("log").textContent`)}`)
   await step("click tile 0:1", `document.querySelector('.f[data-g="0"][data-f="1"] .meta').click()`)
   await step("group 1 Trash all", `document.querySelector('.g[data-g="1"] [data-ga="all"]').click()`)
   await step("group 1 Skip", `document.querySelector('.g[data-g="1"] [data-ga="none"]').click()`)
@@ -131,6 +132,8 @@ async function drive(wsUrl: string) {
   await step("Trash refused at the confirm", `(()=>{window.confirm=()=>false; $("del").click()})()`, 900)
   // what was chosen is saved into the report; reload the page and load that file
   const rp = path.join(FIX, "dedupe-report.json")
+  // no report means the scanner failed: say what it said, not only that a file is missing
+  if (!fs.existsSync(rp)) throw new Error(`the scan saved no report. The app's log:\n${await ev(`$("log").textContent`)}`)
   const saved = JSON.parse(fs.readFileSync(rp, "utf8"))
   out.push(
     "## saved choices",

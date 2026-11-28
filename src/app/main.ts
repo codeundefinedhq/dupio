@@ -7,10 +7,14 @@ import * as path from "path"
 
 const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "src", "scanner", "dedupe.py")
 // an app opened from Finder gets a bare PATH, where python3 is macOS's own old
-// 3.9 (slower, and without the packages installed for the user's Python): put
-// where the user's python3 and ffmpeg live first
-if (process.platform === "darwin")
-  process.env.PATH = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].join(":")
+// 3.9, without the user's packages: there, where their python3 and ffmpeg live goes
+// first. A PATH from a terminal already says which ones to use, so it stays first
+if (process.platform === "darwin") {
+  const usual = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+  const inherited = (process.env.PATH ?? "").split(":")
+  const bare = inherited.every((d) => ["", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].includes(d))
+  process.env.PATH = (bare ? [...usual, ...inherited] : [...inherited, ...usual]).join(":")
+}
 const WINDOWS = process.platform === "win32"
 const PYTHON = WINDOWS ? "python" : "python3" // the python.org installer adds no python3.exe
 process.env.PYTHONUTF8 = "1" // file names cross the pipes as UTF-8 on every system
