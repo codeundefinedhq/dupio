@@ -22,6 +22,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Fingerprint cache (`~/.cache/dedupe`)                                                                                                                                         | ✅     |
 | Damaged copies never kept while a sound copy exists; Damaged badge in the app                                                                                                 | ✅     |
 | A .ts recording joined mid-stream and its copies: frames at the same time are read at different moments (ffmpeg normalises their timestamps differently), so they don't match | ⬜     |
+| Partial overlaps (x 0–100 s, y 50–150 s) are not reported: neither is a copy or a clip of the other                                                                           | ⬜     |
 | Damage hidden in h264/HEVC non-keyframes, in a WMV packet ASF drops silently, or only in the soundtrack, is not caught                                                        | ⬜     |
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                                                                                                     | ✅     |
 | Trimmed copies whose keyframes are far apart on fast-changing footage                                                                                                         | 🟡     |
