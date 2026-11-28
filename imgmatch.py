@@ -19,16 +19,17 @@ def close_pairs(hashes, cuts, probes, maxd):
     for b in range(len(cuts) - 1):
         lo, width = np.uint64(cuts[b]), cuts[b + 1] - cuts[b]
         mask = np.uint64((1 << width) - 1)
-        key = (h[:, 0] >> lo) & mask                        # what is indexed
+        key = ((h[:, 0] >> lo) & mask).astype(np.int64)     # what is indexed
         order = np.argsort(key, kind="stable")
-        skey = key[order]
+        # a band is at most 16 bits: a table of every value's run in `order`
+        # finds them by lookup, where searchsorted took 2/3 of the time
+        count = np.bincount(key, minlength=1 << width)
+        first = np.cumsum(count) - count
         for side in (0, 1):                                  # both of i's hashes
-            q = (h[:, side] >> lo) & mask
+            q = ((h[:, side] >> lo) & mask).astype(np.int64)
             for m in probes[b]:
-                want = q ^ np.uint64(m)
-                s = np.searchsorted(skey, want, "left")
-                e = np.searchsorted(skey, want, "right")
-                ln = e - s
+                want = q ^ m
+                s, ln = first[want], count[want]
                 if not ln.any():
                     continue
                 i = np.repeat(np.arange(n), ln)
