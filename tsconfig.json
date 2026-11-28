@@ -1,14 +1,13 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
-    "noEmit": true,
     "strict": true,
     "target": "es2022",
+    "skipLibCheck": true,
+    "outDir": "out",
+    "rootDir": "src",
     "module": "commonjs",
     "lib": ["es2022", "dom"],
-    "types": ["node"],
-    "skipLibCheck": true
+    "types": ["node"]
   },
-  "include": ["main.js", "preload.js", "types.d.ts"]
+  "include": ["src/main.ts", "src/preload.ts", "types.d.ts"]
 }

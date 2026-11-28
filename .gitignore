@@ -8,3 +8,4 @@ dedupe-plan.json
 dedupe-report.json
 *.tmp
 scratch/
+out/

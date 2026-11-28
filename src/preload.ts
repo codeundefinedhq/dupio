@@ -1,6 +1,5 @@
-const { contextBridge, ipcRenderer } = require("electron")
-/** @type {Api} */
-const api = {
+import { contextBridge, ipcRenderer } from "electron"
+const api: Api = {
   pick: () => ipcRenderer.invoke("pick"),
   scan: (root, flags, settings) => ipcRenderer.invoke("scan", root, flags, settings),
   cancel: () => ipcRenderer.invoke("cancel"),

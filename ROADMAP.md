@@ -50,7 +50,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 
 ### Build
 
-| Feature                                                                                       | Status |
-| --------------------------------------------------------------------------------------------- | ------ |
-| `npm run build` packages `Dedupe.app`                                                         | ✅     |
-| `npm run typecheck`: Python (pyright), `main.js` / `preload.js` and the page's `app.js` (tsc) | ✅     |
+| Feature                                                                             | Status |
+| ----------------------------------------------------------------------------------- | ------ |
+| `npm run build` packages `Dedupe.app`                                               | ✅     |
+| The app in TypeScript (`src/`), type-checked with the Python by `npm run typecheck` | ✅     |

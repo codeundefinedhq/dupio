@@ -24,7 +24,7 @@ How the slow steps are made fast, and how to test a speed change.
 
 `clipvote.py`, `vidmatch.py` and `imgmatch.py` do the heavy loops with numpy (2.0+, for `bitwise_count`). There is no plain-Python copy of them: a scan that would match similar videos or images without numpy stops before reading anything and prints the install command (`python3 -m pip install numpy` for the Python the app runs). Byte-for-byte scans and the Trash step don't need numpy.
 
-**Which Python the app runs**: `main.js` puts `/Library/Frameworks/Python.framework/Versions/Current/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited `PATH`. An app opened from Finder gets a bare `PATH`, where `python3` is macOS's own 3.9: slower, and without the user's packages.
+**Which Python the app runs**: `src/main.ts` puts `/Library/Frameworks/Python.framework/Versions/Current/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited `PATH`. An app opened from Finder gets a bare `PATH`, where `python3` is macOS's own 3.9: slower, and without the user's packages.
 
 Rules the numpy code keeps so results match the original Python (`tools/bench.py --old origin/main`):
 

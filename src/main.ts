@@ -1,28 +1,26 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require("electron")
-const crypto = require("crypto")
-const { spawn, spawnSync } = require("child_process")
-const fs = require("fs")
-const path = require("path")
+import { spawn, spawnSync, type ChildProcess } from "child_process"
+import * as crypto from "crypto"
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
+import * as fs from "fs"
+import * as os from "os"
+import * as path from "path"
 
-const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "dedupe.py")
+const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "dedupe.py")
 // an app opened from Finder gets a bare PATH, where python3 is macOS's own old
 // 3.9 (slower, and without the packages installed for the user's Python): put
 // where the user's python3 and ffmpeg live first
 process.env.PATH = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH].join(":")
 const PLAN_FILE = "dedupe-plan.json"
-/** @type {Electron.BrowserWindow} set when the app is ready, before any IPC */
-let win
-/** @type {import("child_process").ChildProcess | null} */
-let proc = null
-/** @type {{ root: string, report: Report } | null} */
-let scanned = null
+// set when the app is ready, before any IPC
+let win: Electron.BrowserWindow
+let proc: ChildProcess | null = null
+let scanned: { root: string; report: Report } | null = null
 
-/**
- * @param {string[]} args
- * @param {(line: string) => void} onLog
- * @returns {Promise<{ code: number | null, signal: NodeJS.Signals | null, out: string, cancelled: boolean, last: string }>}
- */
-function run(args, onLog, nice = 0) {
+function run(
+  args: string[],
+  onLog: (line: string) => void,
+  nice = 0,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null; out: string; cancelled: boolean; last: string }> {
   return new Promise((resolve) => {
     let out = "",
       buf = "",
@@ -39,7 +37,7 @@ function run(args, onLog, nice = 0) {
     // no pid (python3 did not start): setPriority would lower the app itself
     if (nice && child.pid)
       try {
-        require("os").setPriority(child.pid, nice)
+        os.setPriority(child.pid, nice)
       } catch {}
     child.stdout.on("data", (d) => (out += d))
     child.stderr.on("data", (d) => {
@@ -75,12 +73,9 @@ function run(args, onLog, nice = 0) {
 // '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar. A
 // scan can print thousands of lines a second, so the window gets the latest
 // progress and the new log lines at most every 80 ms, not one message per line.
-/** @type {Progress | null} */
-let lastProgress = null
-/** @type {string[]} */
-let logBatch = []
-/** @type {NodeJS.Timeout | null} */
-let flushT = null
+let lastProgress: Progress | null = null
+let logBatch: string[] = []
+let flushT: NodeJS.Timeout | null = null
 function flush() {
   flushT = null
   if (!win || win.isDestroyed()) return
@@ -93,8 +88,7 @@ function flush() {
     logBatch = []
   }
 }
-/** @param {string} l */
-const log = (l) => {
+const log = (l: string) => {
   if (l.startsWith("@progress\t")) {
     const [, phase, n, total, file] = l.split("\t")
     lastProgress = { phase, n: +n, total: +total, file }
@@ -112,10 +106,8 @@ ipcMain.handle("pick", async () => {
 // Saved reports are brought up to what dedupe.py writes now. Each migration
 // says whether a report still lacks what it adds, and adds it; a report that
 // needs none loads as it is. Add one here whenever the report gains a field.
-/** @param {Report} report @returns {SimilarGroup[]} */
-const similar = (report) => report.groups.filter((g) => g.kind === "similar")
-/** @type {{ needs: (report: Report) => boolean, run: (report: Report) => void }[]} */
-const MIGRATIONS = [
+const similar = (report: Report): SimilarGroup[] => report.groups.filter((g) => g.kind === "similar")
+const MIGRATIONS: { needs: (report: Report) => boolean; run: (report: Report) => void }[] = [
   {
     // the kept copy's size, for sorting by largest file and the freed total
     needs: (report) => similar(report).some((g) => g.keep_size == null),
@@ -162,26 +154,23 @@ const MIGRATIONS = [
       }),
   },
 ]
-/** @param {Report} report */
-const pending = (report) => MIGRATIONS.filter((m) => m.needs(report))
-/** @param {string} file @param {unknown} data */
-function writeJson(file, data) {
+const pending = (report: Report) => MIGRATIONS.filter((m) => m.needs(report))
+function writeJson(file: string, data: unknown) {
   const tmp = file + ".tmp" // renamed into place: never a half-written file
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n")
   fs.renameSync(tmp, file)
 }
 
-ipcMain.handle("saved", async (_e, /** @type {string} */ root) => {
+ipcMain.handle("saved", async (_e, root: string) => {
   const rp = path.join(root, "dedupe-report.json"),
     pp = path.join(root, PLAN_FILE)
   if (!fs.existsSync(rp) || !fs.existsSync(pp)) return { none: true }
   const when = fs.statSync(rp).mtime.toLocaleString()
-  /** @type {Report} */
-  let report
+  let report: Report
   try {
     report = JSON.parse(fs.readFileSync(rp, "utf8"))
   } catch (e) {
-    return { error: "cannot read saved results: " + /** @type {Error} */ (e).message }
+    return { error: "cannot read saved results: " + (e as Error).message }
   }
   // an older report is offered as an update: migrated and saved over the old
   // file, never shown in its old form
@@ -221,7 +210,7 @@ ipcMain.handle("saved", async (_e, /** @type {string} */ root) => {
       writeJson(rp, report)
     }
     // files deleted or moved since the scan: their groups are shown but disabled
-    const paths = new Set()
+    const paths = new Set<string>()
     for (const g of report.groups) {
       for (const p of [g.keep].flat()) paths.add(p)
       for (const r of g.remove) paths.add(typeof r === "string" ? r : r.path)
@@ -230,13 +219,13 @@ ipcMain.handle("saved", async (_e, /** @type {string} */ root) => {
     scanned = { root, report }
     return { report, missing }
   } catch (e) {
-    return { error: "cannot read saved results: " + /** @type {Error} */ (e).message }
+    return { error: "cannot read saved results: " + (e as Error).message }
   }
 })
 
 // what the user chose, saved into dedupe-report.json: ticks as {path: ticked},
 // folded groups, and the view settings over those the scan was run with
-ipcMain.handle("saveChoices", (_e, /** @type {Choices} */ { ticks, view, folds }) => {
+ipcMain.handle("saveChoices", (_e, { ticks, view, folds }: Choices) => {
   if (!scanned) return
   const r = scanned.report
   Object.assign(r, { ticks, folds, ui: { ...r.ui, ...view } })
@@ -253,10 +242,8 @@ ipcMain.handle("copy", (_e, t) => clipboard.writeText(t))
 // Finder can preview. Cached by path+size+mtime; at most 4 run at once.
 const THUMBS = path.join(app.getPath("temp"), "dedupe-thumbs")
 let running = 0
-/** @type {(() => void)[]} */
-const waiting = []
-/** @returns {Promise<void>} */
-function slot() {
+const waiting: (() => void)[] = []
+function slot(): Promise<void> {
   return new Promise((r) => {
     if (running < 4) {
       running++
@@ -282,24 +269,22 @@ ipcMain.handle("thumb", async (_e, p) => {
   if (fs.existsSync(out)) return out
   await slot()
   try {
-    const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "ql-"))
-    await /** @type {Promise<void>} */ (
-      new Promise((r) => {
-        const q = spawn("qlmanage", ["-t", "-s", "360", "-o", dir, p], { stdio: "ignore" })
-        thumbJobs.add(q)
-        const t = setTimeout(() => q.kill(), 20000)
-        q.on("close", () => {
-          clearTimeout(t)
-          thumbJobs.delete(q)
-          r()
-        })
-        q.on("error", () => {
-          clearTimeout(t)
-          thumbJobs.delete(q)
-          r()
-        })
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ql-"))
+    await new Promise<void>((r) => {
+      const q = spawn("qlmanage", ["-t", "-s", "360", "-o", dir, p], { stdio: "ignore" })
+      thumbJobs.add(q)
+      const t = setTimeout(() => q.kill(), 20000)
+      q.on("close", () => {
+        clearTimeout(t)
+        thumbJobs.delete(q)
+        r()
       })
-    )
+      q.on("error", () => {
+        clearTimeout(t)
+        thumbJobs.delete(q)
+        r()
+      })
+    })
     const made = fs.readdirSync(dir).find((f) => f.endsWith(".png"))
     if (made) {
       fs.mkdirSync(THUMBS, { recursive: true })
@@ -316,14 +301,12 @@ ipcMain.handle("thumb", async (_e, p) => {
 // a second click does nothing; if it hasn't exited after a while, SIGKILL.
 // The cache is written to a temp file and renamed, so a kill can't corrupt it.
 let stopping = false
-/** @type {NodeJS.Timeout | null} */
-let killT = null
+let killT: NodeJS.Timeout | null = null
 function stop() {
   if (!proc || stopping) return
   stopping = true
   const pid = proc.pid
-  /** @param {NodeJS.Signals} sig */
-  const group = (sig) => {
+  const group = (sig: NodeJS.Signals) => {
     // never -0 or -undefined: kill(0) would signal the app's own group
     if (pid)
       try {
@@ -337,7 +320,7 @@ function stop() {
 }
 ipcMain.handle("cancel", stop)
 
-ipcMain.handle("scan", async (_e, /** @type {string} */ root, /** @type {string[]} */ flags, /** @type {UiSettings} */ settings) => {
+ipcMain.handle("scan", async (_e, root: string, flags: string[], settings: UiSettings) => {
   if (proc) return { error: "already running" }
   if (!fs.existsSync(DEDUPE)) return { error: "dedupe.py not found at " + DEDUPE }
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) return { error: "not a folder: " + root }
@@ -345,7 +328,7 @@ ipcMain.handle("scan", async (_e, /** @type {string} */ root, /** @type {string[
   // "--gentle" is the app's own flag: a quarter of the cores, 2 file readers, low priority
   const gentle = flags.includes("--gentle")
   flags = flags.filter((f) => f !== "--gentle")
-  if (gentle) flags.push("--jobs", String(Math.max(2, Math.floor(require("os").cpus().length / 4))), "--io-threads", "2")
+  if (gentle) flags.push("--jobs", String(Math.max(2, Math.floor(os.cpus().length / 4))), "--io-threads", "2")
   const r = await run([root, "-l", ...flags], log, gentle ? 10 : 0)
   if (r.cancelled) return { cancelled: true }
   if (r.signal || r.code) return { error: r.code === 1 && r.last ? r.last : `scan stopped (${r.signal || "exit " + r.code})` }
@@ -363,16 +346,16 @@ ipcMain.handle("scan", async (_e, /** @type {string} */ root, /** @type {string[
     scanned = { root, report }
     return { report }
   } catch (e) {
-    return { error: "bad JSON from dedupe.py: " + /** @type {Error} */ (e).message }
+    return { error: "bad JSON from dedupe.py: " + (e as Error).message }
   }
 })
 
-ipcMain.handle("delete", async (_e, /** @type {Record<number, Split>} */ choice) => {
+ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
   if (proc) return { error: "already running" }
   if (!scanned) return { error: "scan first" }
   const planPath = path.join(path.resolve(scanned.root), PLAN_FILE)
   // edited in Python: the plan's nanosecond mtimes don't survive JS numbers
-  const ed = spawnSync("python3", [path.join(__dirname, "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
+  const ed = spawnSync("python3", [path.join(__dirname, "..", "edit_plan.py"), planPath, String(scanned.report.groups.length)], {
     input: JSON.stringify(choice),
     encoding: "utf8",
   })
@@ -394,7 +377,7 @@ app.whenReady().then(() => {
   win.loadFile("index.html")
 })
 // quitting mid-thumbnail used to leave qlmanage running for hours
-const thumbJobs = new Set()
+const thumbJobs = new Set<ChildProcess>()
 app.on("window-all-closed", () => {
   stop()
   thumbJobs.forEach((q) => q.kill())
