@@ -26,6 +26,7 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 - Each clip is checked picture by picture at its offset, and rejected if it would also fit a clip-length away (footage too uniform to place).
 - A clip goes with the longest video it was found in that is being kept.
 - A clip with more than 1.1x the long video's pixels is **sharper**: it is listed in a `hold` group and nothing is suggested for removal.
+- Speed: clips are searched over `--jobs` forked processes (2,000+ videos), which share one index instead of copying it. `clipvote.py` (numpy) holds the index as flat arrays, each bucket sorted longest video first, and casts each clip's votes in bulk.
 - Gap: copies trimmed by more than about 3% but less than the clip rule (e.g. 57 s of a 60 s video) are caught by neither step.
 
 ## Choosing What to Keep (exact groups)

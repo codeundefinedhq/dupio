@@ -40,10 +40,11 @@ import time
 from collections import defaultdict
 
 try:        # numpy does the heavy loops of the similar-video and image steps
+    import clipvote
     import vidmatch
     NUMPY_MISSING = None
 except ImportError as e:
-    vidmatch = None
+    clipvote = vidmatch = None
     NUMPY_MISSING = str(e)
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
@@ -1577,7 +1578,104 @@ def group_images(imgs, maxd):
     return groups
 
 
-def find_clips(vids, maxd, tol):
+_CLIPS = None       # the clip search's shared state, inherited by forked workers
+
+
+def clip_index(vids):
+    """(keyframes, their times, lengths, numpy index) for the clip search.
+    The index is flat arrays, which forked workers share instead of copying:
+    a library's index passes 800 MB as Python tuples."""
+    tl = [[(t, h) for t, h in (v.get("kf") or []) if h is not None] for v in vids]
+    durs = [v["dur"] for v in vids]
+    return (tl, [[t for t, _ in x] for x in tl], durs,
+            clipvote.ClipIndex(tl, durs, BUCKET_CAP))
+
+
+def _clip_verify(a, b, off, mir):
+    """Mean distance if clip a's keyframes sit in video b at `off` seconds."""
+    import bisect
+    tl, ts, _, _, maxd, tol = _CLIPS
+    ok = total = 0
+    for t, h in tl[a]:
+        lo = bisect.bisect_left(ts[b], t + off - tol)
+        hi = bisect.bisect_right(ts[b], t + off + tol)
+        ds = [popcount(h[0] ^ tl[b][k][1][mir]) for k in range(lo, hi)]
+        if ds and min(ds) <= maxd:
+            ok += 1
+            total += min(ds)
+    n = len(tl[a])
+    return total / ok if n and ok >= MATCH * n else None
+
+
+def _clip_homes(ai):
+    """[(container, offset s, dist, mirrored)] for clip ai. Reads only the
+    shared state, so any process can run it for any clip."""
+    tl, ts, durs, index, maxd, tol = _CLIPS
+    x = tl[ai]
+    if durs[ai] < CLIP_MIN or len(x) < 3:
+        return []
+    if stillness([h for _, h in x]) < 2:
+        return []                       # one frozen picture: nothing to place
+    need = max(3, 0.2 * len(x))
+    longer = durs[ai] * 1.1 + 2         # a container must be clearly longer
+    tried, homes = [], []
+    for (bi, mir), offs in index.candidates(ai, longer, tol, need):
+        if len(tried) >= 8:
+            break
+        off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
+        if any(b == bi and m == mir and abs(o - off) <= 2 * tol
+               for b, o, m in tried):
+            continue
+        tried.append((bi, off, mir))
+        d = _clip_verify(ai, bi, off, mir)
+        if d is None:
+            continue
+        # A real clip sits at one place. If it also fits a clip-length or
+        # more away, the footage is too uniform to place (a still slide, a
+        # static camera), so it proves nothing -- leave it alone.
+        span = durs[ai]
+        far = [off + k * span for k in (-3, -2, -1, 1, 2, 3)
+               if 0 <= off + k * span and off + (k + 1) * span <= durs[bi]]
+        if any(_clip_verify(ai, bi, f, mir) is not None for f in far):
+            continue
+        homes.append((bi, off, d, bool(mir)))
+    return homes
+
+
+def _clip_chunk(rows):
+    return [(ai, _clip_homes(ai)) for ai in rows]
+
+
+def all_clip_homes(vids, jobs):
+    """{clip: homes} over `jobs` processes. Workers are forked so they share
+    the index already in memory; with spawn each would need its own copy."""
+    n, out = len(vids), {}
+    phase = "Finding clips inside longer videos"
+    if jobs <= 1 or n < 2000:
+        for ai in range(n):
+            progress(phase, ai + 1, n, vids[ai]["path"])
+            out[ai] = _clip_homes(ai)
+        return out
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
+    pool = ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                               mp_context=multiprocessing.get_context("fork"))
+    done = 0
+    try:
+        for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):
+            part = fut.result()
+            out.update(part)
+            done += len(part)
+            progress(phase, done, n, vids[part[-1][0]]["path"])
+    except BaseException:
+        stop_pool(pool)
+        raise
+    pool.shutdown()
+    return out
+
+
+def find_clips(vids, maxd, tol, jobs=1):
     """Videos that are a cut-out of a clearly longer one: [(container, [clips])].
 
     Every keyframe hash is indexed by four 16-bit bands; two pictures within a
@@ -1586,70 +1684,14 @@ def find_clips(vids, maxd, tol):
     verified picture by picture: each clip keyframe against the longer video's
     keyframes within `tol` seconds of where it should be, in both orientations.
     The two files' keyframes never have to sit at the same moment."""
-    import bisect
-    tl = [[(t, h) for t, h in (v.get("kf") or []) if h is not None] for v in vids]
-    ts = [[t for t, _ in x] for x in tl]
-    index = defaultdict(list)
-    for vi, x in enumerate(tl):
-        for t, h in x:
-            for band in range(4):
-                index[(band, (h[0] >> (16 * band)) & 0xFFFF)].append((vi, t))
-
-    def verify(a, b, off, mir):
-        ok = total = 0
-        for t, h in tl[a]:
-            lo = bisect.bisect_left(ts[b], t + off - tol)
-            hi = bisect.bisect_right(ts[b], t + off + tol)
-            ds = [popcount(h[0] ^ tl[b][k][1][mir]) for k in range(lo, hi)]
-            if ds and min(ds) <= maxd:
-                ok += 1
-                total += min(ds)
-        n = len(tl[a])
-        return total / ok if n and ok >= MATCH * n else None
-
-    contained = {}          # clip index -> [(container index, offset s, dist, mirrored)]
-    for ai, a in enumerate(vids):
-        progress("Finding clips inside longer videos", ai + 1, len(vids), a["path"])
-        x = tl[ai]
-        if a["dur"] < CLIP_MIN or len(x) < 3:
-            continue
-        if stillness([h for _, h in x]) < 2:
-            continue                    # one frozen picture: nothing to place
-        votes = defaultdict(list)       # (video, offset bin, mirrored) -> offsets
-        for t, h in x:
-            hit = {}
-            for mir in (0, 1):
-                for band in range(4):
-                    bucket = index.get((band, (h[mir] >> (16 * band)) & 0xFFFF))
-                    if not bucket or len(bucket) > BUCKET_CAP:
-                        continue
-                    for bi, tb in bucket:
-                        if bi != ai and vids[bi]["dur"] >= a["dur"] * 1.1 + 2:
-                            hit.setdefault((bi, round((tb - t) / tol), mir), tb - t)
-            for key, off in hit.items():
-                votes[key].append(off)
-        need = max(3, 0.2 * len(x))
-        tried = []
-        for (bi, _, mir), offs in sorted(votes.items(), key=lambda kv: -len(kv[1])):
-            if len(offs) < need or len(tried) >= 8:
-                break
-            off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
-            if any(b == bi and m == mir and abs(o - off) <= 2 * tol
-                   for b, o, m in tried):
-                continue
-            tried.append((bi, off, mir))
-            d = verify(ai, bi, off, mir)
-            if d is None:
-                continue
-            # A real clip sits at one place. If it also fits a clip-length or
-            # more away, the footage is too uniform to place (a still slide, a
-            # static camera), so it proves nothing -- leave it alone.
-            span = a["dur"]
-            far = [off + k * span for k in (-3, -2, -1, 1, 2, 3)
-                   if 0 <= off + k * span and off + (k + 1) * span <= vids[bi]["dur"]]
-            if any(verify(ai, bi, f, mir) is not None for f in far):
-                continue
-            contained.setdefault(ai, []).append((bi, off, d, bool(mir)))
+    global _CLIPS
+    _CLIPS = clip_index(vids) + (maxd, tol)
+    try:
+        homes = all_clip_homes(vids, jobs)
+        # in clip order, as workers finish in any order: ties below depend on it
+        contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}
+    finally:
+        _CLIPS = None                   # free the index before grouping
 
     # longest clips first, so a clip of a clip ends up attached to a video that
     # is being kept; a clip is only removed when its container stays
@@ -1809,7 +1851,7 @@ def video_select(vids, args, note):
         # video that is about to be removed
         survivors = [v for v in vids if v["path"] not in removed]
         found, held = find_clips(survivors, args.video_distance,
-                                      args.clip_tolerance)
+                                      args.clip_tolerance, args.jobs)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")

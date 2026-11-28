@@ -1,0 +1,84 @@
+"""Clip voting with numpy: each clip keyframe's bucket hits vote for a
+(video, offset bin, mirrored) key, one vote per keyframe per key, and the keys
+with enough votes come back most-voted first, ties in first-seen order.
+
+The index is CSR: every keyframe hash band (4 x 65536 keys) owns a slice of
+three flat arrays (video, time, video length), sorted longest video first.
+Flat arrays are also what forked workers can share without copying."""
+import numpy as np
+
+BANDS = 4
+KEYS = 1 << 16
+
+
+class ClipIndex:
+    def __init__(self, tl, durs, cap):
+        counts = [len(x) for x in tl]
+        n = sum(counts)
+        self.koff = np.concatenate(([0], np.cumsum(counts))).astype(np.int64)
+        self.kt = np.fromiter((t for x in tl for t, _ in x), np.float64, n)
+        self.kh = np.array([h for x in tl for _, h in x], dtype=np.uint64).reshape(n, 2)
+        durs = np.asarray(durs, np.float64)
+        vid = np.repeat(np.arange(len(tl), dtype=np.int32), counts)
+        # every keyframe goes in under each of its four 16-bit bands
+        keys = np.concatenate([b * KEYS + ((self.kh[:, 0] >> np.uint64(16 * b))
+                                           & np.uint64(0xFFFF)).astype(np.int64)
+                               for b in range(BANDS)])
+        ev, et, pos = np.tile(vid, BANDS), np.tile(self.kt, BANDS), np.tile(np.arange(n), BANDS)
+        # by key, then longest video first, then the order the loop adds them in
+        order = np.lexsort((pos, -durs[ev], keys))
+        keys, self.ev, self.et = keys[order], ev[order], et[order]
+        self.ed = durs[self.ev]
+        size = np.bincount(keys, minlength=BANDS * KEYS)
+        self.start = np.concatenate(([0], np.cumsum(size)[:-1]))
+        self.end = self.start + size
+        common = size > cap                 # too common a pattern to mean anything
+        self.end[common] = self.start[common]
+        self.shift = np.arange(BANDS, dtype=np.uint64) * np.uint64(16)
+        self.band = np.arange(BANDS, dtype=np.int64) * KEYS
+
+    def candidates(self, ai, longer, tol, need):
+        """[((video, mirrored), [offsets])] with at least `need` votes, most
+        votes first, ties in the order the loop first saw them."""
+        a, b = self.koff[ai], self.koff[ai + 1]
+        t = self.kt[a:b]
+        # probe keys in the loop's order: keyframe, then mirrored, then band
+        pk = (((self.kh[a:b, :, None] >> self.shift) & np.uint64(0xFFFF)).astype(np.int64)
+              + self.band).reshape(-1)
+        s, ln = self.start[pk], self.end[pk] - self.start[pk]
+        total = int(ln.sum())
+        if total == 0:
+            return []
+        probe = np.repeat(np.arange(len(pk)), ln)
+        idx = np.arange(total) - np.repeat(np.cumsum(ln) - ln, ln) + np.repeat(s, ln)
+        keep = self.ed[idx] >= longer           # the loop stops at the first shorter one
+        idx, probe = idx[keep], probe[keep]
+        if len(idx) == 0:
+            return []
+        q, mir = probe // (2 * BANDS), (probe // BANDS) % 2
+        off = self.et[idx] - t[q]
+        vbin = np.round(off / tol).astype(np.int64)   # half to even, like round()
+        vote = ((self.ev[idx].astype(np.int64) * 2 + mir) << 32) + (vbin + (1 << 31))
+        pos = np.arange(len(idx))
+        # one vote per keyframe per (video, offset bin, mirrored): its first hit
+        o = np.lexsort((pos, vote, q))
+        first = np.ones(len(o), bool)
+        first[1:] = (q[o][1:] != q[o][:-1]) | (vote[o][1:] != vote[o][:-1])
+        rows = o[first]
+        # group the votes by key, each key's offsets in keyframe order
+        g = rows[np.lexsort((q[rows], vote[rows]))]
+        gv = vote[g]
+        cut = np.flatnonzero(np.diff(gv)) + 1
+        starts = np.concatenate(([0], cut))
+        count = np.diff(np.concatenate((starts, [len(g)])))
+        strong = np.flatnonzero(count >= need)
+        if len(strong) == 0:
+            return []
+        seen = np.minimum.reduceat(pos[g], starts)[strong]    # first sighting
+        strong = strong[np.lexsort((seen, -count[strong]))]
+        out = []
+        for k in strong:
+            key = int(gv[starts[k]])
+            offs = off[g[starts[k]:starts[k] + count[k]]].tolist()
+            out.append(((key >> 33, (key >> 32) & 1), offs))
+        return out
