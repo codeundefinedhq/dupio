@@ -62,8 +62,11 @@ python3 -m pip install numpy
 **Linux** (Ubuntu or Debian; get Node.js from [nodejs.org](https://nodejs.org)):
 
 ```bash
-sudo apt install python3 python3-numpy ffmpeg libglib2.0-bin
+sudo apt install python3 python3-pip ffmpeg libglib2.0-bin
+python3 -m pip install --user --break-system-packages "numpy>=2"
 ```
+
+The distribution's own `python3-numpy` can be version 1, which is too old.
 
 **Windows**, in PowerShell (tick "Add python.exe to PATH" if the installer asks):
 
