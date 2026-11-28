@@ -36,6 +36,11 @@ EXPECT = {
         "o6_vertical_9x16.mp4": ("long.mp4", 6, False),
         "o7_square.mp4": ("long.mp4", 100, False),
     },
+    # the whole video re-cut to another shape: as long as the original
+    "clipset-reframe": {
+        "r1_reel_9x16.mp4": ("long.mp4", 0, False),
+        "r2_square.mp4": ("long.mp4", 0, False),
+    },
 }
 
 

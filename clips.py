@@ -298,7 +298,9 @@ def sound_clip_homes(vids, homes, stand_in, jobs):
     if not lone:
         return {}
     index = soundclip.SoundIndex([v.get("snd") for v in vids], durs)
-    tasks = [(ai, bi, off) for ai in lone for bi, off in index.locate(ai, durs[ai] + CLIP_EXTRA)]
+    # a partner as long as the clip counts too: a whole video re-cut to 9:16 or
+    # square is a crop of all of it, which the similar step (whole frames) misses
+    tasks = [(ai, bi, off) for ai in lone for bi, off in index.locate(ai, durs[ai] - CLIP_EXTRA, CLIP_EXTRA)]
     if not tasks:
         return {}
     cache = filecache.FileCache(fpcache.CACHE, "soundchecks")

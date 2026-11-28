@@ -83,9 +83,10 @@ class SoundIndex:
         self.start = np.concatenate(([0], np.cumsum(size)[:-1]))
         self.end = np.where(size > CAP, self.start, self.start + size)
 
-    def locate(self, ai, longer):
+    def locate(self, ai, longer, slack):
         """[(video, offset s)] where clip ai's sound sits inside a video at least
-        `longer` s long, best correlation first, at most TRIES."""
+        `longer` s long, running at most `slack` s past its end, best correlation
+        first, at most TRIES."""
         if self.tl[ai] is None:
             return []
         k, unsure = _keys(self.tl[ai])
@@ -113,7 +114,7 @@ class SoundIndex:
         out = []
         for i in np.flatnonzero(votes >= VOTES):
             b, o = int(pair[0, i]), int(pair[1, i]) * 2
-            c, lag = self._corr(ai, b, o)
+            c, lag = self._corr(ai, b, o, round(slack * HZ))
             if c >= CORR:
                 out.append((c, b, (o + lag) / HZ))
         out.sort(key=lambda x: -x[0])
@@ -124,15 +125,15 @@ class SoundIndex:
                 best.append((b, o))
         return best[:TRIES]
 
-    def _corr(self, a, b, off):
+    def _corr(self, a, b, off, over):
         """(best correlation, lag) of a's timeline against b's from `off` samples,
-        the clip wholly inside b."""
+        the clip inside b but for `over` samples at its end."""
         ea = np.frombuffer(self.tl[a], np.uint8).astype(np.float64)
         eb = np.frombuffer(self.tl[b], np.uint8).astype(np.float64)
         best = (-1.0, 0)
         for lag in range(-2, 3):
             o = off + lag
-            if o < 0 or o + len(ea) > len(eb) + 2:
+            if o < 0 or o + len(ea) > len(eb) + over:
                 continue
             seg = eb[o:o + len(ea)]
             n = min(len(seg), len(ea))

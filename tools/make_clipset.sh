@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds scratch/clipset/ (clips of one 2 min video, cut the way they come) and
 # scratch/clipset-trim/ (a keeper trimmed shorter than the copy it replaces).
-# scratch/clipset-offcentre/ (crops away from the centre, found by their sound).
+# scratch/clipset-offcentre/ (crops away from the centre, found by their sound),
+# scratch/clipset-reframe/ (the whole video re-cut to 9:16 or square).
 # tools/verify_clips.py checks what the scanner finds in both.
 set -e
 cd "$(dirname "$0")/.."
@@ -9,7 +10,7 @@ cd "$(dirname "$0")/.."
 # between runs (random noise once made one clip come and go). Not gradients: its
 # seed=4 still gives other frames each run (ffmpeg 8.1)
 ff() { ffmpeg -v error -y -fflags +bitexact "${@:1:$#-1}" -flags +bitexact "${@: -1}"; }
-mkdir -p scratch/clipset scratch/clipset-trim scratch/clipset-offcentre
+mkdir -p scratch/clipset scratch/clipset-trim scratch/clipset-offcentre scratch/clipset-reframe
 cd scratch/clipset
 # 20 scenes of 6 s from different sources, so it has scene cuts
 srcs=("testsrc2=size=1280x720:rate=25" "mandelbrot=size=1280x720:rate=25:start_scale=2" "cellauto=size=1280x720:rate=25:rule=30:seed=1"
@@ -57,4 +58,9 @@ wait
 # not clips of long.mp4: other footage with the same sound, and an off-centre crop whose sound was replaced
 ff -ss 40 -t 14 -i long.mp4 -f lavfi -i "testsrc2=size=1280x720:rate=25" -map 1:v -map 0:a -t 14 -c:v libx264 -c:a aac x1_same_sound_other_picture.mp4 &
 ff -ss 75 -t 14 -i long.mp4 -f lavfi -i "sine=f=440:d=14" -map 0:v -map 1:a -vf "crop=iw*0.9:ih*0.9:0:0,scale=1280:720" -c:v libx264 -c:a aac x2_crop_new_sound.mp4 &
+wait
+cd ../clipset-reframe
+cp ../clipset-offcentre/long.mp4 .
+ff -i long.mp4 -vf "crop=ih*9/16:ih:iw*0.3:0,scale=720:1280" -c:v libx264 -crf 26 -c:a aac r1_reel_9x16.mp4 &
+ff -i long.mp4 -vf "crop=ih:ih:iw*0.2:0,scale=720:720" -c:v libx264 -crf 26 -c:a aac r2_square.mp4 &
 wait
