@@ -324,7 +324,7 @@ function setBusy(b) {
   $('prog').hidden = !b;
   if (b) { $('pphase').textContent = 'Starting…'; $('pcount').textContent = ''; $('pfile').textContent = '';
            $('pfill').style.width = '0'; $('pfill').classList.add('indet'); }
-  $('scan').disabled = b; $('cancel').disabled = !b; $('cancel').hidden = !b; $('pick').disabled = b;
+  $('scan').disabled = b; $('cancel').disabled = !b; $('cancel').hidden = !b; $('cancel').textContent = 'Cancel'; $('pick').disabled = b;
   updateSum();
 }
 
@@ -370,7 +370,8 @@ async function chose(root) {
 }
 $('pick').onclick = async () => { const p = await api.pick(); if (p) { $('root').value = p; chose(p); } };
 $('root').addEventListener('change', () => chose($('root').value.trim()));
-$('cancel').onclick = () => api.cancel();
+// one click is enough: the button waits while the scan saves what it has
+$('cancel').onclick = () => { $('cancel').disabled = true; $('cancel').textContent = 'Stopping…'; api.cancel(); };
 
 function show(rep, msg) {
   report = rep; foldAll = false; folds = new Set(); foldLabel();
@@ -407,6 +408,7 @@ async function scan() {
   missing = new Set();
   const r = await api.scan(root, flags, getSettings());
   setBusy(false);
+  if (r.cancelled) { toast('Scan cancelled'); return; }
   if (r.error) { toast(r.error); return; }
   show(r.report, 'Scan finished.');
 }

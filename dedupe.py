@@ -1111,6 +1111,17 @@ def _worker_init():
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # the parent handles Ctrl-C
 
 
+def stop_pool(pool):
+    """Stop a process pool now, on Ctrl-C or Cancel. Further Ctrl-Cs are ignored
+    so the cleanup that follows (saving the cache) isn't cut off by a traceback,
+    and running workers are ended rather than waited for at exit."""
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for p in list((getattr(pool, "_processes", None) or {}).values()):
+        p.terminate()
+    pool.shutdown(wait=False, cancel_futures=True)
+
+
 def load_cache():
     try:
         with open(CACHE, encoding="utf-8") as f:
@@ -1325,7 +1336,7 @@ def fingerprint_all(root, args, note):
                 if n % 50 == 0:
                     save_cache(cache, changed)  # a killed scan resumes from here
         except KeyboardInterrupt:
-            pool.shutdown(wait=False, cancel_futures=True)
+            stop_pool(pool)
             save_cache(cache, changed)
             sys.stderr.write("\ninterrupted -- fingerprints so far are cached\n")
             raise
@@ -2197,7 +2208,16 @@ def main():
 
 
 if __name__ == "__main__":
+    code = 0
     try:
         main()
     except KeyboardInterrupt:
-        sys.exit(130)
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_IGN)    # a second Ctrl-C: still exit quietly
+        code = 130
+    # Exit without freeing every fingerprint one by one: for a big library that
+    # teardown alone takes seconds, after a scan or a Cancel. Everything that
+    # needs saving is written and closed by now.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

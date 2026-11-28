@@ -16,7 +16,9 @@ let win, proc = null, scanned = null; // scanned = {root, report}
 function run(args, onLog, nice = 0) {
   return new Promise((resolve) => {
     let out = '', buf = '';
-    proc = spawn('python3', ['-u', DEDUPE, ...args], {
+    // detached: its own process group, so Cancel reaches the worker processes
+    // and their ffmpeg runs too, not only the scanner itself
+    proc = spawn('python3', ['-u', DEDUPE, ...args], { detached: true,
       stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEDUPE_PROGRESS: '1' } });
     // gentle mode: lower priority; the worker processes it starts inherit it
     if (nice) try { require('os').setPriority(proc.pid, nice); } catch {}
@@ -32,8 +34,10 @@ function run(args, onLog, nice = 0) {
     proc.on('close', (code, signal) => {
       if (buf) onLog(buf);
       flush();
+      const cancelled = stopping;
+      clearTimeout(killT); killT = null; stopping = false;
       proc = null;
-      resolve({ code, signal, out });
+      resolve({ code, signal, out, cancelled });
     });
   });
 }
@@ -165,7 +169,18 @@ ipcMain.handle('thumb', async (_e, p) => {
   } finally { release(); }
 });
 
-ipcMain.handle('cancel', () => { if (proc) proc.kill('SIGINT'); });
+// Cancel: SIGINT to the whole group (the scanner saves its cache and exits);
+// a second click does nothing; if it hasn't exited after a while, SIGKILL.
+// The cache is written to a temp file and renamed, so a kill can't corrupt it.
+let stopping = false, killT = null;
+function stop() {
+  if (!proc || stopping) return;
+  stopping = true;
+  const group = (sig) => { try { process.kill(-proc.pid, sig); } catch {} };
+  group('SIGINT');
+  killT = setTimeout(() => { if (proc) group('SIGKILL'); }, 15000);
+}
+ipcMain.handle('cancel', stop);
 
 ipcMain.handle('scan', async (_e, root, flags, settings) => {
   if (proc) return { error: 'already running' };
@@ -178,6 +193,7 @@ ipcMain.handle('scan', async (_e, root, flags, settings) => {
   flags = flags.filter((f) => f !== '--gentle');
   if (gentle) flags.push('--jobs', String(Math.max(2, Math.floor(require('os').cpus().length / 4))), '--io-threads', '2');
   const r = await run([root, '-l', ...flags], log, gentle ? 10 : 0);
+  if (r.cancelled) return { cancelled: true };
   if (r.signal || r.code) return { error: `scan stopped (${r.signal || 'exit ' + r.code})` };
   if (!r.out.trim()) return { report: null };          // "no duplicates": no JSON, no plan
   try {
@@ -218,4 +234,4 @@ app.whenReady().then(() => {
   });
   win.loadFile('index.html');
 });
-app.on('window-all-closed', () => { if (proc) proc.kill('SIGINT'); app.quit(); });
+app.on('window-all-closed', () => { stop(); app.quit(); });

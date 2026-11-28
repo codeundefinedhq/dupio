@@ -43,7 +43,7 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
 | `pick()` | folder picker; resolves to a path or nothing |
 | `saved(root)` | `{none}`, `{fresh}`, `{report, missing}`, `{error}`, or `{}` when cancelled |
 | `scan(root, flags, settings)` | runs the scanner; resolves to the report |
-| `cancel()` | stops a running scan (SIGINT) |
+| `cancel()` | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
 | `saveTicks(ticks)` | stores `{path: ticked}` in the report |
 | `del(choice)` | `{groupIndex: {keep, remove}}` → plan → Trash |
 | `thumb(path)` | Quick Look thumbnail PNG path, cached; newest request first |
