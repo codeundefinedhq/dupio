@@ -63,11 +63,11 @@ python3 -m pip install numpy
 ### 2. Get Dupio
 
 ```bash
-git clone https://github.com/codeundefinedhq/dedupe.git
+git clone https://github.com/codeundefinedhq/dupio.git
 ```
 
 ```bash
-cd dedupe && npm install
+cd dupio && npm install
 ```
 
 ### 3. Open it

@@ -13,13 +13,13 @@
     "photos",
     "ffmpeg"
   ],
-  "homepage": "https://github.com/codeundefinedhq/dedupe#readme",
+  "homepage": "https://github.com/codeundefinedhq/dupio#readme",
   "bugs": {
-    "url": "https://github.com/codeundefinedhq/dedupe/issues"
+    "url": "https://github.com/codeundefinedhq/dupio/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/codeundefinedhq/dedupe.git"
+    "url": "https://github.com/codeundefinedhq/dupio.git"
   },
   "license": "Apache-2.0",
   "author": "codeundefined",
