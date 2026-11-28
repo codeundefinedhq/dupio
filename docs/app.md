@@ -14,7 +14,7 @@
 Never tick unless sure:
 
 - **Identical bytes**: always.
-- **Similar**: only when match ≥ the _Auto-tick match_ box (default 90%), sound ≥ the _sound_ box (default 0.8) when there is sound, not mirrored, and not a sharper clip.
+- **Similar**: only when match ≥ the _Auto-tick match_ box (default 90%), sound ≥ the _sound_ box (default 0.8) when there is sound, not mirrored, not a cropped clip (badge "cropped": its edges were cut off, maybe on purpose), and not a sharper clip.
 - **Kept copy not proven sound** (`keep_damage` set, or `keep_checked` false, as in a report from before the check): nothing in the group is ticked, and it shows Damaged or Not checked instead of Recommended. The scanner keeps such a copy only when no copy is proven sound. Fail safe: see docs/architecture.md. A damaged copy beside a sound keeper is ticked by the usual rule: trashing it loses nothing.
 - Every group keeps at least one copy; if the best copy is missing, the best one still there is kept.
 - **Tick all** ticks every suggested removal; it still leaves the keeper and every file in a keep-both group (a sharper clip, videos sharing footage) alone. **Untick all** clears everything.

@@ -48,11 +48,39 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 - The long video must be at least `CLIP_EXTRA` (0.5 s) longer; clips under 6 s (`CLIP_MIN`) are not looked for. This also finds trimmed copies, even ones within the similar step's 3% length window. That step samples at fixed positions, so a 1.5 s trim of a 60 s video shifts every sample and fails there. A trimmed copy shows as a clip (`clip at 0:02-1:00`).
 - Each clip is checked picture by picture at its offset, and rejected if it would also fit a clip-length away (footage too uniform to place).
 - **The exact-time check** (`exact_clip_checks()`, `_exact_distance()`, `frames_near()`). The keyframe check compares each clip keyframe with the long video's keyframes up to `--clip-tolerance` (5 s) away. That only works where both files have a keyframe at the same moment, usually a scene cut. A clip cut mid-scene, or encoded with other keyframes, fails it even when it is a plain copy. Such candidates (2 votes are enough to look) are judged on the long video decoded at exactly the clip's keyframe times, one frame either side, with up to 6 keyframes, at least 3 and 80% within the distance. At least 80% of the clip's keyframes must fall inside the long video, as in the keyframe check: a clip hanging off its end could pass on the few left over (8 s of a 30 s clip did). The keyframes chosen are those landing just after a keyframe of the long video, so each seek decodes almost nothing. Offsets tried: the voted ones, then ones that line one clip keyframe up with a nearby keyframe, up to 4. They run in order of how many clip keyframes land on a matching keyframe of the long video, so the right offset usually comes first; a match within 2 bits ends the search, otherwise the closest match wins. The far test (does it also fit a clip-length away) runs only on a match that could still win. Each ffmpeg run decodes with the cores the other pairs leave idle: frame threads give the same frames, and the slowest pair, not the total, sets how long the step takes. A thin vote never passes on keyframes alone: the loose keyframe check needs the full vote (3, or 20% of the clip's keyframes).
-- **Measured** on a 120 s video of 6 s scenes with 9 clips cut the way they come (mid-scene, small with sparse keyframes, dense keyframes, mirrored, letterboxed, colour-shifted, cropped, 9 s long, cut from a mirrored copy): 3 of 9 found before, 8 of 9 now. The first `--clips` scan of that set takes about 21 s; results are cached per pair of file states (`clipchecks.marshal`), and a rescan takes 0.2 s.
+- **Measured** on a 120 s video of 6 s scenes with 9 clips cut the way they come (mid-scene, small with sparse keyframes, dense keyframes, mirrored, letterboxed, colour-shifted, cropped, 9 s long, cut from a mirrored copy): 9 of 9 found (3 before the exact-time check, 8 before cropped clips). The first `--clips` scan of that set takes about 23 s; results are cached per pair of file states (`clipchecks.marshal`), and a rescan takes 0.2 s.
 - A clip goes with the longest video it was found in that is being kept. Copies the similar step removes are searched as long videos too, never as clips: a clip found only inside a removed copy (cut from a re-upload, say) belongs to that copy's keeper, with its mirroring corrected. A removed copy is decoded only for clips its keeper does not already hold, and a keeper is never taken as a clip of itself (a keeper trimmed shorter than the copy it replaces).
 - A clip that is the better copy of its part is **sharper** (`better_clip()`): more than 1.1x the long video's pixels, or the same picture size at over 1.5x its codec-adjusted bitrate (within 1.5x is encoder noise, as in `quality()`). It is listed in a `hold` group and nothing is suggested for removal.
 - Speed: clips are searched over `--jobs` forked processes (2,000+ videos), which share one index instead of copying it. `clipvote.py` (numpy) holds the index as flat arrays, each bucket sorted longest video first, and casts each clip's votes in bulk.
-- Limit: a clip that shares no keyframe moment with the long video and whose pictures differ by more than the voting bands allow (a 10% crop) gets no votes, so it is never checked. Trimmed copies are found only with `--clips` ("Find clips" in the app).
+- Limit: a clip that shares no keyframe moment with the long video and whose pictures differ by more than the voting bands allow gets no votes, so it is never checked. So does a clip with fewer than 3 keyframes. Trimmed copies are found only with `--clips` ("Find clips" in the app).
+
+### Cropped clips
+
+A clip cropped evenly (edges cut off, then scaled back up) is found, up to about a 20% crop, and marked `cropped`. The app never auto-ticks it: the crop may be the point of the copy.
+
+**Where it lives**: `picturehash.py` computes the hash of a frame and of the frame zoomed in (`inset()`, `ZOOMS`). `keyframes()` in `dedupe.py` stores the zoomed hashes with each keyframe, and `clip_index()` builds a second `clipvote.ClipIndex` over them. `_clip_finds()` votes against both. `_exact_distance()` picks the crop margin.
+
+```mermaid
+flowchart LR
+  K["keyframes(): hash + mirror + 3 zoomed hashes"] --> I1["ClipIndex: pictures"]
+  K --> I2["ClipIndex slots 2-4: zoomed pictures"]
+  C[clip's picture hashes] --> I1 & I2
+  I1 -- full vote --> V[keyframe check]
+  I1 -- thin vote --> E
+  V -- fails --> E["exact-time check: margins 0-7, one for the whole clip"]
+  I2 -- any vote --> E
+  E --> R["clip, cropped = margin > 0"]
+```
+
+Decisions:
+
+- **Zoom the long video, not the clip.** A crop is the long video zoomed in, and a clip can't be zoomed out: its edges are gone. So the index holds each keyframe zoomed in by 2, 4 and 6 of 64 px a side (6%, 12%, 19% of the picture), and the clip probes it with its plain hashes, mirrored too. The zoomed hashes are not mirrored: the zoom is centred, so the clip's mirror hash still matches.
+- **Why a ladder of 2 px**: a 10% crop is 10–14 bits from the uncropped frame, past what one 16-bit band survives. 1 px (1.6% a side) off the right zoom costs 2–6 bits, and 3 px costs 6–16. Rungs 2 px apart are never more than 1 px off for crops from about 3% to 22%. Below that the plain index already matches.
+- **Zoomed votes never pass on keyframes.** The keyframe check takes any keyframe within 5 s. Zooming footage (a Mandelbrot render in `samples/`) passed it uncropped against unrelated zooming footage. Zoomed votes go to the exact-time check only.
+- **One margin for the whole clip.** The exact-time check tries margins 0–7 on the decoded frames (`picturehash.MARGINS`). Each margin must pass on its own, and the smallest margin within 1 bit of the best wins. Noise then can't call an uncut clip cropped; a 5% crop matches at margin 0 and is not marked.
+- **Numpy hash**: `picturehash.hashes()` gives the same bits as the Python loop it replaced (1,484 frames, 4 crops) at 20x the speed. Each keyframe now costs four hashes, and the exact-time check needs 8 margins x 18 frames.
+- **Cost**: a keyframe timeline cached without zoomed hashes is read again (`timeline_for()`), so the first `--clips` scan after this re-reads every video's keyframes. The zoomed index holds 3 entries per keyframe; its bucket cap scales with that (`BUCKET_CAP` x 3).
+- **Measured** (`scratch/cropedge`, cuts of the 120 s test video): 5%, 10% mirrored, 12% at a smaller size and 20% are found. 30%, a 10% crop from one corner, and a cropped 14 s clip whose encoder gave it only 2 keyframes are missed. Unrelated footage cropped 10% is not matched. In near-still footage the place can be off by up to a second (0:41 for 0:40).
 
 ## Damaged files
 

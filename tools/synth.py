@@ -20,25 +20,25 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "scratch", "synth", "videos.json")
 
 
-def H():
-    return [R.getrandbits(63), R.getrandbits(63)]
+def H(n=2):
+    return [R.getrandbits(63) for _ in range(n)]
 
 
 def flip(h, k):
-    a, b = h
+    h = list(h)
     for _ in range(k):
-        a ^= 1 << R.randrange(63)
-        b ^= 1 << R.randrange(63)
-    return [a, b]
+        for i in range(len(h)):
+            h[i] ^= 1 << R.randrange(63)
+    return h
 
 
 def footage(dur):
     gap = R.choice((1.0, 2.0, 2.0, 4.0, 5.0, 10.0))
     t, out = 0.0, []
-    h = H()
+    h = H(5)            # a keyframe: picture, mirror image, three zooms
     while t < dur:
         # scenes: consecutive keyframes sometimes stay close
-        h = flip(h, R.randrange(2, 6)) if R.random() < 0.4 else H()
+        h = flip(h, R.randrange(2, 6)) if R.random() < 0.4 else H(5)
         out.append([round(t, 2), h])
         t += gap * R.uniform(0.8, 1.2)
     return out
@@ -69,7 +69,7 @@ def copy_of(v, kf):
     nk = [[round(t + R.uniform(-0.6, 0.6), 2), flip(h, R.randrange(0, 3))]
           for t, h in kf]
     if mir:
-        nk = [[t, [h[1], h[0]]] for t, h in nk]
+        nk = [[t, [h[1], h[0]] + h[2:]] for t, h in nk]
     return dict(video(d, nk, fr, v["static"], au)), nk
 
 

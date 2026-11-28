@@ -7,11 +7,21 @@ import numpy as np
 
 N = 32                 # the DCT input, after the crop
 FLAT = 8               # a frame whose brightness spans less than this is blank
+ZOOMS = (2, 4, 6)      # clip index: margins cut off each side, in 64ths of the frame
+MARGINS = range(ZOOMS[-1] + 2)   # exact-time check: every margin, one past the last indexed
 _COS = np.cos((2 * np.arange(N)[None, :] + 1) * np.arange(8)[:, None] * np.pi / (2 * N))
 # mirroring a picture left-right flips the sign of odd horizontal frequencies
 _MIRROR = np.where(np.arange(64) % 2 == 1, -1.0, 1.0)
 # the DC term (first bit) says only "how bright", so it is left out
 _WEIGHT = np.array([0] + [1 << (63 - i) for i in range(1, 64)], dtype=np.uint64)
+
+
+def inset(crop, m, grid):
+    """`crop` (top, bottom, left, right) with m/64 of the picture inside it cut
+    off each side: the same zoom whatever black bars the frame has."""
+    t, b, l, r = crop
+    dy, dx = round((grid - t - b) * m / 64), round((grid - l - r) * m / 64)
+    return (t + dy, b + dy, l + dx, r + dx)
 
 
 def _bits(coef):

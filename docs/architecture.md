@@ -10,7 +10,7 @@ edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
 clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a batch of videos at a time
 imgmatch.py       # image matching's candidate pairs with numpy, all at once
-picturehash.py    # the picture hash with numpy, a batch of frames at a time
+picturehash.py    # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time
 overlaps.py       # videos that share part of their footage (with --clips)
 leadin.py         # where a video's keyframes sit (lead-in, all of them), from the MP4 header or ffprobe
 verify.py         # damage check for the copy a similar group keeps
@@ -100,6 +100,7 @@ The user can still choose: picking a copy by number in the terminal, or ticking 
           "path": "/abs/y.mp4",
           "distance": 2.3,
           "mirrored": false,
+          "cropped": false, // a clip that shows less of the picture than the long video
           "sharper": false,
           "shared": null, // or [start, end]: the stretch of the first video this one also holds
           "clip_at": [5.0, 20.0],

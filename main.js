@@ -132,6 +132,11 @@ const MIGRATIONS = [
       }),
   },
   {
+    // cropped clips: older scans never found one, so nothing in them is one
+    needs: (report) => similar(report).some((g) => g.remove.some((r) => r.cropped == null)),
+    run: (report) => similar(report).forEach((g) => g.remove.forEach((r) => (r.cropped ??= false))),
+  },
+  {
     // shared footage: older scans never looked for it, so no group is a pair of that kind
     needs: (report) => similar(report).some((g) => g.overlap == null || g.remove.some((r) => r.shared === undefined)),
     run: (report) =>

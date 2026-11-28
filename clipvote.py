@@ -3,7 +3,8 @@
 with enough votes come back most-voted first, ties in first-seen order.
 
 The index is CSR: every keyframe hash band (4 x 65536 keys) owns a slice of
-two flat arrays (video, time), sorted longest video first.
+two flat arrays (video, time), sorted longest video first. Probes are always a
+keyframe's picture and mirror-image hashes; `slots` picks what is indexed.
 Flat arrays are also what forked workers can share without copying."""
 import numpy as np
 
@@ -12,12 +13,15 @@ KEYS = 1 << 16
 
 
 class ClipIndex:
-    def __init__(self, tl, durs, cap):
+    def __init__(self, tl, durs, cap, slots=(0,)):
         counts = [len(x) for x in tl]
         n = sum(counts)
         self.koff = np.concatenate(([0], np.cumsum(counts))).astype(np.int64)
         self.kt = np.fromiter((t for x in tl for t, _ in x), np.float64, n)
-        self.kh = np.array([h for x in tl for _, h in x], dtype=np.uint64).reshape(n, 2)
+        self.kh = np.array([h[:2] for x in tl for _, h in x], dtype=np.uint64).reshape(n, 2)
+        # a slot's hash is None where that zoom of the frame was blank: not indexed
+        slot = np.array([[h[k] if h[k] is not None else -1 for k in slots] for x in tl for _, h in x],
+                        dtype=np.int64).reshape(n, len(slots))
         self.dur = durs = np.asarray(durs, np.float64)
         vid = np.repeat(np.arange(len(tl), dtype=np.int32), counts)
         # by key, then longest video first, then the order the loop adds them in:
@@ -26,16 +30,24 @@ class ClipIndex:
         by_len = np.argsort(-durs, kind="stable")
         lo, hi = self.koff[by_len], self.koff[by_len + 1]
         seq = np.repeat(lo - np.concatenate(([0], np.cumsum(hi - lo)[:-1])), hi - lo) + np.arange(n)
+        keep = [seq[slot[seq, k] >= 0] for k in range(len(slots))]
+        each = np.concatenate(keep)
+        vals = np.concatenate([slot[x, k] for k, x in enumerate(keep)]).astype(np.uint64)
+        if len(slots) > 1:              # longest video first in a bucket, whatever the slot
+            pos = np.empty(n, np.int64)
+            pos[seq] = np.arange(n)
+            o = np.argsort(pos[each], kind="stable")
+            each, vals = each[o], vals[o]
         order, size = [], []
         for b in range(BANDS):          # every keyframe goes in under each band
-            band = ((self.kh[seq, 0] >> np.uint64(16 * b)) & np.uint64(0xFFFF)).astype(np.uint16)
-            order.append(seq[np.argsort(band, kind="stable")])
+            band = ((vals >> np.uint64(16 * b)) & np.uint64(0xFFFF)).astype(np.uint16)
+            order.append(each[np.argsort(band, kind="stable")])
             size.append(np.bincount(band, minlength=KEYS))
         order, size = np.concatenate(order), np.concatenate(size)
         self.ev, self.et = vid[order], self.kt[order]
         self.start = np.concatenate(([0], np.cumsum(size)[:-1]))
         self.end = self.start + size
-        common = size > cap                 # too common a pattern to mean anything
+        common = size > cap * len(slots)    # too common a pattern to mean anything
         self.end[common] = self.start[common]
         self.shift = np.arange(BANDS, dtype=np.uint64) * np.uint64(16)
         self.band = np.arange(BANDS, dtype=np.int64) * KEYS

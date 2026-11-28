@@ -846,12 +846,12 @@ IMAGE_ASPECT = 0.05    # log-ratio two aspect ratios may differ: resizes, not cr
 IMAGE_COST = {".heic": 0.5, ".heif": 0.5, ".avif": 0.45, ".webp": 0.75,
               ".png": 2.0, ".gif": 2.0, ".tif": 3.0, ".tiff": 3.0, ".bmp": 6.0}
 FULL_STEP = 2.0        # --clips, sparse keyframes: one picture per this many seconds
-KF_GAP_OLD = 10.0      # the fixed gap cached timelines without "kf_gap" were read at
 CLIP_MIN = 6.0         # --clips: shortest clip looked for, in seconds
 CLIP_EXACT_MIN = 3     # --clips: frames compared at exact times needed to judge a clip
 EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
 EXACT_SLACK = (-0.05, 0.0, 0.05)   # --clips: one frame either side of each exact time
 EXACT_KEYS = 6         # --clips: clip keyframes compared at exact times, spread over it
+ZOOM_KEYS = 2          # --clips: zoomed-in votes (video, mirrored) sent to the exact-time check per clip
 EXACT_GOOD = 2.0       # --clips: mean bits at which an offset is taken without trying the rest
 CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
 BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
@@ -1185,7 +1185,9 @@ def kf_max_gap(tol):
 
 
 def keyframes(path, threads, gap, dur):
-    """([[time, hash], ...], read in full?) for --clips, `dur` the fingerprint's length. Only keyframes are
+    """([[time, hash], ...], read in full?) for --clips, `dur` the fingerprint's length.
+    A hash is [picture, mirror image, then the picture zoomed in by each of
+    picturehash.ZOOMS]. Only keyframes are
     decoded (-skip_frame nokey), so nothing between them is rebuilt. All-intra
     videos are thinned to one per CLIP_SPACING seconds. A video whose keyframes
     are further apart than `gap` on average is read in full instead (slow, but
@@ -1204,28 +1206,27 @@ def keyframes(path, threads, gap, dur):
     if not pairs:
         return None, full
     crop = bars([px for _, px in pairs][::max(1, len(pairs) // 40)])
-    out = [[round(t, 2), h] for (t, _), h in zip(pairs, picturehash.hashes([px for _, px in pairs], crop))
-           if h is not None]
+    px = [px for _, px in pairs]
+    zooms = [[z and z[0] for z in picturehash.hashes(px, picturehash.inset(crop, m, GRID))]
+             for m in picturehash.ZOOMS]
+    out = [[round(t, 2), h + [z[i] for z in zooms]]
+           for i, ((t, _), h) in enumerate(zip(pairs, picturehash.hashes(px, crop))) if h is not None]
     return out or None, full
 
 
 def timeline_for(entry, gap):
     """The cached keyframe timeline, False if it must be read, None if reading
     failed before (reading again won't help). A keyframes-only timeline accepted
-    at a wider gap than `gap` may be too sparse now, so it is read again. A
-    1-per-second timeline from an older version of this script is reused as is."""
-    if not entry:
+    at a wider gap than `gap` may be too sparse now, so it is read again, and so
+    is one whose hashes lack the zoomed-in ones (cropped clips go unfound without)."""
+    if not entry or "kf" not in entry:
         return False
-    if "kf" in entry:
-        if not entry.get("kf_full") and entry.get("kf_gap", KF_GAP_OLD) > gap:
-            return False
-        return entry["kf"]
-    old, step = entry.get("dense", False), entry.get("dense_iv", 1.0)
-    if old is False or step > 2:
+    kf = entry["kf"]
+    if kf and len(kf[0][1]) < 2 + len(picturehash.ZOOMS):
         return False
-    if old is None:
-        return None
-    return [[round(i * step, 2), h] for i, h in enumerate(old) if h is not None]
+    if not entry.get("kf_full") and entry.get("kf_gap", math.inf) > gap:
+        return False
+    return kf
 
 
 def _fingerprint_job(task):
@@ -1807,13 +1808,14 @@ _CLIP_SKIP = None   # copies the similar step removes: containers only, never se
 
 
 def clip_index(vids):
-    """(keyframes, their times, lengths, numpy index) for the clip search.
-    The index is flat arrays, which forked workers share instead of copying:
-    a library's index passes 800 MB as Python tuples."""
+    """(keyframes, their times, lengths, (index, zoomed-in index)) for the clip
+    search. The index is flat arrays, which forked workers share instead of
+    copying: a library's index passes 800 MB as Python tuples."""
     tl = [[(t, h) for t, h in (v.get("kf") or []) if h is not None] for v in vids]
     durs = [v["dur"] for v in vids]
     return (tl, [[t for t, _ in x] for x in tl], durs,
-            clipvote.ClipIndex(tl, durs, BUCKET_CAP))
+            (clipvote.ClipIndex(tl, durs, BUCKET_CAP),
+             clipvote.ClipIndex(tl, durs, BUCKET_CAP, slots=range(2, 2 + len(picturehash.ZOOMS)))))
 
 
 def _clip_verify(a, b, off, mir):
@@ -1835,7 +1837,7 @@ def _clip_verify(a, b, off, mir):
 def _clip_finds(ai):
     """(homes, overlaps) of video ai, from one vote over the index. Reads only
     the shared state, so any process can run it for any video."""
-    tl, _, durs, index, _, tol = _CLIPS
+    tl, _, durs, (index, zoomed), _, tol = _CLIPS
     if ai in _CLIP_SKIP:
         return [], []
     x = tl[ai]
@@ -1849,8 +1851,12 @@ def _clip_finds(ai):
     # inside its 3% length window shifts every sample and is missed there
     longer = durs[ai] + CLIP_EXTRA
     votes = index.candidates(ai, tol, need, longer)
-    homes = _clip_homes(ai, [c for c in votes if len(c[1]) >= homes_need
-                             and durs[c[0][0]] >= longer])
+    plain = [c for c in votes if len(c[1]) >= homes_need and durs[c[0][0]] >= longer]
+    # a cropped clip matches the long video zoomed in, never as it is. Random 2-vote
+    # hits are 3x as common there, and each costs a decode: the best few only
+    cropped = [c for c in (zoomed.candidates(ai, tol, homes_need, longer) if homes_need < math.inf else [])
+               if durs[c[0][0]] >= longer and c[0] not in {k for k, _ in plain}][:ZOOM_KEYS]
+    homes = _clip_homes(ai, [(c, True) for c in plain] + [(c, False) for c in cropped])
     shared = overlaps.of(ai, _CLIPS, MATCH, popcount,
                          [c for c in votes if len(c[1]) >= over_need])
     return homes, shared
@@ -1879,9 +1885,9 @@ def frames_near(path, times, threads=1):
 
 
 def _exact_distance(a, b, off, mir, threads=1):
-    """Mean distance if clip a's keyframes match video b's frames decoded at exactly
-    their times + off (one ffmpeg run), else None. The keyframes checked are the
-    ones that land just after a keyframe of b: each seek then decodes almost nothing."""
+    """[mean distance, crop margin] if clip a's keyframes match video b's frames
+    decoded at exactly their times + off (one ffmpeg run) and cut in by one margin of
+    picturehash.MARGINS, else None. The keyframes checked land just after a keyframe of b."""
     tl, ts, durs, _, maxd, _ = _CLIPS
     paths, bars = _CLIP_FILES
     keys = [(t, h) for t, h in tl[a] if 0 <= t + off <= durs[b] - 0.05]
@@ -1895,17 +1901,26 @@ def _exact_distance(a, b, off, mir, threads=1):
         return t + off - (ts[b][k] if k >= 0 else 0.0)
     keys = sorted(sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS])
     near = frames_near(paths[b], [t + off for t, _ in keys], threads)
-    ds = []
-    for (_, h), trio in zip(keys, near):
-        hs = [popcount(h[0] ^ hb[mir]) for hb in picturehash.hashes(trio, bars[b]) if hb is not None]
-        if hs:
-            ds.append(min(hs))
-    close = [x for x in ds if x <= maxd]
-    return sum(close) / len(close) if len(ds) >= CLIP_EXACT_MIN and len(close) >= MATCH * len(keys) else None
+    flat = [px for trio in near for px in trio]
+    best = None
+    for m in picturehash.MARGINS:       # a crop is the same all through a clip: one margin
+        hb = picturehash.hashes(flat, picturehash.inset(bars[b], m, GRID))
+        ds = []
+        for i, (_, h) in enumerate(keys):
+            hs = [popcount(h[0] ^ x[mir]) for x in hb[i * len(EXACT_SLACK):(i + 1) * len(EXACT_SLACK)] if x]
+            if hs:
+                ds.append(min(hs))
+        close = [x for x in ds if x <= maxd]
+        if len(ds) >= CLIP_EXACT_MIN and len(close) >= MATCH * len(keys):
+            d = sum(close) / len(close)
+            # the least crop that fits: noise must not call an uncut clip cropped
+            if best is None or d < best[0] - 1:
+                best = [d, m]
+    return best
 
 
 def exact_clip_checks(pending, jobs):
-    """{(a, b, off, mir): distance or None} for clip candidates the keyframes
+    """{(a, b, off, mir): [distance, crop margin] or None} for clip candidates the keyframes
     could not settle, decoded at exact times over `jobs` threads and cached per
     pair of file states. Offsets for one clip and video are tried best lined-up
     first and stop at a near-perfect match. A match that also fits a clip-length
@@ -1922,7 +1937,8 @@ def exact_clip_checks(pending, jobs):
         sa, sb = filecache.state(paths[a]), filecache.state(paths[b])
         field = f"{os.path.abspath(paths[b])}|{sb}|{off:.2f}|{mir}"
         hit = cache.get(paths[a], field, sa)
-        if hit is filecache.MISSING:
+        if hit is filecache.MISSING or not (hit is None or isinstance(hit, list)):
+            # a bare distance has no crop margin: worked out again
             # the cores other pairs leave idle: frame threads decode the same
             # bytes, and a 720p check runs 3.7x faster on 8 of them
             hit = _exact_distance(a, b, off, mir, max(1, jobs // max(1, running[0])))
@@ -1952,11 +1968,11 @@ def exact_clip_checks(pending, jobs):
             seen = []
             for t in sorted(tasks, key=lined_up):
                 d = cached(*t)
-                if d is not None and d <= EXACT_GOOD and placed(*t):
+                if d is not None and d[0] <= EXACT_GOOD and placed(*t):
                     return {t: d}       # a near-perfect match: the right offset
-                if d is not None and d > EXACT_GOOD:
+                if d is not None and d[0] > EXACT_GOOD:
                     seen.append((d, t))
-            for d, t in sorted(seen, key=lambda x: x[0]):
+            for d, t in sorted(seen, key=lambda x: x[0][0]):
                 if placed(*t):
                     return {t: d}
             return {}
@@ -1977,19 +1993,21 @@ def exact_clip_checks(pending, jobs):
 
 
 def _clip_homes(ai, votes):
-    """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes.
-    A dist of None marks an offset left to exact_clip_checks()."""
+    """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes,
+    each with whether keyframes may settle it. A dist of None marks an offset left
+    to exact_clip_checks()."""
     tl, ts, durs, _, _, tol = _CLIPS
     tried, sent, homes = [], set(), []
-    for (bi, mir), offs in votes:
+    for ((bi, mir), offs), plain in votes:
         if len(tried) >= 8:
             break
         off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
         if any(b == bi and m == mir and abs(o - off) <= 2 * tol for b, o, m in tried):
             continue
         # keyframe-only evidence is loose (any keyframe within `tol`), so it needs
-        # the full vote; a thinner vote goes straight to the exact-time check
-        d = _clip_verify(ai, bi, off, mir) if len(offs) >= max(3, 0.2 * len(tl[ai])) else None
+        # the full vote; a thinner vote goes straight to the exact-time check, and so
+        # does a zoomed-in one: zooming footage passes the loose check uncropped
+        d = _clip_verify(ai, bi, off, mir) if plain and len(offs) >= max(3, 0.2 * len(tl[ai])) else None
         if d is None:
             # the long video's keyframes fall elsewhere (a clip cut mid-scene,
             # denser keyframes): judged later on frames decoded at exact times.
@@ -2080,11 +2098,11 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
             # but never the clip itself (a keeper trimmed shorter than its copy)
             out = []
             for bi, off, d, mir in homes[ai]:
-                d = exact.get((ai, bi, off, mir)) if d is None else d
+                d, crop = exact.get((ai, bi, off, mir)) or (None, 0) if d is None else (d, 0)
                 if bi in stand_in:
                     bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
                 if d is not None and bi != ai:
-                    out.append((bi, off, d, mir))
+                    out.append((bi, off, d, mir, crop))
             return out
 
         def unsettled(inside):
@@ -2111,9 +2129,9 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None):
             homes = [c for c in contained[ai] if c[0] not in removed and c[0] not in bad]
             if not homes:
                 continue
-            bi, off, d, mir = max(homes, key=lambda c: (vids[c[0]]["dur"], -c[2]))
+            bi, off, d, mir, crop = max(homes, key=lambda c: (vids[c[0]]["dur"], -c[2]))
             start = max(0.0, off)
-            clip = with_damage(vids[ai], dist=d, mirrored=mir,
+            clip = with_damage(vids[ai], dist=d, mirrored=mir, cropped=crop > 0,
                                at=(start, start + vids[ai]["dur"]))
             if better_clip(vids[ai], vids[bi]):
                 # the clip is the better copy of that part, so both stay; listed
@@ -2191,6 +2209,8 @@ def tags(v, kept=False):
         t.append("not checked")
     if v.get("mirrored"):
         t.append("mirrored")
+    if v.get("cropped"):
+        t.append("cropped")
     if v.get("at"):
         t.append(f"clip at {clock(v['at'][0])}-{clock(v['at'][1])}")
     if v.get("shared"):
@@ -2373,6 +2393,7 @@ def video_json(plan):
              "keep_damage": k.get("damage"), "keep_checked": bool(k.get("checked")),
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
+                         "cropped": bool(v.get("cropped")),
                          "sharper": bool(v.get("sharper")),
                          "clip_at": v.get("at"), "sound": v.get("corr"),
                          "damage": v.get("damage"), "shared": v.get("shared"),

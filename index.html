@@ -1462,6 +1462,7 @@
         const extra = []
         // [text, tooltip]
         if (r && r.mirrored) extra.push(["mirrored", "A left-right flipped copy"])
+        if (r && r.cropped) extra.push(["cropped", "Shows less of the picture than the longer video: its edges were cut off"])
         const clip = r?.clip_at
           ? `<span class="badge b-dist" title="Where this clip sits inside the longer video, in seconds">clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s</span>`
           : r?.shared
@@ -1670,13 +1671,13 @@
 
       // sure enough to tick without asking: identical bytes always; a similar copy
       // only with a match at the "Auto-tick match" level, sound that agrees (when there
-      // is sound), not mirrored, and not a sharper clip of a longer video; nothing in
+      // is sound), not mirrored or cropped, and not a sharper clip of a longer video; nothing in
       // a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
       function sure(g, f) {
         if (g.kind === "exact" || !f.r) return true
         if (g.hold || g.keep_damage || !g.keep_checked) return false // hold: a keep-both group
         const r = f.r
-        return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$("sure").value && !(r.sound != null && r.sound < +$("thr").value)
+        return !r.sharper && !r.mirrored && !r.cropped && conf(g, r) * 100 >= +$("sure").value && !(r.sound != null && r.sound < +$("thr").value)
       }
       // automatic choice for one group: keep the best copy, trash the others we are
       // sure of; if the best copy is gone, keep the best one still there

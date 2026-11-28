@@ -27,7 +27,9 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Damage hidden in h264/HEVC non-keyframes, or in a WMV packet ASF drops silently, is not caught        | ⬜     |
 | Trimmed copies (a few seconds cut from the start or end), with Find clips                             | ✅     |
 | Clips cut mid-scene or encoded with other keyframes (checked on frames decoded at exact times)        | ✅     |
-| Clips cropped by about 10% get no votes and are missed                                                | ⬜     |
+| Clips cropped evenly by up to about 20% (marked cropped, never auto-ticked)                           | ✅     |
+| Clips cropped by 30% or more, off-centre, or to another shape (16:9 to square or 9:16) are missed     | ⬜     |
+| Clips with fewer than 3 keyframes are not looked for (an encoder can give a 14 s clip only 2)         | ⬜     |
 | Clips: a same-resolution cut at over 1.5x the bitrate is kept as the better copy                      | ✅     |
 
 ### App
@@ -37,7 +39,7 @@ A duplicate finder for macOS. It finds identical files, and videos and images th
 | Scan with progress, cancel, gentle mode; Scan with no folder opens the picker              | ✅     |
 | Load saved results with ticks and settings, or start fresh                                 | ✅     |
 | Tiles: click to toggle, thumbnail opens the file, Keep/Trash badge, keyboard               | ✅     |
-| Auto-tick only when sure (match ≥ 90%, sound agrees, not mirrored)                         | ✅     |
+| Auto-tick only when sure (match ≥ 90%, sound agrees, not mirrored or cropped)              | ✅     |
 | Differences highlighted and moved first on each card                                       | ✅     |
 | Sort: best match, biggest saving, largest file, most copies, name                          | ✅     |
 | Collapse/expand per group and all at once                                                  | ✅     |
