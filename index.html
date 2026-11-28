@@ -122,11 +122,14 @@
   .acts button:hover { background: var(--chip); }
   .thumb { position: relative; }
   .acts .only { margin-left: auto; }
-  /* badges sit on the thumbnail's top-right, so the details line below shows
-     only the file's own facts and what differs stands out */
-  .tags { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 60%; }
-  .tags .badge { box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: default; }
-  #out.compact .tags { top: 5px; right: 5px; gap: 2px; }
+  /* badges sit on the thumbnail's bottom corners, clear of the Keep/Trash pill,
+     so the details line below shows only the file's own facts */
+  .tags { position: absolute; bottom: 8px; right: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 60%; }
+  .tags.left { right: auto; left: 8px; align-items: flex-start; }
+  .tags .badge { box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: default; font-size: 10px; padding: 0 6px; }
+  .b-dist { background: rgba(0,0,0,.6); color: #fff; }
+  #out.compact .tags { bottom: 5px; right: 5px; gap: 2px; }
+  #out.compact .tags.left { right: auto; left: 5px; }
   .pick { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; cursor: pointer; }
   .pick input { position: absolute; opacity: 0; pointer-events: none; }
   .pick span { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
@@ -498,12 +501,14 @@ function tile(gi, fi) {
   const gone = isGone(p), off = groupOff(gi);
   const extra = [];
   // [text, tooltip]
-  if (r && !exact) extra.push([`diff ${r.distance.toFixed(1)}`, 'Picture difference from the kept copy: how many of 64 fingerprint bits differ on average. 0 = same pictures']);
   if (r && r.mirrored) extra.push(['mirrored', 'A left-right flipped copy']);
   if (r && r.clip_at) extra.push([`clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s`, 'Where this clip sits inside the longer video, in seconds']);
   const info = exact ? human(g.size) : r ? r.info : g.keep_info;
   const sound = r ? r.sound : null;
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
+  // 0.0 says only "same pictures", which the match % already does
+  const dist = r && !exact && r.distance.toFixed(1) !== '0.0'
+    ? `<div class="tags left"><span class="badge b-dist" title="Picture difference from the kept copy: how many of 64 fingerprint bits differ on average">diff ${r.distance.toFixed(1)}</span></div>` : '';
   const c = r ? conf(g, r) : null;
   const damage = f.best ? g.keep_damage : r?.damage;
   const unchecked = f.best && !exact && !g.keep_checked;
@@ -513,7 +518,7 @@ function tile(gi, fi) {
   return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
     <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
       ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div></div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div>${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : '', ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(' · ')}</div>

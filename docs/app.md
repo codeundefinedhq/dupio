@@ -23,9 +23,9 @@ Never tick unless sure:
 ## Tiles
 
 - Click the tile to toggle Keep/Trash; click the **thumbnail** to open the file in its default app; Space toggles, Enter opens, ←/→ move between tiles (folded groups skipped).
-- **Badges** (top-right of the thumbnail, informational only): Damaged (the ffmpeg message in its tooltip) / Recommended (never on a damaged copy) / Full video / Sharper, match %, sound.
+- **Badges** (small, bottom-right of the thumbnail, clear of the Keep/Trash pill; informational only): Damaged (the ffmpeg message in its tooltip) / Recommended (never on a damaged copy) / Full video / Sharper, match %, sound.
 - **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. When sizes round to the same text, more digits are shown until they differ.
-- *diff* (picture difference in bits) and *clip a–b s* have tooltips.
+- *diff* (picture difference in bits) is a chip at the thumbnail's bottom-left, shown only when it is above 0.0 (0.0 says nothing the match % doesn't). *clip a–b s* sits in the details line. Both have tooltips.
 
 ## Toolbar and Footer
 
