@@ -10,6 +10,8 @@ edit_plan.py      # writes the app's ticks into dedupe-plan.json before --delete
 clipvote.py       # clip voting with numpy, from a flat keyframe index
 vidmatch.py       # video matching's frame test with numpy, a window at a time
 imgmatch.py       # image matching's candidate pairs with numpy, all at once
+verify.py         # damage check for the copy a similar group keeps
+filecache.py      # per-file results kept across scans, dropped when the file changes
 main.js           # Electron main process
 preload.js        # window.api bridge (contextBridge)
 index.html        # the whole UI: markup, <style>, <script>
@@ -40,6 +42,22 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
 - **Older saved results**: a report that lacks something the current scanner writes is offered as *Update and load* instead. `main.js` runs each entry of `MIGRATIONS` whose `needs(report)` is true, writes the updated report over the old one, then shows it; ticks and settings carry over. There are no version numbers: when the report gains a field, add a migration that detects its absence and fills it in, in the same change.
 - **Gentle mode** (Options → "High performance" off): fewer jobs and I/O threads, lower process priority.
 
+## Fail Safe
+
+Every check that guards a removal fails safe: when it cannot answer, the file stays and nothing is ticked. A failed check is never read as a pass.
+
+| Where | Unsure case | Safe result |
+| --- | --- | --- |
+| `verify.damage()` | ffmpeg can't run, the read times out, any error-level line, an exit code | the file is "not proven sound"; only a clean read to the end is sound |
+| `verify.check()` | file unreadable, verdict cache unreadable | "not checked", or read again; a verdict that isn't final (timeout, no ffmpeg) is never cached |
+| `lead()` / `find_clips()` | the would-be keeper is not proven sound | it drops behind every sound copy; a clip never goes into an unsound long video |
+| `safe_keep()` → plan | the kept copy is damaged or was never checked | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable |
+| `sure()` in the app | `keep_damage` set or `keep_checked` false (an old report included) | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
+| `--delete` | a file changed since the scan | skipped (re-verified against size, hash or signature) |
+| Cancel | a check was interrupted | the scan stops; finished verdicts are kept, interrupted ones are never cached |
+
+The user can still choose: picking a copy by number in the terminal, or ticking it in the app, is their decision and is carried out.
+
 ## window.api (preload.js)
 
 | Call | Does |
@@ -67,8 +85,11 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
       "hold": false,                        // true: sharper clip, everything stays
       "keep": "/abs/x.mp4", "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
       "keep_size": 7182336,
+      "keep_damage": null,                  // or why it is not proven sound
+      "keep_checked": true,                 // false: never checked, so nothing is removed
       "remove": [{ "path": "/abs/y.mp4", "distance": 2.3, "mirrored": false,
                    "sharper": false, "clip_at": [5.0, 20.0], "sound": 0.97,
+                   "damage": null,  // known only for copies that were checked
                    "size": 5169152, "info": "960x540  h264  0:15  4.9 MiB  2.8 Mb/s" }],
       "reclaimable": 5169152 }
   ],
@@ -79,6 +100,7 @@ index.html ──api.del(choice)──▶ main.js ──▶ edit_plan.py (ticks 
 
 - `info` / `keep_info` fields are separated by two spaces: video `resolution codec length size bitrate`, image `resolution format size`. The app splits on that.
 - A `hold` group lists sharper clips: nothing in it is suggested for removal.
+- `damage` is `null` for a copy never checked: only would-be keepers are read (docs/scanner.md, "Damaged files").
 
 ## Plan Format (dedupe-plan.json)
 

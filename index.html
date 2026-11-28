@@ -113,6 +113,7 @@
   .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
   .b-keep { background: var(--ok); color: #fff; }
   .b-low { background: #fde2e2; color: #b42318; }
+  .b-bad { background: var(--danger); color: #fff; }
   .b-ok { background: #dcf5e3; color: #1e7a35; }
   .b-conf { background: #e6efff; color: #1a4fa0; }
   .b-conf.lo { background: #fff1d6; color: #8a5a00; }
@@ -504,11 +505,15 @@ function tile(gi, fi) {
   const sound = r ? r.sound : null;
   const snd = sound == null ? '' : `<span class="badge ${sound < +$('thr').value ? 'b-low' : 'b-ok'}">sound ${sound.toFixed(2)}</span> `;
   const c = r ? conf(g, r) : null;
+  const damage = f.best ? g.keep_damage : r?.damage;
+  const unchecked = f.best && !exact && !g.keep_checked;
+  const bad = damage ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
+    : unchecked ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>' : '';
   const cb = c == null ? '' : `<span class="badge b-conf ${c < 0.7 ? 'lo' : ''}">match ${Math.round(c * 100)}%</span> `;
   return `<div class="f ${gone ? 'gone' : ''}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? '' : 'tabindex="0"'}>
     <div class="thumb" ${gone ? '' : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? 'Missing' : ICON(p)}</span>
       ${gone ? '' : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? 'disabled' : ''}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${f.best && !g.hold ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div></div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ''}${bad}${f.best && !g.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ''}${f.best && g.hold ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ''}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution than the full video: the better copy of this part">Sharper</span>' : ''}${cb}${snd}</div></div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       <div class="info">${[info ? (exact ? esc(info) : infoHTML(g, info, p, f.size)) : '', ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(' · ')}</div>
@@ -654,9 +659,11 @@ function groupHTML(gi, pos, est) {
 
 // sure enough to tick without asking: identical bytes always; a similar copy
 // only with a match at the "Auto-tick match" level, sound that agrees (when there
-// is sound), not mirrored, and not a sharper clip of a longer video
+// is sound), not mirrored, and not a sharper clip of a longer video; nothing in
+// a group whose kept copy is not proven sound (fail safe: docs/architecture.md)
 function sure(g, f) {
   if (g.kind === 'exact' || !f.r) return true;
+  if (g.keep_damage || !g.keep_checked) return false;
   const r = f.r;
   return !r.sharper && !r.mirrored && conf(g, r) * 100 >= +$('sure').value
     && !(r.sound != null && r.sound < +$('thr').value);

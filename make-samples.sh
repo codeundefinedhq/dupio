@@ -6,7 +6,7 @@
 # a default scan should skip.
 set -e
 cd "$(dirname "$0")"
-rm -rf samples && mkdir -p samples/Camera samples/Downloads "samples/Family Album" samples/Docs samples/Small
+rm -rf samples && mkdir -p samples/Camera samples/Downloads "samples/Family Album" samples/Docs samples/Small samples/Damaged
 S=samples
 ff() { ffmpeg -v error -y "$@"; }
 GRAIN="noise=alls=12:allf=t"      # film grain keeps the JPEGs/PNGs above 100 KB
@@ -37,6 +37,37 @@ ff -f lavfi -i "mandelbrot=size=960x540:rate=25,noise=alls=6:allf=t" -t 30 -c:v 
 ff -ss 10 -t 12 -i "$S/Family Album/holiday trip.mp4" -c:v libx264 -g 50 -b:v 2500k "$S/Downloads/trip highlight.mp4"
 # a different video, no duplicate
 ff -f lavfi -i "life=size=640x480:rate=25:mold=10,format=yuv420p" -t 12 -c:v libx264 -b:v 1000k "$S/Camera/life.mp4"
+
+# damaged copies, dated older so the keeper rule would otherwise prefer them:
+# each must still match its original, but never be the copy kept
+cut() { head -c $(( $(stat -f %z "$1") * $3 / 100 )) "$1" > "$2"; }      # first $3 %
+blot() { cp "$1" "$2"; head -c "$4" /dev/zero | tr '\0' '\377' |
+         dd of="$2" bs=1 seek=$(( $(stat -f %z "$1") * $3 / 100 )) conv=notrunc 2>/dev/null; }
+ff -i "$S/Family Album/birthday party.mp4" -c copy -movflags +faststart "$S/Damaged/fs.tmp.mp4"
+cut "$S/Damaged/fs.tmp.mp4" "$S/Damaged/party cut short.mp4" 93 && rm "$S/Damaged/fs.tmp.mp4"
+blot "$S/Family Album/birthday party.mp4" "$S/Damaged/party glitch.mp4" 50 3000
+cut "$S/Family Album/beach with mom.jpg" "$S/Damaged/beach half loaded.jpg" 97
+blot "$S/Camera/bars.jpg" "$S/Damaged/bars glitch.jpg" 60 200
+# AVI era (mpeg4/XVID + MP3): its damage shows only when every frame is decoded
+ff -f lavfi -i testsrc2=duration=20:size=960x540:rate=25 -f lavfi -i "$(snd 500 1.3)" \
+   -c:v mpeg4 -vtag XVID -q:v 4 -c:a libmp3lame -shortest "$S/Family Album/school play.avi"
+ff -i "$S/Family Album/school play.avi" -c:v libx264 -b:v 1500k -c:a aac "$S/Downloads/school play.mp4"
+blot "$S/Family Album/school play.avi" "$S/Damaged/school play glitch.avi" 50 3000
+# every copy damaged: one is still listed as kept, and nothing is ticked
+ff -f lavfi -i "cellauto=size=960x540:rate=25:rule=110,format=yuv420p" -t 20 -c:v libx264 -g 25 -b:v 1200k "$S/Damaged/ok.tmp.mp4"
+blot "$S/Damaged/ok.tmp.mp4" "$S/Damaged/fireworks glitch.mp4" 40 3000
+blot "$S/Damaged/ok.tmp.mp4" "$S/Damaged/fireworks glitch (1).mp4" 70 3000
+rm "$S/Damaged/ok.tmp.mp4"
+# TV-style .ts recordings: one joined mid-stream and stopped mid-frame (sound),
+# one with damage mid-file. tools/verify_samples.py checks them
+ff -f lavfi -i testsrc2=duration=30:size=1280x720:rate=25 -f lavfi -i "$(snd 620 1.1)" \
+   -c:v libx264 -g 50 -c:a aac -shortest -f mpegts "$S/Camera/rec.tmp.ts"
+z=$(stat -f %z "$S/Camera/rec.tmp.ts")
+tail -c +$(( (z / 20 / 188) * 188 + 1 )) "$S/Camera/rec.tmp.ts" | head -c $(( (z * 9 / 10 / 188) * 188 + 100 )) > "$S/Camera/match recording.ts"
+rm "$S/Camera/rec.tmp.ts"
+blot "$S/Camera/match recording.ts" "$S/Damaged/match recording glitch.ts" 50 3000
+
+touch -t 202001010000 "$S/Damaged/"*
 
 # plain files over 1 MB
 seq 1 200000 | sed 's/^/Shopping list line /' > "$S/Docs/list.txt"

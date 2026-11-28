@@ -83,6 +83,10 @@ const MIGRATIONS = [
     needs: (report) => similar(report).some((g) => g.hold == null || g.remove.some((r) => r.sharper == null)),
     run: (report) => similar(report).forEach((g) => { g.hold ??= false; g.remove.forEach((r) => (r.sharper ??= false)); }),
   },
+  { // damage check: older scans never ran it, so no kept copy is proven sound
+    needs: (report) => similar(report).some((g) => g.keep_checked == null || g.remove.some((r) => r.damage === undefined)),
+    run: (report) => similar(report).forEach((g) => { g.keep_damage ??= null; g.keep_checked ??= false; g.remove.forEach((r) => (r.damage ??= null)); }),
+  },
 ];
 const pending = (report) => MIGRATIONS.filter((m) => m.needs(report));
 function writeJson(file, data) {

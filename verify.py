@@ -1,0 +1,165 @@
+"""Damage check for the copy a similar group would keep: one ffmpeg read that
+stops at the first sign of broken data. Fail safe: a file is sound only when the
+read finished clean. How and why: docs/scanner.md, "Damaged files"."""
+import os
+import re
+import subprocess
+import threading
+
+import filecache
+
+# Damage in these shows while their packets are parsed, so decoding only the
+# keyframes finds it at ~10x the speed: only where each NAL unit carries its
+# length (MP4-family and Matroska). In .ts, .mpg or .avi they use start codes and,
+# like mpeg4, msmpeg4, mpeg2 and wmv, need every frame decoded.
+PARSED = {"h264", "hevc"}
+LENGTH_PREFIXED = {".mp4", ".m4v", ".mov", ".3gp", ".mkv", ".webm", ".flv"}
+KEYS_ONLY = ["-skip_frame", "nokey", "-skip_loop_filter", "all", "-flags2", "fast"]
+# 1/8 size, no IDCT: the bitstream is still read in full, where the errors are
+SMALL = ["-skip_loop_filter", "all", "-flags2", "fast", "-skip_idct", "all", "-lowres", "3"]
+# a cut AVI or MP4 says so only at warning level; every error-level line counts
+BROKEN = re.compile(r"corrupt|truncat|partial file|EOI missing|ended prematurely", re.I)
+# what a stream joined mid-way (a TV or IPTV recording, a cut .ts) prints until it
+# has a whole GOP; ignored only before the second keyframe, never after it
+JOINED = re.compile(r"non-existing PPS|no frame!|decode_slice_header error|SPS unavailable|"
+                    r"PPS unavailable|co located POCs unavailable|reference picture missing|"
+                    r"Missing reference picture|mmco: unref short failure", re.I)
+# a recording stopped mid-frame ends in a broken last GOP; there an error counts
+# only once a later keyframe decodes, so damage mid-file is still caught
+STREAM = {".ts", ".mts", ".m2ts", ".m2t", ".mpg", ".mpeg", ".vob"}
+KEYFRAME = "Parsed_showinfo"
+TIMEOUT = 3600
+
+# the rules above, as a cache key: change any of them and every file is checked again
+RULES = __import__("hashlib").blake2b(
+    repr((PARSED, sorted(LENGTH_PREFIXED), sorted(STREAM), KEYS_ONLY, SMALL, BROKEN.pattern,
+          JOINED.pattern, KEYFRAME)).encode(),
+    digest_size=4).hexdigest()
+FIELD = f"damage-{RULES}"
+_verdict = {}        # path -> reason or None: every file checked by this process
+_lock = threading.Lock()
+_cache = None
+
+
+class Interrupted(Exception):
+    """ffmpeg was stopped by a signal (Cancel): its silence proves nothing."""
+
+
+def command(v, threads):
+    """The ffmpeg read for one fingerprinted file (`v` has path, and codec or image)."""
+    if v.get("image"):
+        # no -map and no -vf: a HEIC's picture is a grid of streams that refuses -vf
+        how, pick, level = SMALL, [], "level+warning"
+    else:
+        ext = os.path.splitext(v["path"])[1].lower()
+        how = KEYS_ONLY if v.get("codec") in PARSED and ext in LENGTH_PREFIXED else SMALL
+        # showinfo logs each decoded keyframe (one info line each): see damage()
+        pick, level = ["-map", "0:v:0", "-vf", r"select=eq(pict_type\,PICT_TYPE_I),showinfo"], "level+info"
+    return (["ffmpeg", "-nostdin", "-loglevel", level, "-threads", str(threads)]
+            + how + ["-i", v["path"]] + pick + ["-an", "-sn", "-dn", "-f", "null", "-"])
+
+
+def damage(cmd):
+    """(reason, final?): the first line that shows damage, or why the read could
+    not prove the file sound; (None, True) only for a clean read to the end.
+    A reason that is not final (no ffmpeg, a timeout) is not cached."""
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, text=True, errors="replace")
+    except OSError as e:
+        return f"not checked: ffmpeg could not run ({e})", False
+    timer = threading.Timer(TIMEOUT, p.kill)
+    timer.start()
+    video = "-vf" in cmd
+    stream = video and os.path.splitext(cmd[cmd.index("-i") + 1])[1].lower() in STREAM
+    keys, found, pending = 0, None, None
+    try:
+        for line in p.stderr:
+            if KEYFRAME in line:
+                keys += 1
+                if pending:                 # decoding went on past it: mid-file damage
+                    found = pending
+                    break
+                continue
+            hard = "[error]" in line or "[fatal]" in line
+            if not (hard or ("[warning]" in line and BROKEN.search(line))):
+                continue
+            if video and keys < 2 and JOINED.search(line):
+                continue
+            why = re.sub(r"\[[^\]]*@ 0x[0-9a-f]+\] |\[(error|fatal|warning)\] ", "", line).strip()
+            if stream and "[fatal]" not in line:
+                pending = pending or why
+                continue
+            found = why
+            break
+    finally:
+        if found:
+            p.kill()
+        p.stderr.close()
+        rc = p.wait()
+        timed_out = not timer.is_alive()
+        timer.cancel()
+    if found:
+        return found, True
+    if rc < 0:
+        if timed_out:
+            return f"not checked: the read took over {TIMEOUT // 60} minutes", False
+        raise Interrupted()
+    if rc:
+        return f"ffmpeg stopped with code {rc}", True
+    if video and not keys:
+        return "no picture could be decoded", True
+    return None, True
+
+
+def check(vs, cache, jobs, progress=None):
+    """{path: reason} for every file of `vs` not proven sound, reading only the
+    files with no cached verdict for their current state. Biggest first, so one
+    long video does not finish alone at the end."""
+    global _cache
+    from concurrent.futures import ThreadPoolExecutor
+    if _cache is None:
+        _cache = filecache.FileCache(cache, "verified.json")
+    todo, states = [], {}
+    for v in vs:
+        ap = os.path.abspath(v["path"])
+        st = states[ap] = filecache.state(ap)
+        hit = _cache.get(ap, FIELD, st)
+        if st is None:
+            _verdict[ap] = "not checked: the file could not be read"
+        elif hit is not filecache.MISSING:
+            _verdict[ap] = hit
+        else:
+            todo.append(v)
+    if todo:
+        todo.sort(key=lambda v: -states[os.path.abspath(v["path"])][0])
+        threads = max(1, jobs // len(todo))     # few files: let each decode wider
+        done = [0]
+
+        def one(v):
+            ap = os.path.abspath(v["path"])
+            r, final = damage(command(v, threads))
+            with _lock:
+                done[0] += 1
+                if progress:
+                    progress("Checking kept copies for damage", done[0], len(todo), v["path"])
+                _verdict[ap] = r
+            if final:
+                _cache.put(ap, FIELD, r, states[ap])
+        try:
+            with ThreadPoolExecutor(max_workers=min(jobs, len(todo))) as ex:
+                list(ex.map(one, todo))
+        finally:
+            _cache.save()       # what finished is kept, even on a Cancel
+    return {v["path"]: r for v in vs if (r := _verdict[os.path.abspath(v["path"])])}
+
+
+def known(path):
+    """The reason a file this process checked is not proven sound; None if it
+    is sound or was never checked (see checked())."""
+    return _verdict.get(os.path.abspath(path))
+
+
+def checked(path):
+    """Did this process check the file? A copy never checked is never trusted."""
+    return os.path.abspath(path) in _verdict

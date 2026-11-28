@@ -39,6 +39,8 @@ import sys
 import time
 from collections import defaultdict
 
+import verify
+
 try:        # numpy does the heavy loops of the similar-video and image steps
     import clipvote
     import imgmatch
@@ -1490,28 +1492,69 @@ def all_matches(vids, maxd, jobs):
     return res
 
 
-def group_similar(vids, maxd, jobs=1):
-    """Leader clustering: the best remaining video claims every unclaimed video
+def damaged_among(items, idxs, check):
+    """The indices of `idxs` whose file `check` finds damaged."""
+    found = check([items[i] for i in idxs])
+    return {i for i in idxs if items[i]["path"] in found}
+
+
+def lead(items, partners, check=None, phase=None):
+    """Leader clustering: the best remaining file claims every unclaimed file
     that matches IT directly. No chaining (A~B~C never pulls in an A that
     doesn't match C), and every removal is backed by a direct comparison with
-    the file being kept. Only videos of near-equal length are compared."""
+    the file being kept. With `check`, each leader is checked for damage; a
+    damaged one drops behind every sound copy and the claiming runs again, so
+    only the files about to be kept are ever read. [(leader, [(j, match)])]."""
+    rank = [quality(v) for v in items]
+    bad, seen = set(), set()
+    while True:
+        claimed = [False] * len(items)
+        groups = []
+        order = sorted(range(len(items)), key=lambda i: (i in bad, rank[i]))
+        for n, i in enumerate(order, 1):
+            if phase and not seen:
+                progress(phase, n, len(items), items[i]["path"])
+            if claimed[i]:
+                continue
+            others = [(j, m) for j, m in partners(i) if not claimed[j]]
+            if others:
+                claimed[i] = True
+                for j, _ in others:
+                    claimed[j] = True
+                others.sort(key=lambda jm: (jm[0] in bad, rank[jm[0]]))
+                groups.append((i, others))
+        new = [i for i, _ in groups if i not in seen]
+        if check is None or not new:
+            return groups
+        seen.update(new)
+        found = damaged_among(items, new, check)
+        if not found:
+            return groups
+        # the next leaders come from these groups: check them all now, so even
+        # a group with every copy damaged settles in one more round, not one per copy
+        rest = [j for i, others in groups if i in found for j, _ in others if j not in seen]
+        seen.update(rest)
+        bad |= found | damaged_among(items, rest, check)
+
+
+def with_damage(v, **kw):
+    return dict(v, damage=verify.known(v["path"]), checked=verify.checked(v["path"]), **kw)
+
+
+def safe_keep(k):
+    """May the others in this group be removed? Only beside a kept copy proven
+    sound, or one the user picked by number; unsure means nothing is removed."""
+    return bool(k.get("chosen") or (k.get("checked") and not k.get("damage")))
+
+
+def group_similar(vids, maxd, jobs=1, check=None):
+    """Similar videos, grouped by lead(). Only videos of near-equal length are
+    compared."""
     vids = sorted(vids, key=lambda v: v["dur"])
     matches = all_matches(vids, maxd, jobs)
-    claimed = [False] * len(vids)
-    groups = []
-    for i in sorted(range(len(vids)), key=lambda i: quality(vids[i])):
-        if claimed[i]:
-            continue
-        a = vids[i]
-        others = [(j, m) for j, m in matches[i] if not claimed[j]]
-        if others:
-            claimed[i] = True
-            for j, _ in others:
-                claimed[j] = True
-            others.sort(key=lambda jm: quality(vids[jm[0]]))
-            groups.append([dict(a, dist=0.0, mirrored=False, corr=None)] +
-                          [dict(vids[j], dist=m[0], mirrored=m[1], corr=m[2])
-                           for j, m in others])
+    groups = [[with_damage(vids[i], dist=0.0, mirrored=False, corr=None)] +
+              [with_damage(vids[j], dist=m[0], mirrored=m[1], corr=m[2]) for j, m in others]
+              for i, others in lead(vids, lambda i: matches[i], check)]
     groups.sort(key=lambda g: sum(v["size"] for v in g[1:]), reverse=True)
     return groups
 
@@ -1533,8 +1576,8 @@ def image_match(a, b, maxd):
     return (float(d[m]), bool(m), None) if d[m] <= maxd else None
 
 
-def group_images(imgs, maxd):
-    """Leader clustering as in group_similar. Candidates come from a band index:
+def group_images(imgs, maxd, check=None):
+    """Grouped by lead(), as videos are. Candidates come from a band index:
     two hashes within maxd bits differ by at most maxd//4 bits in one of the four
     16-bit bands (pigeonhole), so probing each band with every flip of up to that
     many bits misses no pair."""
@@ -1548,26 +1591,19 @@ def group_images(imgs, maxd):
               for n in range(4)]
     hashes = [v["hash"] for v in imgs]
     close = _close_images(hashes, cuts, probes, maxd)
-    claimed = [False] * len(imgs)
-    groups = []
     # the hash test is done (close); the aspect one, a float compare, stays in
     # Python so numpy's own log can't tip a borderline case
     asp = [aspect(v) for v in imgs]
-    for n, i in enumerate(sorted(range(len(imgs)), key=lambda i: quality(imgs[i])), 1):
-        progress("Matching similar images", n, len(imgs), imgs[i]["path"])
-        if claimed[i]:
-            continue
-        a, ai = imgs[i], asp[i]
-        others = [(j, (float(d), mir, None)) for j, d, mir in close(i)
-                  if not claimed[j] and abs(math.log(ai / asp[j])) <= IMAGE_ASPECT]
-        if others:
-            claimed[i] = True
-            for j, _ in others:
-                claimed[j] = True
-            others.sort(key=lambda jm: quality(imgs[jm[0]]))
-            groups.append([dict(a, dist=0.0, mirrored=False, corr=None)] +
-                          [dict(imgs[j], dist=m[0], mirrored=m[1], corr=None)
-                           for j, m in others])
+    memo = {}
+
+    def partners(i):
+        if i not in memo:       # a re-run after a damaged leader asks again
+            memo[i] = [(j, (float(d), mir, None)) for j, d, mir in close(i)
+                       if abs(math.log(asp[i] / asp[j])) <= IMAGE_ASPECT]
+        return memo[i]
+    groups = [[with_damage(imgs[i], dist=0.0, mirrored=False, corr=None)] +
+              [with_damage(imgs[j], dist=m[0], mirrored=m[1], corr=None) for j, m in others]
+              for i, others in lead(imgs, partners, check, "Matching similar images")]
     groups.sort(key=lambda g: sum(v["size"] for v in g[1:]), reverse=True)
     return groups
 
@@ -1679,7 +1715,7 @@ def all_clip_homes(vids, jobs):
     return out
 
 
-def find_clips(vids, maxd, tol, jobs=1):
+def find_clips(vids, maxd, tol, jobs=1, check=None):
     """Videos that are a cut-out of a clearly longer one: [(container, [clips])].
 
     Every keyframe hash is indexed by four 16-bit bands; two pictures within a
@@ -1697,27 +1733,44 @@ def find_clips(vids, maxd, tol, jobs=1):
     finally:
         _CLIPS = None                   # free the index before grouping
 
-    # longest clips first, so a clip of a clip ends up attached to a video that
-    # is being kept; a clip is only removed when its container stays
-    removed, by_container, sharp_in = set(), defaultdict(list), defaultdict(list)
-    for ai in sorted(contained, key=lambda i: -vids[i]["dur"]):
-        homes = [c for c in contained[ai] if c[0] not in removed]
-        if not homes:
-            continue
-        bi, off, d, mir = max(homes, key=lambda c: vids[c[0]]["dur"])
-        start = max(0.0, off)
-        clip = dict(vids[ai], dist=d, mirrored=mir, at=(start, start + vids[ai]["dur"]))
-        if picture_pixels(vids[ai]) > 1.1 * picture_pixels(vids[bi]):
-            # the clip has more detail than the full video: it is the better copy
-            # of that part, so both stay; listed so the user can still choose
-            sharp_in[bi].append(dict(clip, sharper=True))
-            continue
-        removed.add(ai)
-        by_container[bi].append(clip)
-    out = [(dict(vids[bi], dist=0.0, mirrored=False), clips)
+    def place(bad):
+        # longest clips first, so a clip of a clip ends up attached to a video
+        # that is being kept; a clip is only removed when its container stays,
+        # and never into a container found damaged
+        removed, by_container, sharp_in = set(), defaultdict(list), defaultdict(list)
+        for ai in sorted(contained, key=lambda i: -vids[i]["dur"]):
+            homes = [c for c in contained[ai] if c[0] not in removed and c[0] not in bad]
+            if not homes:
+                continue
+            bi, off, d, mir = max(homes, key=lambda c: vids[c[0]]["dur"])
+            start = max(0.0, off)
+            clip = with_damage(vids[ai], dist=d, mirrored=mir,
+                               at=(start, start + vids[ai]["dur"]))
+            if picture_pixels(vids[ai]) > 1.1 * picture_pixels(vids[bi]):
+                # the clip has more detail than the full video: it is the better
+                # copy of that part, so both stay; listed so the user can choose
+                sharp_in[bi].append(dict(clip, sharper=True))
+                continue
+            removed.add(ai)
+            by_container[bi].append(clip)
+        keep = [bi for bi in list(by_container) + list(sharp_in) if bi not in removed]
+        return removed, by_container, sharp_in, keep
+
+    bad, seen = set(), set()
+    while True:
+        removed, by_container, sharp_in, keep = place(bad)
+        new = [bi for bi in keep if bi not in seen]
+        if check is None or not new:
+            break
+        seen.update(new)
+        found = damaged_among(vids, new, check)
+        if not found:
+            break
+        bad |= found
+    out = [(with_damage(vids[bi], dist=0.0, mirrored=False), clips)
            for bi, clips in by_container.items() if bi not in removed]
     out.sort(key=lambda g: sum(v["size"] for v in g[1]), reverse=True)
-    held = [(dict(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
+    held = [(with_damage(vids[bi], dist=0.0, mirrored=False, hold=True), clips)
             for bi, clips in sharp_in.items() if bi not in removed]
     return out, held
 
@@ -1748,8 +1801,10 @@ def describe(v):
             f"{human(v['size'])}  {rate}")
 
 
-def tags(v):
-    t = []
+def tags(v, kept=False):
+    t = [f"DAMAGED ({v['damage']})"] if v.get("damage") else []
+    if kept and not v.get("damage") and not v.get("checked"):
+        t.append("not checked")
     if v.get("mirrored"):
         t.append("mirrored")
     if v.get("at"):
@@ -1773,7 +1828,7 @@ def select_videos(groups, root, interactive, match, noun="videos"):
         sys.stderr.write(f"\n== [group {gi}/{len(groups)}] {len(g)} similar {noun} "
                          f"(reclaim up to {human(reclaim)})\n")
         for i, v in enumerate(g, 1):
-            tag = "best" if i == 1 else f"distance {v['dist']:.1f}/63{tags(v)}"
+            tag = f"best{tags(v, True)}" if i == 1 else f"distance {v['dist']:.1f}/63{tags(v)}"
             sys.stderr.write(f"  [{i}] {describe(v)}   {tag}\n        {link(v['path'])}\n")
         nums = [str(i) for i in range(1, len(g) + 1)]
         ans = ask(f"  Type the number to KEEP. Every other copy goes to the "
@@ -1792,6 +1847,8 @@ def select_videos(groups, root, interactive, match, noun="videos"):
             auto_rest = True
             ans = ""
         keep = g[int(ans) - 1] if ans else g[0]
+        if ans:
+            keep["chosen"] = True       # picked by number: the user's call, damage or not
         if keep is not g[0]:
             # the chosen file was only compared with the best one; leave alone
             # anything it doesn't itself match rather than delete on second-hand
@@ -1838,10 +1895,21 @@ def select_clips(groups, root, interactive):
     return plan
 
 
+def damage_check(args):
+    """check(files) -> {path: reason} for lead() and find_clips, over --jobs."""
+    def check(vs):
+        try:
+            return verify.check(vs, CACHE, args.jobs, progress)
+        except verify.Interrupted:
+            raise KeyboardInterrupt
+    return check
+
+
 def video_select(vids, args, note):
     """Decide what to remove among similar videos (and clips with --clips).
     Returns ([(keep_video, [remove_videos])], number of groups found, quit?)."""
-    groups = (group_similar(vids, args.video_distance, args.jobs)
+    check = damage_check(args)
+    groups = (group_similar(vids, args.video_distance, args.jobs, check)
               if len(vids) > 1 else [])
     note(f"videos   {len(groups)} groups of similar videos")
     maxd = args.video_distance
@@ -1855,7 +1923,7 @@ def video_select(vids, args, note):
         # video that is about to be removed
         survivors = [v for v in vids if v["path"] not in removed]
         found, held = find_clips(survivors, args.video_distance,
-                                      args.clip_tolerance, args.jobs)
+                                 args.clip_tolerance, args.jobs, check)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
         note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
              f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")
@@ -1886,7 +1954,7 @@ def image_select(imgs, exact_groups_found, exact_plan, args, note):
             if rep.get(os.path.abspath(v["path"]), os.path.abspath(v["path"]))
             == os.path.abspath(v["path"])]
     maxd = args.image_distance
-    groups = group_images(pool, maxd) if len(pool) > 1 else []
+    groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
     note(f"images   {len(groups)} groups of similar images")
     plan, _ = select_videos(groups, args.root, args.interactive,
                             lambda a, b: image_match(a, b, maxd), "images")
@@ -1898,7 +1966,8 @@ def video_doc(plan):
     out = []
     for keep, remove in plan:
         files = [keep] + remove
-        held = keep.get("hold")           # sharper clips: everything stays by default
+        # sharper clips, or a kept copy not proven sound: everything stays by default
+        held = keep.get("hold") or not safe_keep(keep)
         out.append({
             "kind": "similar",
             "keep": [os.path.abspath(v["path"]) for v in (files if held else [keep])],
@@ -1912,10 +1981,12 @@ def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
              "hold": bool(k.get("hold")),
              "keep": k["path"], "keep_info": describe(k), "keep_size": k["size"],
+             "keep_damage": k.get("damage"), "keep_checked": bool(k.get("checked")),
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
                          "sharper": bool(v.get("sharper")),
                          "clip_at": v.get("at"), "sound": v.get("corr"),
+                         "damage": v.get("damage"),
                          "size": v["size"], "info": describe(v)} for v in r],
              "reclaimable": sum(v["size"] for v in r)} for k, r in plan]
 
@@ -1925,16 +1996,22 @@ def video_print(plan):
         if keep.get("hold"):
             print(f"\n== a video and {len(remove)} sharper clip"
                   f"{'' if len(remove) == 1 else 's'} of it (both kept)")
-            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]")
+            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]{tags(keep, True)}")
             for v in remove:
                 print(f"   keep    {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v)}  sharper")
+            continue
+        if not safe_keep(keep):
+            print(f"\n== {1 + len(remove)} similar files, all kept: the copy that would "
+                  f"stay is {'damaged' if keep.get('damage') else 'not checked'}")
+            for v in [keep] + remove:
+                print(f"   keep    {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v, v is keep)}")
             continue
         what = (f"a video and {len(remove)} clip{'' if len(remove) == 1 else 's'} of it"
                 if any(v.get("at") for v in remove)
                 else f"{1 + len(remove)} similar "
                      f"{'images' if keep.get('image') else 'videos'}")
         print(f"\n== {what} (reclaim {human(sum(v['size'] for v in remove))})")
-        print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]")
+        print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]{tags(keep, True)}")
         for v in remove:
             print(f"   remove  {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v)}")
 
@@ -2326,7 +2403,8 @@ def main():
 
     exact_doc = exact_groups(plan)
     reclaimable = (sum(size * len(remove) for size, _, remove in plan) +
-                   sum(v["size"] for k, remove in vplan if not k.get("hold") for v in remove))
+                   sum(v["size"] for k, remove in vplan
+                       if not k.get("hold") and safe_keep(k) for v in remove))
     plan_path = os.path.join(os.path.abspath(args.root), PLAN_FILE)
     write_plan(plan_path, args.root, exact_doc + video_doc(vplan), reclaimable, note)
 

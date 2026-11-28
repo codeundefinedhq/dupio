@@ -29,6 +29,36 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 - Speed: clips are searched over `--jobs` forked processes (2,000+ videos), which share one index instead of copying it. `clipvote.py` (numpy) holds the index as flat arrays, each bucket sorted longest video first, and casts each clip's votes in bulk.
 - Gap: copies trimmed by more than about 3% but less than the clip rule (e.g. 57 s of a 60 s video) are caught by neither step.
 
+## Damaged files
+
+A truncated or corrupted copy can still fingerprint like its original, since 12 frames rarely land on the damage. Without a check it could be the copy kept, because an older or same-size copy wins `quality()`.
+
+**Where it lives**: `verify.py` reads one file (`damage()`), picks the read (`command()`) and caches verdicts (`check()`). `lead()` in `dedupe.py` is the leader clustering shared by similar videos and images; `find_clips()` does the same for the long video a clip is removed into.
+
+```mermaid
+flowchart LR
+  A[all_matches / close images] --> L[lead: best copy claims its matches]
+  L --> C{leaders not checked yet?}
+  C -- yes --> V[verify.check: ffmpeg, parallel, cached]
+  V -- some damaged --> R[damaged leaders rank last] --> L
+  V -- all sound --> G[groups]
+  C -- no --> G
+```
+
+Decisions:
+
+- **Only would-be keepers are read**, never every file. A damaged removal is harmless, because the kept copy is the one that has to play. A damaged leader drops behind every sound copy and the claiming runs again. Each round checks only the new leaders, all at once. Most scans need one round.
+- **A damaged copy is kept only when every copy checked is damaged.** The app then marks it Damaged instead of Recommended and ticks nothing in the group.
+- **A clip is never removed into a damaged long video.** It stays unlisted unless a sound long video holds it.
+- **Two reads, by codec and container**: H.264 and HEVC in MP4, MOV, 3GP, MKV, WebM or FLV store each NAL unit with its length. Every packet is parsed even when only keyframes are decoded (`-skip_frame nokey`), so their damage shows at about 10x the speed of a full decode. In .ts, .mpg or .avi they use start codes, and damage between keyframes leaves no trace in a keyframe-only read. Those files, and mpeg4, msmpeg4, mpeg2 and wmv (the AVI era), get a full decode at 1/8 size with IDCT skipped (`-lowres 3 -skip_idct all`), about 30% faster than a plain decode. Images get that same read.
+- **ffmpeg stops at the first damage line** (the process is killed), so a broken file costs less than a sound one.
+- **What counts as damage**: any error-level line, plus warning-level lines saying corrupt, truncated, partial file, EOI missing or ended prematurely (a cut AVI reports only `Packet corrupt`). Two exceptions, both for recordings, and both proven by position, not trusted by name. Start-of-stream messages (`JOINED`: missing PPS, missing references) are ignored until the second keyframe decodes; a TV or IPTV recording joined mid-stream prints them for its first GOP. In stream formats (`STREAM`: .ts, .mts, .m2ts, .mpg, .vob), an error counts only once a later keyframe decodes; a recording stopped mid-frame ends in a broken last GOP and plays fine. A video that decodes no frame at all is not sound. ffmpeg's `showinfo` on keyframes gives those positions, one log line per keyframe.
+- **Cached** per file state (size, mtime, ctime, inode) in `verified.json`, through `filecache.py`. A later scan reads nothing for unchanged files, and a file edited in place is read again. The biggest files are read first, so one long video doesn't finish alone at the end. A Cancel keeps the verdicts that finished. A check that runs past an hour is not proven sound and is not cached. The verdict is stored under a fingerprint of the check rules (`RULES`), so changing any rule re-checks every file.
+- **Not caught**: damage only in non-keyframes of h264/HEVC that leaves packet sizes intact; a broken packet in WMV/ASF, which the demuxer drops without a word (2 frames lost in a test); and damage in the soundtrack, since only the picture is read.
+- **Tested** (ffmpeg 8.1): sound H.264, HEVC, VP9/WebM, MPEG-4 (AVI, MKV), MPEG-2 TS, WMV, ProRes, JPEG, PNG, HEIC, GIF and TIFF all read as sound, as do .ts recordings joined mid-stream or stopped mid-frame. Blotted or cut copies of each are caught, except the blotted WMV above, and so is a mid-stream recording with damage mid-file. `python3 tools/verify_samples.py` checks every sample: `samples/Damaged/` must be flagged and everything else sound.
+
+Samples: `npm run samples` builds `samples/Damaged/` (cut and blotted MP4, AVI, JPEG, dated 2020 so `quality()` would prefer them, plus a pair where every copy is damaged).
+
 ## Choosing What to Keep (exact groups)
 
 - **Junk names**: if every other copy has a machine-made name (`TG - [ @X ] 2060`, hex, IMG/DSC noise), the one real name is kept without asking (`--no-auto-junk` to stop).
@@ -49,7 +79,7 @@ Finds a video cut out of a clearly longer one, using keyframes with timestamps.
 | `-l`, `--text` | | only list; readable text instead of JSON |
 | `--delete [PLAN]` | | apply a saved plan: re-verify, then Trash |
 
-Fingerprints are cached in `~/.cache/dedupe`.
+Fingerprints are cached in `~/.cache/dedupe` (or the folder of `$DEDUPE_CACHE`); damage verdicts in `verified.json` beside them.
 
 ## Confidence ("match %")
 

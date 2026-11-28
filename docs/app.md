@@ -15,6 +15,7 @@ Never tick unless sure:
 
 - **Identical bytes**: always.
 - **Similar**: only when match ≥ the *Auto-tick match* box (default 90%), sound ≥ the *sound* box (default 0.8) when there is sound, not mirrored, and not a sharper clip.
+- **Kept copy not proven sound** (`keep_damage` set, or `keep_checked` false, as in a report from before the check): nothing in the group is ticked, and it shows Damaged or Not checked instead of Recommended. The scanner keeps such a copy only when no copy is proven sound. Fail safe: see docs/architecture.md. A damaged copy beside a sound keeper is ticked by the usual rule: trashing it loses nothing.
 - Every group keeps at least one copy; if the best copy is missing, the best one still there is kept.
 - **Tick all** ticks every suggested removal; it still leaves the keeper and sharper clips alone. **Untick all** clears everything.
 - Per group: **Auto** (the rule above), **Skip** (nothing), **Trash all** (everything; the group turns red and the confirm warns).
@@ -22,7 +23,7 @@ Never tick unless sure:
 ## Tiles
 
 - Click the tile to toggle Keep/Trash; click the **thumbnail** to open the file in its default app; Space toggles, Enter opens, ←/→ move between tiles (folded groups skipped).
-- **Badges** (top-right of the thumbnail, informational only): Recommended / Full video / Sharper, match %, sound.
+- **Badges** (top-right of the thumbnail, informational only): Damaged (the ffmpeg message in its tooltip) / Recommended (never on a damaged copy) / Full video / Sharper, match %, sound.
 - **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. When sizes round to the same text, more digits are shown until they differ.
 - *diff* (picture difference in bits) and *clip a–b s* have tooltips.
 
