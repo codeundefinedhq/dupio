@@ -41,10 +41,11 @@ from collections import defaultdict
 
 try:        # numpy does the heavy loops of the similar-video and image steps
     import clipvote
+    import imgmatch
     import vidmatch
     NUMPY_MISSING = None
 except ImportError as e:
-    clipvote = vidmatch = None
+    clipvote = imgmatch = vidmatch = None
     NUMPY_MISSING = str(e)
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
@@ -1545,27 +1546,20 @@ def group_images(imgs, maxd):
                for k in range(flips + 1)
                for bits in itertools.combinations(range(cuts[n + 1] - cuts[n]), k)]
               for n in range(4)]
-    band = lambda h, n: (h >> cuts[n]) & ((1 << (cuts[n + 1] - cuts[n])) - 1)
-    index = defaultdict(list)
-    for i, v in enumerate(imgs):
-        for n in range(4):
-            index[(n, band(v["hash"][0], n))].append(i)
-    keys = lambda h: [(n, band(h, n) ^ m) for n in range(4) for m in probes[n]]
+    hashes = [v["hash"] for v in imgs]
+    close = _close_images(hashes, cuts, probes, maxd)
     claimed = [False] * len(imgs)
     groups = []
+    # the hash test is done (close); the aspect one, a float compare, stays in
+    # Python so numpy's own log can't tip a borderline case
+    asp = [aspect(v) for v in imgs]
     for n, i in enumerate(sorted(range(len(imgs)), key=lambda i: quality(imgs[i])), 1):
         progress("Matching similar images", n, len(imgs), imgs[i]["path"])
         if claimed[i]:
             continue
-        a = imgs[i]
-        cand = {j for h in a["hash"] for key in keys(h) for j in index.get(key, ())}
-        others = []
-        for j in cand:
-            if j == i or claimed[j]:
-                continue
-            m = image_match(a, imgs[j], maxd)
-            if m is not None:
-                others.append((j, m))
+        a, ai = imgs[i], asp[i]
+        others = [(j, (float(d), mir, None)) for j, d, mir in close(i)
+                  if not claimed[j] and abs(math.log(ai / asp[j])) <= IMAGE_ASPECT]
         if others:
             claimed[i] = True
             for j, _ in others:
@@ -1576,6 +1570,16 @@ def group_images(imgs, maxd):
                            for j, m in others])
     groups.sort(key=lambda g: sum(v["size"] for v in g[1:]), reverse=True)
     return groups
+
+
+def _close_images(hashes, cuts, probes, maxd):
+    """i -> [(j, distance, mirrored)]: images whose hashes are within maxd bits
+    of i's, among the candidates the band index gives, all found at once."""
+    found = defaultdict(list)
+    pairs = imgmatch.close_pairs(hashes, cuts, probes, maxd)
+    for i, j, d, m in zip(*(x.tolist() for x in pairs)):
+        found[i].append((j, d, m))
+    return lambda i: found.get(i, ())
 
 
 _CLIPS = None       # the clip search's shared state, inherited by forked workers
