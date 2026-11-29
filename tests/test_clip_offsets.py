@@ -48,7 +48,27 @@ class ClipStepProgress(unittest.TestCase):
         with mock.patch.object(clips, "progress", lambda *a: seen.append(a)):
             out = list(clips._each("Checking clips at exact times", lambda x: x * 2, [3, 1, 2], 2, str))
         self.assertEqual(out, [6, 2, 4])
-        self.assertEqual(seen, [("Checking clips at exact times", n, 3, p) for n, p in ((1, "3"), (2, "1"), (3, "2"))])
+        self.assertEqual([a[1:3] for a in seen], [(1, 3), (2, 3), (3, 3)])
+        self.assertEqual(sorted(a[3] for a in seen), ["1", "2", "3"])
+
+    def test_each_counts_a_finished_item_while_a_slow_one_runs(self):
+        """Counted in input order, one slow pair held the count still for 30 s."""
+        import threading
+        from unittest import mock
+        slow, seen = threading.Event(), []
+
+        def fn(x):
+            if x == "slow":
+                slow.wait(5)
+            return x
+
+        def progress(*a):
+            seen.append(a[3])
+            if a[3] == "fast":
+                slow.set()          # only reached if "fast" is counted before "slow" ends
+        with mock.patch.object(clips, "progress", progress):
+            out = list(clips._each("p", fn, ["slow", "fast"], 2, str))
+        self.assertEqual((out, seen), (["slow", "fast"], ["fast", "slow"]))
 
 
 if __name__ == "__main__":

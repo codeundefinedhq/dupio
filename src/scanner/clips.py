@@ -173,10 +173,14 @@ def _each(phase, fn, items, jobs, path_of):
     """fn over items on `jobs` threads, in order, with a progress line per item:
     these steps run ffmpeg for minutes on a large library, and without one the
     app showed the last step's line all that time, as if stuck."""
+    from concurrent.futures import as_completed
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        for n, (item, res) in enumerate(zip(items, ex.map(fn, items)), 1):
-            progress(phase, n, len(items), path_of(item))
-            yield res
+        futs = {ex.submit(fn, item): item for item in items}
+        # counted as each finishes: in input order, one slow pair held the count
+        # still for 30 s while the other threads went on
+        for n, fut in enumerate(as_completed(futs), 1):
+            progress(phase, n, len(items), path_of(futs[fut]))
+        yield from (fut.result() for fut in futs)
 
 
 def exact_clip_checks(pending, jobs):
