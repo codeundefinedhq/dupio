@@ -86,8 +86,8 @@
     },
     "ffmpeg": [
       {
-        "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
-        "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip",
+        "sha256": "693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9"
       }
     ]
   }
