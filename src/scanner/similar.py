@@ -6,9 +6,13 @@ import math
 import os
 from collections import defaultdict
 
+import scancache
 import verify
 from media import AUDIO_MIN_CORR, CODEC_COST, FRAMES, GRID, MATCH
 from naming import copied, naturalness
+# what matching reads: a change to any of them matches again
+MATCH_CODE = ("similar.py", "vidmatch.py", "media.py")
+IMAGE_CODE = ("similar.py", "imgmatch.py")
 from runtime import imgmatch, popcount, progress, shared_pool, stop_pool, vidmatch
 
 STATIC_DIST = 4        # near-still videos must match this closely
@@ -167,35 +171,47 @@ def all_matches(vids, maxd, jobs):
     the clustering that uses them stays in order, in one process."""
     durs = [v["dur"] for v in vids]
     n = len(vids)
-    if jobs <= 1 or n < 2000:       # small sets: starting workers costs more
-        res = {}
-        for k in range(0, n, 64):
-            rows = range(k, min(k + 64, n))
-            res.update(_matches_for(rows, vids, durs, maxd))
-            progress("Matching similar videos", rows[-1] + 1, n, vids[rows[-1]]["path"])
-        return res
+    run = scancache.Run("videomatches", scancache.key(MATCH_CODE, (maxd,), (sorted(v.items()) for v in vids)),
+                        lambda i, v: isinstance(i, int) and 0 <= i < n and isinstance(v, list))
+    todo = [i for i in range(n) if i not in run.done]
+    phase = "Matching similar videos"
+    try:
+        if jobs <= 1 or len(todo) < 2000:       # small sets: starting workers costs more
+            for k in range(0, len(todo), 64):
+                rows = todo[k:k + 64]
+                for i, found in _matches_for(rows, vids, durs, maxd):
+                    run.add(i, found)
+                progress(phase, n - len(todo) + k + len(rows), n, vids[rows[-1]]["path"])
+        else:
+            _all_matches_pooled(todo, run, vids, durs, maxd, jobs, phase)
+    finally:
+        run.close()
+    return dict(sorted(run.done.items()))
+
+
+def _all_matches_pooled(todo, run, vids, durs, maxd, jobs, phase):
     from concurrent.futures import as_completed
     global _MATCH
     # forked workers share the videos and the numpy frame index built here,
     # instead of each receiving a copy and rebuilding it
     _MATCH = (vids, durs, maxd)
     _frame_index(vids)
-    chunks = [range(c, n, 256) for c in range(256)]   # interleaved: even load
-    res, done = {}, 0
+    chunks = [todo[c::256] for c in range(256)]   # interleaved: even load
+    done = len(vids) - len(todo)
     pool = shared_pool(jobs, __name__, "_MATCH")
     try:
-        for fut in as_completed([pool.submit(_matches_for, c) for c in chunks]):
+        for fut in as_completed([pool.submit(_matches_for, c) for c in chunks if c]):
             part = fut.result()
-            res.update(part)
+            for i, found in part:
+                run.add(i, found)
             done += len(part)
-            progress("Matching similar videos", done, n, vids[part[-1][0]]["path"])
+            progress(phase, done, len(vids), vids[part[-1][0]]["path"])
     except BaseException:
         stop_pool(pool)
         raise
     finally:
         _MATCH = None
     pool.shutdown()
-    return res
 
 
 def damaged_among(items, idxs, check):
@@ -316,9 +332,17 @@ def group_images(imgs, maxd, check=None):
 
 def _close_images(hashes, cuts, probes, maxd):
     """i -> [(j, distance, mirrored)]: images whose hashes are within maxd bits
-    of i's, among the candidates the band index gives, all found at once."""
-    found = defaultdict(list)
-    pairs = imgmatch.close_pairs(hashes, cuts, probes, maxd)
-    for i, j, d, m in zip(*(x.tolist() for x in pairs)):
-        found[i].append((j, d, m))
+    of i's, among the candidates the band index gives, all found at once (cached
+    for this exact list of hashes)."""
+    run = scancache.Run("imagematches", scancache.key(IMAGE_CODE, (maxd, cuts), hashes),
+                        lambda row, v: row == "all" and isinstance(v, dict))
+    found = run.done.get("all")
+    if found is None:
+        found = defaultdict(list)
+        pairs = imgmatch.close_pairs(hashes, cuts, probes, maxd)
+        for i, j, d, m in zip(*(x.tolist() for x in pairs)):
+            found[i].append((j, d, m))
+        found = dict(found)
+        run.add("all", found)
+        run.close()
     return lambda i: found.get(i, ())

@@ -99,6 +99,8 @@ Every step that reads file contents or runs ffmpeg is cached, so a second scan o
 | Clips judged at exact times                        | `clipchecks.marshal` (`filecache.py`)        | the clip's state; the long video's path, state, offset and mirroring in the field; the value is `[distance, crop margin]` or `null`    | the clip test set: 6.7 s cold, 0.2 s rescan (`tools/verify_clips.py`)                                                                |
 | Clips read in full, placed to the frame            | `clipchecks.marshal`: fields starting `at\|` | the clip's state; the long video's path, state, rough offset and mirroring; the value is the offset or `null`                          | the few-keyframe test set: 2.9 s cold, cached after                                                                                  |
 | Clip vote (finding clips and partial overlaps)     | `clipvotes.marshal` (`scancache.py`)         | one digest of every video's path, keyframes and length in scan order, the clip settings and the matching code; the 4 newest kept       | 2,920 synthetic videos: 3.9 s voted, 0.2 s rescan                                                                                    |
+| Similar-video matching                             | `videomatches.marshal` (`scancache.py`)      | one digest of every video's fingerprint in length order, the distance setting and the matching code; the 4 newest kept                 | `samples/`: written once, read back on the rescan                                                                                    |
+| Similar-image matching                             | `imagematches.marshal` (`scancache.py`)      | one digest of every image hash in order, the distance setting and the matching code; the 4 newest kept                                 | `samples/`: written once, read back on the rescan                                                                                    |
 | Thumbnails                                         | Quick Look PNGs in `$TMPDIR/dedupe-thumbs`   | path, size, mtime                                                                                                                      |                                                                                                                                      |
 
 All of them live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
@@ -110,7 +112,7 @@ All of them live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merg
 Not cached, and why:
 
 - **Listing the folders**: it is what finds new and changed files.
-- **Matching** similar videos and images: a few seconds, and the result depends on the whole set of files and the current settings.
+- **Whole-library results across a change** (the clip vote, video and image matching): one added, changed or removed file, or a changed setting, runs the step again over everything. The grouping that uses the results (`lead()`) always runs: it asks the damage check, which has its own cache.
 - **The clip vote across a change**: a video's result depends on every other video (a hash bucket shared by more than `BUCKET_CAP` keyframes is ignored, and which ones are depends on the whole library), so one added or changed video votes everything again. Reusing per-video results across a change could miss clips or find wrong ones.
 - **The Trash step's re-verify** (`--delete`): it always re-reads every file. A cache there could let a changed file be trashed, which breaks rule 2.
 
@@ -169,9 +171,9 @@ The real-cache figures above predate the matching work below, which was measured
 | -------------------------------------------------------- | ------ | ------ | --------------------------------------------------------- |
 | Matching similar videos                                  | 1.9 s  | 0.8 s  | 20,000 videos                                             |
 | Finding clips and partial overlaps                       | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes                             |
+| Finding clips and partial overlaps, 1 job                | 5.7 s  | 1.8 s  | 6,000-video slice                                         |
 | Finding clips: offsets for the exact-time check          | 57.3 s | 5.7 s  | 60 videos of 19,020 (cropped clips on: 187.6 s → 133.2 s) |
 | Finding clips with cropped clips on: the zoomed-in votes | 30.0 s | 4.0 s  | 20 videos of 19,020                                       |
-| Finding clips and partial overlaps, 1 job                | 5.7 s  | 1.8 s  | 6,000-video slice                                         |
 | Matching similar images                                  | 1.6 s  | 0.6 s  | 40,000 images                                             |
 
 ## Cancel

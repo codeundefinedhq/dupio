@@ -22,7 +22,7 @@ src/scanner/recycle.py      # moving files to the system Trash or Recycle Bin
 src/scanner/platforms.py    # file locks, low priority and console encoding per system
 src/scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
 src/scanner/clipvote.py     # clip voting with numpy, from a flat keyframe index
-src/scanner/scancache.py    # whole-library results (the clip vote), kept while their inputs are unchanged
+src/scanner/scancache.py    # whole-library results (clip vote, video and image matching), kept while their inputs are unchanged
 src/scanner/vidmatch.py     # video matching's frame test with numpy, a batch of videos at a time
 src/scanner/imgmatch.py     # image matching's candidate pairs with numpy, all at once
 src/scanner/picturehash.py  # the picture hash (and its zoomed-in forms) with numpy, a batch of frames at a time

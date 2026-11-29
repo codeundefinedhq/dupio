@@ -1,6 +1,7 @@
-"""Results of a whole-library step (the clip vote), kept for one exact set of
-inputs: everything the step reads, in order, and the code that reads it. Any
-change gives a new key and a full run; see docs/performance.md, "Caches"."""
+"""Results of a whole-library step (the clip vote, similar-video and image
+matching), kept for one exact set of inputs: everything the step reads, in
+order, and the code that reads it. Any change gives a new key and a full run;
+see docs/performance.md, "Caches"."""
 import hashlib
 import marshal
 import os

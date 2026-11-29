@@ -7,6 +7,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "scanner"))
 import clips  # noqa: E402
 import fpcache  # noqa: E402
+import similar  # noqa: E402
 
 
 def fake_finds(ai):
@@ -70,6 +71,45 @@ class ClipVoteCache(unittest.TestCase):
         _, calls = self.run_vote()
         self.assertEqual(calls, list(range(6)))
 
+
+class MatchCache(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        p = mock.patch.object(fpcache, "CACHE", os.path.join(self.dir.name, "videos.marshal"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_video_matches_come_back_until_a_video_changes(self):
+        vids = [{"path": f"/v/{i}.mp4", "dur": 10.0 + i, "size": 5} for i in range(5)]
+        calls = []
+
+        def matches_for(rows, vids, durs, maxd):
+            calls.extend(rows)
+            return [(i, [(i + 1, (1.5, False, None))]) for i in rows]
+        with mock.patch.object(similar, "_matches_for", matches_for), mock.patch.object(similar, "progress"):
+            first = similar.all_matches(vids, 12, 1)
+            again = similar.all_matches(vids, 12, 1)
+            self.assertEqual((again, calls), (first, list(range(5))))
+            vids[2] = dict(vids[2], size=6)
+            similar.all_matches(vids, 12, 1)
+        self.assertEqual(calls, list(range(5)) * 2)
+
+    def test_image_matches_come_back_until_a_hash_changes(self):
+        import numpy as np
+        calls = []
+
+        def close_pairs(hashes, cuts, probes, maxd):
+            calls.append(1)
+            return [np.array([0, 1]), np.array([1, 0]), np.array([2, 2]), np.array([False, False])]
+        hashes = [(1, 2), (3, 4)]
+        with mock.patch.object(similar.imgmatch, "close_pairs", close_pairs):
+            first = similar._close_images(hashes, (0, 16, 32, 48, 63), [], 6)
+            again = similar._close_images(hashes, (0, 16, 32, 48, 63), [], 6)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual([list(again(i)) for i in (0, 1)], [list(first(i)) for i in (0, 1)])
+            similar._close_images([(1, 2), (3, 5)], (0, 16, 32, 48, 63), [], 6)
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == "__main__":
