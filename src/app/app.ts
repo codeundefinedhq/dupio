@@ -423,7 +423,7 @@ function tile(gi: number, fi: number) {
       <div class="info">${[info ? (g.kind === "exact" ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
     </div>
     <div class="acts">
-      ${gone ? "" : '<button data-a="open">Open</button><button data-a="reveal">${FILES}</button>'}<button data-a="copy" title="Copy the full path">Copy</button>
+      ${gone ? "" : `<button data-a="open">Open</button><button data-a="reveal">${FILES}</button>`}<button data-a="copy" title="Copy the full path">Copy</button>
       ${gone || off ? "" : '<button data-a="only" class="only" title="Keep only this file; trash the others in this group">Only this</button>'}
 
     </div></div>`

@@ -89,6 +89,7 @@ async function drive(wsUrl: string) {
     titles: [...document.querySelectorAll(".g h3")].map((h) => h.textContent.replace(/\\s+/g, " ").trim()),
     info: [...document.querySelectorAll(".f .info")].map((i) => i.textContent.replace(/\\s+/g, " ").trim()),
     badges: [...document.querySelectorAll(".f .badge")].map((b) => b.textContent.trim()).join(","),
+    acts: document.querySelector(".f .acts")?.textContent.replace(/\\s+/g, " ").trim() ?? "",
     empty: document.querySelector("#out .empty")?.textContent || "",
     sum: $("results").hidden ? "" : $("sum").textContent, del: $("del").textContent + ($("del").disabled ? " (off)" : ""),
     sort: $("sort").value, sure: $("sure").value, fold: $("foldall").textContent,
