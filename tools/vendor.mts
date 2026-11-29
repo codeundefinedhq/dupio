@@ -1,5 +1,5 @@
 // Puts Python, numpy, ffmpeg and ffprobe into a packaged app (<resources>/vendor), from
-// the pinned downloads in vendor.json. A wrong checksum or a missing piece fails the build.
+// the pinned downloads in vendor.json and GPL-3.0.txt beside it. A wrong checksum or a missing piece fails the build.
 import { execFileSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
@@ -14,7 +14,7 @@ const TAR = WINDOWS ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System
 
 type Pin = { url: string; sha256: string }
 type Target = { python: Pin; numpy: Pin; ffmpeg: Pin[] }
-const pins: { gpl: Pin } & Record<string, Target | Pin> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vendor.json"), "utf8"))
+const pins: Record<string, Target> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "vendor.json"), "utf8"))
 
 const sha256 = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex")
 
@@ -42,7 +42,7 @@ function find(dir: string, name: string): string | undefined {
 
 export function vendor(resources: string, scanner: string) {
   const key = `${process.platform}-${process.arch}`
-  const target = pins[key] as Target | undefined
+  const target: Target | undefined = pins[key]
   if (!target) throw new Error(`no bundled Python and ffmpeg for ${key}: add it to tools/vendor.json`)
   const out = path.join(resources, "vendor")
   const bin = path.join(out, "bin")
@@ -79,7 +79,8 @@ export function vendor(resources: string, scanner: string) {
   if (!decoders.includes("libdav1d")) throw new Error("this ffmpeg has no AV1 decoder (libdav1d)")
   py("-c", "import numpy; assert numpy.__version__.startswith('2')")
 
-  fs.copyFileSync(fetchPin(pins.gpl), path.join(out, "GPL-3.0.txt"))
+  // kept in the repo: gnu.org being unreachable once stopped a release
+  fs.copyFileSync(path.join(import.meta.dirname, "GPL-3.0.txt"), path.join(out, "GPL-3.0.txt"))
   const urls = [target.python, target.numpy, ...target.ffmpeg].map((p) => "- " + p.url).join("\n")
   fs.writeFileSync(
     path.join(out, "THIRD-PARTY.md"),

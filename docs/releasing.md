@@ -52,7 +52,7 @@ flowchart LR
 - **Each runner builds only its own system**, because the build runs the bundled Python and ffmpeg to compile and check them.
 - **ffmpeg must have libdav1d** (the build checks): without it AV1 videos would only match byte for byte. That ruled out smaller static builds. HEIC photos need ffmpeg 7.1 or later.
 - **Versions are pinned with checksums.** Sources: python-build-standalone, PyPI, martin-riedl.de (macOS), BtbN (Linux and Windows, a month-end build, which is kept about two years). gyan.dev's "essentials" build for Windows has no libdav1d and failed the release. A download that disappears fails the build; update `vendor.json`.
-- **Licences:** FFmpeg's builds are GPL 3, shipped as separate programs with the licence text and their addresses in `vendor/THIRD-PARTY.md`.
+- **Licences:** FFmpeg's builds are GPL 3, shipped as separate programs with the licence text (`tools/GPL-3.0.txt`, kept here because a gnu.org timeout stopped a release) and their addresses in `vendor/THIRD-PARTY.md`.
 - **Linux is a `.deb`**, which can set the sandbox helper's permissions; other distributions run from source.
 
 The Intel Mac `.dmg` is 247 MB and the x86-64 `.deb` 201 MB.
