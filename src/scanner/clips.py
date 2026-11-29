@@ -13,6 +13,7 @@ import numpy as np
 import filecache
 import overlaps
 import verify
+import scancache
 import fpcache
 from media import CLIP_EXACT_MIN, CLIP_MIN, DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness, timed_frames
 from runtime import _run, clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
@@ -26,6 +27,8 @@ EXACT_GOOD = 2.0       # --clips: mean bits at which an offset is taken without 
 SHARPEN_SPAN = 20.0   # --clips: seconds of a clip read frame by frame to place it
 CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
 BUCKET_CAP = 300       # --clips: ignore hash buckets this full (logos, black)
+# what the clip vote runs: a change to any of them votes again
+VOTE_CODE = ("clips.py", "clipvote.py", "overlaps.py", "media.py", "picturehash.py")
 
 
 _CLIPS: Any = None       # the clip search's shared state, inherited by forked workers
@@ -480,30 +483,41 @@ def _clip_chunk(rows):
 
 def all_clip_homes(vids, jobs):
     """({clip: homes}, {video: overlaps}) over `jobs` processes, which share the
-    index built here (shared_pool)."""
-    n, out, over = len(vids), {}, {}
+    index built here (shared_pool). Each video's result is cached for this exact
+    set of inputs (scancache), so a rescan or a scan after Cancel skips it."""
+    n = len(vids)
     phase = "Finding clips inside longer videos"
-    if jobs <= 1 or n < 2000:
-        for ai in range(n):
-            progress(phase, ai + 1, n, vids[ai]["path"])
-            out[ai], over[ai] = _clip_finds(ai)
-        return out, over
-    from concurrent.futures import as_completed
-    chunks = [range(c, n, 512) for c in range(512)]   # interleaved: even load
-    pool = shared_pool(jobs, __name__, "_CLIPS", "_CLIP_FILES", "_CLIP_SKIP")
-    done = 0
+    tl, _, durs, (_, zoomed), maxd, tol = _CLIPS
+    run = scancache.Run("clipvotes", scancache.key(
+        VOTE_CODE, (_CLIP_FILES[0], sorted(_CLIP_SKIP), durs, maxd, tol, zoomed is not None), tl),
+        lambda ai, v: isinstance(ai, int) and 0 <= ai < n and isinstance(v, (list, tuple)) and len(v) == 2)
+    todo = [ai for ai in range(n) if ai not in run.done]
     try:
-        for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks]):
-            part = fut.result()
-            for ai, homes, shared in part:
-                out[ai], over[ai] = homes, shared
-            done += len(part)
-            progress(phase, done, n, vids[part[-1][0]]["path"])
-    except BaseException:
-        stop_pool(pool)
-        raise
-    pool.shutdown()
-    return out, over
+        if jobs <= 1 or len(todo) < 2000:
+            for i, ai in enumerate(todo):
+                progress(phase, n - len(todo) + i + 1, n, vids[ai]["path"])
+                run.add(ai, _clip_finds(ai))
+        else:
+            from concurrent.futures import as_completed
+            chunks = [todo[c::512] for c in range(512)]   # interleaved: even load
+            pool = shared_pool(jobs, __name__, "_CLIPS", "_CLIP_FILES", "_CLIP_SKIP")
+            done = n - len(todo)
+            try:
+                for fut in as_completed([pool.submit(_clip_chunk, c) for c in chunks if c]):
+                    part = fut.result()
+                    for ai, homes, shared in part:
+                        run.add(ai, (homes, shared))
+                    done += len(part)
+                    progress(phase, done, n, vids[part[-1][0]]["path"])
+            except BaseException:
+                stop_pool(pool)
+                raise
+            pool.shutdown()
+    finally:
+        run.close()
+    # in video order, whichever came from the cache or finished first
+    rows = sorted(run.done.items())
+    return {ai: v[0] for ai, v in rows}, {ai: v[1] for ai, v in rows}
 
 
 def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):

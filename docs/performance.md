@@ -98,6 +98,7 @@ Every step that reads file contents or runs ffmpeg is cached, so a second scan o
 | Clips placed by sound, judged at every crop window | `soundchecks.marshal` (`filecache.py`)       | the clip's state; the long video's path, state and offset in the field; the value is `[offset, distance, mirrored, cropped]` or `null` | the off-centre test set: 41.6 s cold, 0.3 s rescan                                                                                   |
 | Clips judged at exact times                        | `clipchecks.marshal` (`filecache.py`)        | the clip's state; the long video's path, state, offset and mirroring in the field; the value is `[distance, crop margin]` or `null`    | the clip test set: 6.7 s cold, 0.2 s rescan (`tools/verify_clips.py`)                                                                |
 | Clips read in full, placed to the frame            | `clipchecks.marshal`: fields starting `at\|` | the clip's state; the long video's path, state, rough offset and mirroring; the value is the offset or `null`                          | the few-keyframe test set: 2.9 s cold, cached after                                                                                  |
+| Clip vote (finding clips and partial overlaps)     | `clipvotes.marshal` (`scancache.py`)         | one digest of every video's path, keyframes and length in scan order, the clip settings and the matching code; the 4 newest kept       | 2,920 synthetic videos: 3.9 s voted, 0.2 s rescan                                                                                    |
 | Thumbnails                                         | Quick Look PNGs in `$TMPDIR/dedupe-thumbs`   | path, size, mtime                                                                                                                      |                                                                                                                                      |
 
 All of them live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merge into the file under a lock, so two scans at once keep each other's results, and a Cancel keeps what finished.
@@ -109,7 +110,8 @@ All of them live beside `$DEDUPE_CACHE` (default `~/.cache/dedupe/`). Saves merg
 Not cached, and why:
 
 - **Listing the folders**: it is what finds new and changed files.
-- **Matching** (similar videos, clips, images): a few seconds, and the result depends on the whole set of files and the current settings.
+- **Matching** similar videos and images: a few seconds, and the result depends on the whole set of files and the current settings.
+- **The clip vote across a change**: a video's result depends on every other video (a hash bucket shared by more than `BUCKET_CAP` keyframes is ignored, and which ones are depends on the whole library), so one added or changed video votes everything again. Reusing per-video results across a change could miss clips or find wrong ones.
 - **The Trash step's re-verify** (`--delete`): it always re-reads every file. A cache there could let a changed file be trashed, which breaks rule 2.
 
 ctime is in the key because it moves on every write and no tool can set it back. A file edited in place with its mtime restored (`touch -r`) is still read again; this was tested.
