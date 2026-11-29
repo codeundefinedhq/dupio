@@ -18,6 +18,8 @@
         --ok: #2f9e44;
         --chip: #eef1f5;
         --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+        --warnbg: #fff8e6;
+        --warnline: #f0d48a;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -29,6 +31,8 @@
           --field: #2a2c31;
           --chip: #2c2f35;
           --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+          --warnbg: #3a3120;
+          --warnline: #6b5a2e;
         }
       }
       * {
@@ -444,16 +448,14 @@
       #log .err {
         color: #ff8a80;
       }
+      /* its own strip above the results footer: progress and results are separate */
       #prog {
-        flex: 1;
-        min-width: 0;
-      }
-      footer.busy .free,
-      footer.busy #sum,
-      footer.busy .hint,
-      footer.busy #del,
-      footer.busy .spacer {
-        display: none;
+        flex: none;
+        position: relative;
+        z-index: 3;
+        padding: 10px 18px;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
       }
       .prog-top {
         display: flex;
@@ -794,11 +796,37 @@
       .locked {
         opacity: 0.5;
       }
-      /* groups shown while the scan runs: read-only until the finished report replaces them */
-      /* on the groups, not #out: on the scroll box it also stopped the wheel */
-      #out.preview .g {
-        pointer-events: none;
-        opacity: 0.75;
+      /* under the header's top-right corner: the header is sticky, so this stays put */
+      #notice {
+        position: absolute;
+        top: 100%;
+        right: 18px;
+        margin-top: 10px;
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        max-width: 340px;
+        padding: 9px 8px 9px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--warnline);
+        background: var(--warnbg);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.4;
+        box-shadow: var(--shadow);
+      }
+      /* it can cover a group's buttons, so it can be hidden */
+      #noticex {
+        border: 0;
+        background: none;
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1;
+        padding: 0 4px;
+        cursor: pointer;
+      }
+      #noticex:hover {
+        color: var(--text);
       }
       #out .g {
         content-visibility: auto;
@@ -1130,15 +1158,18 @@
         <button class="btn small" id="foldall" title="Fold every group down to its header, or open them all again">Collapse all</button>
       </div>
       <pre id="log" hidden></pre>
+      <div id="notice" role="status" hidden>
+        <span id="noticetext"></span><button id="noticex" title="Hide this notice" aria-label="Hide">×</button>
+      </div>
     </header>
     <main id="out"><div class="empty">Choose a folder and press Scan.</div></main>
     <div id="toast" hidden></div>
+    <div id="prog" hidden>
+      <div class="prog-top"><span id="pphase"></span><span id="pcount"></span></div>
+      <div id="pbar"><div id="pfill"></div></div>
+      <div id="pfile"></div>
+    </div>
     <footer id="foot" hidden>
-      <div id="prog" hidden>
-        <div class="prog-top"><span id="pphase"></span><span id="pcount"></span></div>
-        <div id="pbar"><div id="pfill"></div></div>
-        <div id="pfile"></div>
-      </div>
       <div class="free"><span id="freed">0 B</span><span class="lbl">will be freed</span></div>
       <div id="sum"></div>
       <label class="zoom" title="Tile size. Starts small past 500 files unless you set it"

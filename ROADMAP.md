@@ -39,7 +39,7 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 | Feature                                                                                    | Status |
 | ------------------------------------------------------------------------------------------ | ------ |
 | Scan with progress, cancel, gentle mode; Scan with no folder opens the picker              | ✅     |
-| Groups shown while the scan runs (read-only until it ends)                                 | ✅     |
+| Groups shown while the scan runs (usable, Trash once it ends; kept on Cancel)              | ✅     |
 | Identical non-video files shown in seconds (today they wait until every video is read)     | ⬜     |
 | Deep damage check: progress within a file (a long video stands still minutes)              | ⬜     |
 | Cancelled scans can leave idle Python workers behind (seen from an older build)            | ⬜     |

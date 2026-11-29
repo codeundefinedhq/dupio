@@ -117,27 +117,48 @@ api.onProgress((p) => {
   if (!pending) requestAnimationFrame(drawProgress)
   pending = p
 })
-// groups the scanner calls final before it ends, shown read-only while it runs
-// (#out.preview): the finished report replaces them, ticks and all
+// groups the scanner calls final before it ends, shown while it runs and usable like
+// finished results, except the Trash: its plan is only written when the scan ends
 let preview: Group[] = []
 let previewT = 0
+// results on screen that are not a finished scan: no Trash for them (see setIncomplete)
+let incomplete: "" | "scanning" | "cancelled" | "failed" = ""
 api.onGroups((g) => {
-  if (!busy) return
+  if (incomplete !== "scanning") return
   preview.push(...g)
   if (!previewT) previewT = requestAnimationFrame(drawPreview)
 })
+// only the ticks the user changed while scanning, by path: the auto-tick of a preview
+// group can differ from the report's (a keeper's damage check lands later)
+let touched: Map<string, boolean> = new Map()
+function touch(gis: number[]) {
+  if (incomplete !== "scanning") return
+  for (const gi of gis) {
+    const g = shown().groups[gi]
+    for (let fi = 0; fi < nFiles(g); fi++) touched.set(fileOf(g, fi).path, !!ticks.get(key(gi, fi)))
+  }
+}
+// new groups only append (gi stays), so folds by group number hold
 function drawPreview() {
   previewT = 0
-  if (!busy || !preview.length) return
+  if (incomplete !== "scanning" || !preview.length) return
   report = { root: scanRoot, files_scanned: 0, groups: preview, reclaimable_bytes: preview.reduce((n, g) => n + g.reclaimable, 0) }
-  $("out").classList.add("preview")
-  ticks = new Map()
   render(true)
+  restoreTicks(Object.fromEntries(touched))
 }
-function endPreview() {
-  preview = []
-  $("out").classList.remove("preview")
+const NOTICE = {
+  scanning: "Scan in progress: these results may change and more groups may appear as it goes on. Moving to the Trash opens when it finishes.",
+  cancelled: "Scan cancelled: these are the groups found before it stopped. Scan again to move files to the Trash.",
+  failed: "Scan stopped by an error: these are the groups found before it. Scan again to move files to the Trash.",
 }
+function setIncomplete(s: typeof incomplete) {
+  incomplete = s
+  $("notice").hidden = !s
+  if (s) $("noticetext").textContent = NOTICE[s]
+  $("noticex").hidden = s === "scanning" // stays up until the scan ends
+  updateSum()
+}
+$("noticex").onclick = () => ($("notice").hidden = true)
 
 function drawProgress() {
   const p = pending
@@ -229,6 +250,7 @@ async function chose(root: string) {
 // the ones the user just chose for this scan (once they were reset to the defaults)
 function startFresh() {
   clearLog()
+  setIncomplete("")
   report = null
   ticks = new Map()
   missing = new Set()
@@ -253,6 +275,7 @@ $("cancel").onclick = () => {
 
 function show(rep: Report | null, msg: string) {
   report = rep
+  setIncomplete("")
   // saved folds by group number: the report keeps its group order (see the plan)
   const sf = rep?.folds
   foldAll = sf?.all === true
@@ -304,24 +327,40 @@ async function scan() {
   if (!$("perf").checked) flags.push("--gentle")
   if ($("all").checked) flags.push("--all")
   clearLog()
-  $("out").innerHTML = ""
+  $("out").innerHTML = '<div class="empty">Scanning… duplicates will show here as they are found.</div>'
   report = null
   ticks = new Map()
   setBusy(true)
   missing = new Set()
   preview = []
-  const r = await api.scan(root, flags, getSettings())
+  touched = new Map()
+  foldAll = false
+  folds = new Set()
+  foldLabel()
+  setIncomplete("scanning")
+  scanEnded(await api.scan(root, flags, getSettings()))
+}
+function scanEnded(r: ScanResult) {
   setBusy(false)
-  endPreview()
+  cancelAnimationFrame(previewT)
+  drawPreview() // a batch that came in this frame
   if ("cancelled" in r || "error" in r) {
-    // the preview was never a result: nothing of it stays on screen to act on
-    report = null
-    $("out").innerHTML = ""
-    updateSum()
+    // what was found stays to look at; main.ts has no plan for it, so no Trash
+    setIncomplete(!report ? "" : "cancelled" in r ? "cancelled" : "failed")
+    if (!report) $("out").innerHTML = "cancelled" in r ? '<div class="empty">Scan cancelled before any duplicates were found.</div>' : ""
     toast("cancelled" in r ? "Scan cancelled" : r.error)
     return
   }
-  show(r.report, "Scan finished.")
+  // what the user ticked while it ran carries over by path; folds by group number,
+  // so only if the batches are the report's first groups in the same order
+  const fin = r.report
+  const lined = !!fin && preview.length <= fin.groups.length && preview.every((g, gi) => keepOf(g)[0] === keepOf(fin.groups[gi])[0])
+  if (fin && touched.size) fin.ticks = Object.fromEntries(touched)
+  if (fin && lined && (foldAll || folds.size)) fin.folds = { all: foldAll, flip: [...folds] }
+  preview = []
+  touched = new Map()
+  show(fin, "Scan finished.")
+  if (fin && (fin.ticks || fin.folds)) saveChoices()
 }
 
 // how sure we are a copy is the same thing: 100% for identical bytes; for similar
@@ -670,6 +709,7 @@ function setAll(v: boolean) {
     if (!groupOff(gi) && !keepsOne(gi)) ticks.set(key(gi, present(g, gi)[0]), false)
   })
   syncTiles()
+  touch(shown().groups.map((g, gi) => gi))
   saveChoices()
 }
 
@@ -680,7 +720,7 @@ let saveT: number | undefined
 function saveChoices() {
   clearTimeout(saveT)
   saveT = setTimeout(() => {
-    if (!report) return
+    if (!report || incomplete) return // not saved results: nothing to save into
     const ticked: Record<string, boolean> = {}
     const view: UiSettings = {}
     eachFile((g, gi, fi, f) => (ticked[f.path] = !!ticks.get(key(gi, fi))))
@@ -760,8 +800,7 @@ function loadThumbs() {
 
 function updateSum() {
   $("results").hidden = !report
-  $("foot").hidden = !report && !busy
-  $("foot").classList.toggle("busy", busy)
+  $("foot").hidden = !report
   if (!report) {
     $("del").disabled = true
     return
@@ -783,10 +822,11 @@ function updateSum() {
     `${groups} group${groups === 1 ? "" : "s"} · ${n} of ${all} files ticked` +
     (wiped ? ` · <b class="wipesum" title="Click to go to each one in turn">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
   $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to ${TRASH}` : `Move to ${TRASH}`
-  $("del").disabled = busy || !n
+  $("del").disabled = busy || !!incomplete || !n
 }
 
 function changed(gi: number) {
+  touch([gi])
   const sec = $$(`.g[data-g="${gi}"]`)[0]
   if (sec) $$(".rm", sec).forEach((c) => (c.checked = !!ticks.get(key(gi, c.dataset.f ?? ""))))
   syncTiles()
@@ -795,6 +835,7 @@ function changed(gi: number) {
 
 $("thr").onchange = $("sure").onchange = () => {
   if (report) {
+    touched = new Map() // a re-tick, as after the scan
     render(true)
     saveChoices()
   }
@@ -802,6 +843,7 @@ $("thr").onchange = $("sure").onchange = () => {
 $("sort").onchange = () => report && render(false)
 $("autotick").onclick = () => {
   if (report) {
+    touched = new Map()
     autoTick()
     saveChoices()
   }

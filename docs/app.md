@@ -57,15 +57,16 @@ sequenceDiagram
   S->>M: @groups (exact_json, after the identical-file step)
   S->>M: @groups (video_json: similar videos, then clips, then images)
   M->>P: "groups", batched with log and progress every 80 ms
-  P->>P: drawPreview(): render(true), #out.preview
+  P->>P: drawPreview(): render(true), then the ticks so far by path
   S->>M: the report on stdout, at the end
-  M->>P: scan() resolves: show(report) replaces the preview
+  M->>P: scan() resolves: scanEnded() carries ticks and folds into show(report)
 ```
 
-- **Where**: `found_groups()` in `src/scanner/runtime.py` writes one `@groups<TAB>json` line per batch (only with `DEDUPE_PROGRESS=1`, the app's runs); `dedupe.py` and `pipeline.py` call it where each batch is final; `log()` in `main.ts` relays them; `onGroups` / `drawPreview()` / `endPreview()` in `app.ts` show them.
+- **Where**: `found_groups()` in `src/scanner/runtime.py` writes one `@groups<TAB>json` line per batch (only with `DEDUPE_PROGRESS=1`, the app's runs); `dedupe.py` and `pipeline.py` call it where each batch is final; `log()` in `main.ts` relays them; `onGroups` / `drawPreview()` / `scanEnded()` / `setIncomplete()` in `app.ts` show them.
 - **Same format, same order as the report**: each batch is built by the function that builds its part of the report (`exact_json`, `video_json`), and the batches add up to the report's groups in order.
-- **Read-only until the end**: the groups under `#out.preview` take no clicks (the list itself still scrolls) and the Trash button stays off while scanning. The finished report replaces the preview, ticks and all, and it is the only thing the plan lines up with. Why not let the user tick early: the auto-tick and the damage checks are only settled for the whole report, and ticks on a preview group could be lost or land on the wrong copy when the report replaces it.
-- **Cancel or error**: the preview is cleared; nothing of an unfinished scan stays on screen to act on.
+- **Usable like finished results, except the Trash**: ticks, folds, sorting, zoom, Open, Quick Look and the group buttons all work while scanning. "Move to Trash" stays off (`incomplete` in `updateSum()`), because `dedupe-plan.json` is only written when the scan ends and the Trash step needs it. Each batch only appends groups, so folds (by group number) hold; the ticks the user changed (`touched`, by path) are put back after each redraw. A fixed notice under the header's top-right corner (`#notice`) says the results may still change; it floats over the list (takes no room) and has no × until the scan ends. Until the first group comes in, the list says "Scanning…" in the same style as "No duplicates found." The results footer (freed space, counts, zoom, the Trash button greyed out) shows as soon as there are groups, apart from the progress strip (`#prog`) above it: progress and results are separate things.
+- **Into the finished report**: the batches are the report's first groups in the same order (built by the same functions), so `scanEnded()` hands the user's ticks (by path) and folds to `show()` the way saved choices are loaded, then saves them; folds only if the keepers line up group for group. Only ticks the user changed carry over, never the preview's auto-tick: a keeper's damage verdict can land after its batch (a preview group showed Not checked, the report Recommended), and carrying the preview's empty ticks left that group unticked.
+- **Cancel or error**: the groups found so far stay on screen with a notice that they are incomplete; ticks and folds still work, the Trash stays off (main.ts has no plan for them and refuses `delete`), and nothing is saved into `dedupe-report.json`. Scan again to act on them.
 - **Options are locked while scanning**: `setBusy()` makes the options panel, the file-type tabs, the folder box and "Other files" `inert` (dimmed by `.locked`), so the settings on screen are the ones the results were made with. `inert`, not `disabled`, so each control keeps its own rule afterwards (cropped clips needs clips).
 
 ## Thumbnails

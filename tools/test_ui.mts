@@ -122,6 +122,32 @@ async function drive() {
   )
   // Start fresh sets the saved results aside; the settings on screen stay (they once went back to the defaults)
   await step("start fresh keeps the settings", `$("minsize").value = "7"; startFresh(); $("minsize").value + " · " + $("toast").textContent`)
+  // groups shown while a scan runs work like finished results, Trash aside, and
+  // what was chosen carries into the finished report; a Cancel keeps them on screen
+  const full = JSON.stringify({
+    root: saved.root,
+    files_scanned: saved.files_scanned,
+    groups: saved.groups,
+    reclaimable_bytes: saved.reclaimable_bytes,
+  })
+  const live = `[$("notice").hidden ? "" : $("noticetext").textContent + ($("noticex").hidden ? "" : " [×]"), $("foot").hidden ? "no footer" : "footer"].join(" | ")`
+  const batch = (from: number, to?: number) => `preview.push(...${full.replace(/`/g, "")}.groups.slice(${from}, ${to ?? ""})); drawPreview()`
+  await step(
+    "preview: first batch",
+    `(()=>{$("toast").hidden=true; scanRoot=${fix}; setBusy(true); setIncomplete("scanning"); report=null; preview=[]; ${batch(0, 2)}; return ${live}})()`,
+  )
+  await step("preview: click tile 0:1", `document.querySelector('.f[data-g="0"][data-f="1"] .meta').click()`)
+  await step("preview: fold group 1", `document.querySelector('.g[data-g="1"] h3').click()`)
+  await step("preview: next batch keeps ticks and folds", `(()=>{${batch(2)}; return ${live}})()`)
+  await step("preview: finished report carries them", `(()=>{scanEnded({ report: ${full} }); return ${live}})()`)
+  await step(
+    "preview: cancelled keeps the groups",
+    `(()=>{setBusy(true); setIncomplete("scanning"); report=null; preview=[]; ${batch(0, 2)}; scanEnded({ cancelled: true }); return ${live}})()`,
+  )
+  await step(
+    "preview: cancelled before any group",
+    `(()=>{setBusy(true); setIncomplete("scanning"); report=null; preview=[]; $("out").innerHTML=""; scanEnded({ cancelled: true }); return ${live}})()`,
+  )
   ws.close()
   return out.map((l) => l.split(ROOT).join("<repo>"))
 }
