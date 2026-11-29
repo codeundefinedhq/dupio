@@ -34,10 +34,12 @@ def fingerprint_all(root, args, note, listing):
             hit = None
         need_fp = hit is None
         is_video = os.path.splitext(p)[1].lower() in VIDEO_EXT
+        # a video cached as unreadable (no "fp") has nothing more to read
+        readable = hit is not None and bool(hit.get("fp"))
         need_dense = want_dense and is_video and (
-            hit is None or (hit.get("fp") and timeline_for(hit, gap) is False))
-        need_snd = want_snd and is_video and (hit is None or "snd" not in hit)
-        if hit and is_video and hit.get("fp") and "off" not in hit["fp"]:
+            hit is None or (readable and timeline_for(hit, gap) is False))
+        need_snd = want_snd and is_video and (hit is None or (readable and "snd" not in hit))
+        if hit and is_video and readable and "off" not in hit["fp"]:
             unsure.append((size, p, ap, sig, need_dense, need_snd))
         elif need_fp or need_dense or need_snd:
             todo.append((size, p, ap, sig, need_fp, need_dense, need_snd))
