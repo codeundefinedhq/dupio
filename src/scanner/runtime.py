@@ -56,6 +56,16 @@ def progress(phase, n, total, path=""):
             sys.stderr.flush()
 
 
+def found_groups(groups):
+    """One '@groups' line on stderr for the desktop app: report groups that are final
+    before the scan ends, shown as a preview while it runs; silent otherwise."""
+    if PROGRESS and groups:
+        import json
+        with _progress_lock:
+            sys.stderr.write("@groups\t" + json.dumps(groups) + "\n")
+            sys.stderr.flush()
+
+
 def counted(phase, total, keyfunc):
     """Wrap a regroup key function so each file it reads reports progress.
     Safe to call from several threads at once."""

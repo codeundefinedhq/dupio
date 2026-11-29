@@ -6,7 +6,8 @@ import verify
 import fpcache
 from clips import find_clips
 from media import CLIP_TOLERANCE
-from runtime import note, plural, progress
+from present import video_json
+from runtime import found_groups, note, plural, progress
 from similar import group_images, group_similar
 
 def damage_check(args):
@@ -27,6 +28,7 @@ def video_select(vids, args):
               if len(vids) > 1 else [])
     note(f"Similar videos: {plural(len(groups), 'group')}")
     plan = [(g[0], g[1:]) for g in groups]
+    found_groups(video_json(plan))
     n_groups = len(groups)
 
     if args.clips:
@@ -48,6 +50,7 @@ def video_select(vids, args):
             note(f"Shared footage: {plural(len(overlapping), 'pair')} of videos (both kept)")
         # listed with nothing to remove: both copies stay unless the user picks
         plan += held + overlapping
+        found_groups(video_json(clip_groups + held + overlapping))
         n_groups += len(clip_groups) + len(held) + len(overlapping)
     return plan, n_groups
 
@@ -70,4 +73,5 @@ def image_select(imgs, exact_groups_found, exact_plan, args):
     maxd = args.image_distance
     groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
     note(f"Similar images: {plural(len(groups), 'group')}")
+    found_groups(video_json([(g[0], g[1:]) for g in groups]))
     return [(g[0], g[1:]) for g in groups], len(groups)

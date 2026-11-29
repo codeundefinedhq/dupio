@@ -17,5 +17,8 @@ const api: Api = {
   onProgress: (f) => {
     ipcRenderer.on("progress", (_e, p) => f(p))
   },
+  onGroups: (f) => {
+    ipcRenderer.on("groups", (_e, g) => f(g))
+  },
 }
 contextBridge.exposeInMainWorld("api", api)

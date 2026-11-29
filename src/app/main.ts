@@ -60,7 +60,7 @@ function run(
       const parts = buf.split(/\r|\n/)
       buf = parts.pop() ?? ""
       parts.filter(Boolean).forEach((l) => {
-        if (!l.startsWith("@progress")) last = l
+        if (!l.startsWith("@")) last = l
         onLog(l)
       })
     })
@@ -89,6 +89,7 @@ function run(
 // progress and the new log lines at most every 80 ms, not one message per line.
 let lastProgress: Progress | null = null
 let logBatch: string[] = []
+let groupBatch: Group[] = []
 let flushT: NodeJS.Timeout | null = null
 function flush() {
   flushT = null
@@ -101,11 +102,22 @@ function flush() {
     win.webContents.send("log", logBatch)
     logBatch = []
   }
+  if (groupBatch.length) {
+    win.webContents.send("groups", groupBatch)
+    groupBatch = []
+  }
 }
 const log = (l: string) => {
   if (l.startsWith("@progress\t")) {
     const [, phase, n, total, file] = l.split("\t")
     lastProgress = { phase, n: +n, total: +total, file }
+  } else if (l.startsWith("@groups\t")) {
+    // groups final before the scan ends: the page shows them as a preview
+    try {
+      groupBatch.push(...JSON.parse(l.slice(8)))
+    } catch (e) {
+      logBatch.push(`preview skipped: ${(e as Error).message}`) // the final report still comes
+    }
   } else logBatch.push(l)
   if (!flushT) flushT = setTimeout(flush, 80)
 }

@@ -790,6 +790,12 @@
       .trashbtn:hover:not(:disabled) {
         background: #cf3a3f !important;
       }
+      /* groups shown while the scan runs: read-only until the finished report replaces them */
+      /* on the groups, not #out: on the scroll box it also stopped the wheel */
+      #out.preview .g {
+        pointer-events: none;
+        opacity: 0.75;
+      }
       #out .g {
         content-visibility: auto;
         contain-intrinsic-size: auto 400px;

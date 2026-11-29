@@ -67,6 +67,12 @@ def video_doc(plan):
     return out
 
 
+def exact_json(plan):
+    return [{"kind": "exact", "size": s, "count": len(k) + len(r),
+             "reclaimable": s * len(r), "keep": k, "remove": r}
+            for s, k, r in plan]
+
+
 def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
              "hold": bool(k.get("hold")), "overlap": bool(k.get("overlap")),

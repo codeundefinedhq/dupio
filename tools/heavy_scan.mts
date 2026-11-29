@@ -49,7 +49,7 @@ function heavySet() {
 }
 const build = process.argv.includes("--build")
 
-type Run = { secs: number; groups: string; phases: string[]; error: string; still: number; at: string }
+type Run = { secs: number; groups: string; phases: string[]; error: string; still: number; at: string; early: number; earlyAt: number }
 
 async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
   const t0 = Date.now()
@@ -59,12 +59,31 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
   let last = "",
     since = Date.now(),
     still = 0,
-    at = ""
+    at = "",
+    early = 0, // groups on screen while the scan still ran (the preview)
+    earlyAt = 0
   for (;;) {
     await sleep(500)
-    const s = await ev(`JSON.stringify({ done: window.__heavy, busy, line: $("pphase").textContent + " " + $("pcount").textContent })`)
-    const { done, busy, line } = JSON.parse(s)
+    const s = await ev(
+      `JSON.stringify({ done: window.__heavy, busy, line: $("pphase").textContent + " " + $("pcount").textContent, shown: document.querySelectorAll("#out .g").length, scrolls: getComputedStyle($("out")).pointerEvents !== "none" })`,
+    )
+    const { done, busy, line, shown, scrolls } = JSON.parse(s)
     if (done || !busy) break
+    if (!scrolls) {
+      await ev(`$("cancel").click()`)
+      return {
+        secs: (Date.now() - t0) / 1000,
+        groups: "",
+        phases,
+        error: "the results could not be scrolled during the scan",
+        still,
+        at: line,
+        early,
+        earlyAt,
+      }
+    }
+    if (shown && !early) earlyAt = (Date.now() - t0) / 1000
+    early = Math.max(early, shown)
     if (Date.now() - since > still) [still, at] = [Date.now() - since, line]
     if (line !== last) {
       const phase = line.split(/ \d/)[0]
@@ -74,7 +93,16 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
     }
     if (Date.now() - t0 > SCAN_LIMIT) {
       await ev(`$("cancel").click()`)
-      return { secs: (Date.now() - t0) / 1000, groups: "", phases, error: `the scan ran past ${SCAN_LIMIT / 1000} s: trim the set`, still, at: line }
+      return {
+        secs: (Date.now() - t0) / 1000,
+        groups: "",
+        phases,
+        error: `the scan ran past ${SCAN_LIMIT / 1000} s: trim the set`,
+        still,
+        at: line,
+        early,
+        earlyAt,
+      }
     }
     if (line === last && Date.now() - since > STILL_LIMIT) {
       await ev(`$("cancel").click()`)
@@ -85,6 +113,8 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
         error: `progress stood still ${STILL_LIMIT / 1000} s at "${line}"`,
         still,
         at: line,
+        early,
+        earlyAt,
       }
     }
   }
@@ -100,7 +130,7 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
             .join("\n")
         : ""
   const groups = await ev(`JSON.stringify(report ? report.groups.map((g) => [g.kind, [g.keep].flat(), g.remove.map((r) => r.path ?? r)]) : null)`)
-  return { secs: (Date.now() - t0) / 1000, groups: String(groups), phases, error, still, at }
+  return { secs: (Date.now() - t0) / 1000, groups: String(groups), phases, error, still, at, early, earlyAt }
 }
 
 ;(async () => {
@@ -121,6 +151,11 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
       `heavy: cold ${cold.secs.toFixed(0)} s, ${cold.phases.length} phases, longest still ${(cold.still / 1000).toFixed(0)} s at "${cold.at}"${cold.error ? ", " + cold.error : ""}`,
     )
     if (cold.error) return void (process.exitCode = 1)
+    console.log(`heavy: ${cold.early} groups on screen before the scan ended (first at ${cold.earlyAt.toFixed(0)} s)`)
+    if (!cold.early && JSON.parse(cold.groups)?.length) {
+      console.log("heavy: no group was shown until the scan ended")
+      return void (process.exitCode = 1)
+    }
     const warm = await scanOnce(ev)
     console.log(`heavy: warm ${warm.secs.toFixed(0)} s${warm.error ? ", " + warm.error : ""}`)
     const n = (JSON.parse(cold.groups) ?? []).length

@@ -117,6 +117,28 @@ api.onProgress((p) => {
   if (!pending) requestAnimationFrame(drawProgress)
   pending = p
 })
+// groups the scanner calls final before it ends, shown read-only while it runs
+// (#out.preview): the finished report replaces them, ticks and all
+let preview: Group[] = []
+let previewT = 0
+api.onGroups((g) => {
+  if (!busy) return
+  preview.push(...g)
+  if (!previewT) previewT = requestAnimationFrame(drawPreview)
+})
+function drawPreview() {
+  previewT = 0
+  if (!busy || !preview.length) return
+  report = { root: scanRoot, files_scanned: 0, groups: preview, reclaimable_bytes: preview.reduce((n, g) => n + g.reclaimable, 0) }
+  $("out").classList.add("preview")
+  ticks = new Map()
+  render(true)
+}
+function endPreview() {
+  preview = []
+  $("out").classList.remove("preview")
+}
+
 function drawProgress() {
   const p = pending
   pending = null
@@ -275,14 +297,16 @@ async function scan() {
   ticks = new Map()
   setBusy(true)
   missing = new Set()
+  preview = []
   const r = await api.scan(root, flags, getSettings())
   setBusy(false)
-  if ("cancelled" in r) {
-    toast("Scan cancelled")
-    return
-  }
-  if ("error" in r) {
-    toast(r.error)
+  endPreview()
+  if ("cancelled" in r || "error" in r) {
+    // the preview was never a result: nothing of it stays on screen to act on
+    report = null
+    $("out").innerHTML = ""
+    updateSum()
+    toast("cancelled" in r ? "Scan cancelled" : r.error)
     return
   }
   show(r.report, "Scan finished.")

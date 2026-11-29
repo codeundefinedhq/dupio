@@ -34,8 +34,8 @@ from naming import POLICIES, auto_junk
 from pipeline import image_select, video_select
 from platforms import lower_priority, utf8_streams
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
-from present import video_doc, video_json, video_print
-from runtime import NUMPY_MISSING, PROGRESS, counted, crash_line, human, note, plural, pmap, shutil_which, warn
+from present import exact_json, video_doc, video_json, video_print
+from runtime import NUMPY_MISSING, PROGRESS, counted, crash_line, found_groups, human, note, plural, pmap, shutil_which, warn
 from similar import safe_keep
 from trashing import apply_plan
 
@@ -199,6 +199,7 @@ def main():
     for size, paths in groups:
         keep = auto_junk(paths) or min(paths, key=POLICIES[args.same_folder])
         plan.append((size, [keep], [p for p in paths if p != keep]))
+    found_groups(exact_json(plan))
 
     vplan, vfound = [], 0
     if video_on:
@@ -225,9 +226,7 @@ def main():
         text = json.dumps({
             "root": os.path.abspath(args.root),
             "files_scanned": total + len(vids),
-            "groups": [{"kind": "exact", "size": s, "count": len(k) + len(r),
-                        "reclaimable": s * len(r), "keep": k, "remove": r}
-                       for s, k, r in plan] + video_json(vplan),
+            "groups": exact_json(plan) + video_json(vplan),
             "reclaimable_bytes": reclaimable,
         }, indent=2) + "\n"
         sys.stdout.write(text)

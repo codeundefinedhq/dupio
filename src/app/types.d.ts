@@ -102,6 +102,8 @@ interface Api {
   thumb(p: string): Promise<string | null>
   onLog(f: (lines: string[]) => void): void
   onProgress(f: (p: Progress) => void): void
+  /** groups that are final before the scan ends, in report order: a preview */
+  onGroups(f: (groups: Group[]) => void): void
 }
 
 /** the bridge src/app/preload.ts exposes to the page */

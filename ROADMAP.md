@@ -39,6 +39,7 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 | Feature                                                                                    | Status |
 | ------------------------------------------------------------------------------------------ | ------ |
 | Scan with progress, cancel, gentle mode; Scan with no folder opens the picker              | ✅     |
+| Groups shown while the scan runs (read-only until it ends)                                 | ✅     |
 | Load saved results with ticks and settings, or start fresh                                 | ✅     |
 | Tiles: click to toggle, thumbnail opens the file, Keep/Trash badge, keyboard               | ✅     |
 | Auto-tick only when sure (match ≥ 90%, sound agrees, not mirrored or cropped)              | ✅     |
