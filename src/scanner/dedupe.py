@@ -35,7 +35,8 @@ from pipeline import image_select, video_select
 from platforms import lower_priority, utf8_streams
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
 from present import exact_json, video_doc, video_json, video_print
-from runtime import NUMPY_MISSING, PROGRESS, counted, crash_line, found_groups, human, note, plural, pmap, shutil_which, warn
+from runtime import (NUMPY_MISSING, PROGRESS, counted, crash_line, found_groups, human, note, plan_steps, plural,
+                     pmap, shutil_which, begin_step, warn)
 from similar import safe_keep
 from trashing import apply_plan
 
@@ -124,15 +125,22 @@ def main():
     # byte-for-byte check.
     # one walk, shared by the media step and the byte-for-byte step: a second
     # walk lstat()s every file again (about 1 s per 120k files, more on a slow drive)
+    video_on = bool(shutil_which("ffmpeg") and shutil_which("ffprobe"))
+    media = video_on and bool(args.types & {"video", "image"})
+    videos = video_on and "video" in args.types
+    plan_steps(["Listing files"] + ["Reading videos and images"] * media + ["Finding identical files"]
+               + ["Matching similar videos"] * videos + ["Finding clips"] * (videos and args.clips)
+               + ["Matching similar images"] * (video_on and "image" in args.types) + ["Saving the plan"])
+    begin_step("Listing files")
     listing = list(walk(args.root, args))
     vids, imgs, by_bytes = [], [], set()
-    video_on = bool(shutil_which("ffmpeg") and shutil_which("ffprobe"))
     if video_on and NUMPY_MISSING:
         # checked before reading anything, so a scan never runs for minutes
         # and then fails at the matching step
         sys.exit(f"matching similar videos and images needs numpy 2 ({NUMPY_MISSING}): "
                  f"{sys.executable} -m pip install numpy")
     if video_on:
+        begin_step("Reading videos and images")
         vids, imgs, by_bytes = fingerprint_all(args.root, args, listing)
     else:
         warn("ffmpeg not found, so videos and images are only matched byte for byte "
@@ -147,6 +155,7 @@ def main():
             return True
         return os.path.abspath(path) in by_bytes   # unreadable as video
 
+    begin_step("Finding identical files")
     exact.HASHES = filecache.FileCache(fpcache.CACHE, "hashes")
     # stage 1 -- size
     by_size = defaultdict(list)
@@ -219,6 +228,7 @@ def main():
     reclaimable = (sum(size * len(remove) for size, _, remove in plan) +
                    sum(v["size"] for k, remove in vplan
                        if not k.get("hold") and safe_keep(k) for v in remove))
+    begin_step("Saving the plan")
     plan_path = os.path.join(os.path.abspath(args.root), PLAN_FILE)
     write_plan(plan_path, args.root, exact_doc + video_doc(vplan), reclaimable)
 

@@ -56,6 +56,23 @@ def progress(phase, n, total, path=""):
             sys.stderr.flush()
 
 
+_steps = []
+
+
+def plan_steps(names):
+    """The scan's main steps in order, as this run's options make them."""
+    _steps[:] = names
+
+
+def begin_step(name):
+    """One '@step<TAB>n<TAB>of<TAB>name' line for the app as a planned step starts;
+    a step the options leave out of plan_steps() prints nothing."""
+    if PROGRESS and name in _steps:
+        with _progress_lock:
+            sys.stderr.write(f"@step\t{_steps.index(name) + 1}\t{len(_steps)}\t{name}\n")
+            sys.stderr.flush()
+
+
 def found_groups(groups):
     """One '@groups' line on stderr for the desktop app: report groups that are final
     before the scan ends, shown as a preview while it runs; silent otherwise."""

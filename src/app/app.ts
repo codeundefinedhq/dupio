@@ -170,6 +170,7 @@ function drawProgress() {
   $("pcount").textContent = known ? `${p.n.toLocaleString()} / ${p.total.toLocaleString()} · ${pct}%` : p.n ? `${p.n.toLocaleString()} files` : ""
   $("pfill").classList.toggle("indet", !known)
   $("pfill").style.width = pct + "%"
+  $("pstep").textContent = p.steps ? `Step ${p.step} of ${p.steps}` : ""
   const r = folderOf(scanRoot)
   $("pfile").textContent = p.file ? (p.file.startsWith(r) ? p.file.slice(r.length) : p.file) : ""
 }
@@ -181,6 +182,7 @@ function setBusy(b: boolean) {
     $("pphase").textContent = "Starting…"
     $("pcount").textContent = ""
     $("pfile").textContent = ""
+    $("pstep").textContent = ""
     $("pfill").style.width = "0"
     $("pfill").classList.add("indet")
   }

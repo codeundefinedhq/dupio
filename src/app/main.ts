@@ -53,6 +53,7 @@ function run(
       env: { ...process.env, DEDUPE_PROGRESS: "1" },
     })
     proc = child
+    curStep = { step: 0, steps: 0 }
     child.stdout.on("data", (d) => (out += d))
     child.stderr.on("data", (d) => {
       // progress uses \r; split on both so the log stays readable
@@ -84,10 +85,12 @@ function run(
   })
 }
 
-// '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar. A
+// '@progress<TAB>phase<TAB>n<TAB>total<TAB>path' lines drive the progress bar, and
+// '@step<TAB>n<TAB>of<TAB>name' the "step n of m" beside it. A
 // scan can print thousands of lines a second, so the window gets the latest
 // progress and the new log lines at most every 80 ms, not one message per line.
 let lastProgress: Progress | null = null
+let curStep = { step: 0, steps: 0 }
 let logBatch: string[] = []
 let groupBatch: Group[] = []
 let flushT: NodeJS.Timeout | null = null
@@ -110,7 +113,11 @@ function flush() {
 const log = (l: string) => {
   if (l.startsWith("@progress\t")) {
     const [, phase, n, total, file] = l.split("\t")
-    lastProgress = { phase, n: +n, total: +total, file }
+    lastProgress = { phase, n: +n, total: +total, file, ...curStep }
+  } else if (l.startsWith("@step\t")) {
+    const [, n, of, name] = l.split("\t")
+    curStep = { step: +n, steps: +of }
+    lastProgress = { phase: name, n: 0, total: 0, file: "", ...curStep }
   } else if (l.startsWith("@groups\t")) {
     // groups final before the scan ends: the page shows them as a preview
     try {

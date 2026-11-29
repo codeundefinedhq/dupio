@@ -457,6 +457,13 @@
         background: var(--panel);
         border-top: 1px solid var(--line);
       }
+      #pstep {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
       .prog-top {
         display: flex;
         align-items: baseline;
@@ -1165,7 +1172,7 @@
     <main id="out"><div class="empty">Choose a folder and press Scan.</div></main>
     <div id="toast" hidden></div>
     <div id="prog" hidden>
-      <div class="prog-top"><span id="pphase"></span><span id="pcount"></span></div>
+      <div class="prog-top"><span id="pphase"></span><span id="pcount"></span><span id="pstep"></span></div>
       <div id="pbar"><div id="pfill"></div></div>
       <div id="pfile"></div>
     </div>

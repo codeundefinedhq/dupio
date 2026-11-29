@@ -84,6 +84,9 @@ interface Progress {
   n: number
   total: number
   file: string
+  /** the scan's main step (1-based) of `steps`; 0 of 0 before the first and in the Trash step */
+  step: number
+  steps: number
 }
 
 interface Api {

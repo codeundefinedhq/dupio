@@ -7,7 +7,7 @@ import fpcache
 from clips import find_clips
 from media import CLIP_TOLERANCE
 from present import video_json
-from runtime import found_groups, note, plural, progress
+from runtime import begin_step, found_groups, note, plural, progress
 from similar import group_images, group_similar
 
 def damage_check(args):
@@ -24,6 +24,7 @@ def video_select(vids, args):
     """Decide what to remove among similar videos (and clips with --clips): the
     best copy of each group stays. Returns ([(keep_video, [remove_videos])], groups found)."""
     check = damage_check(args)
+    begin_step("Matching similar videos")
     groups = (group_similar(vids, args.video_distance, args.jobs, check)
               if len(vids) > 1 else [])
     note(f"Similar videos: {plural(len(groups), 'group')}")
@@ -32,6 +33,7 @@ def video_select(vids, args):
     n_groups = len(groups)
 
     if args.clips:
+        begin_step("Finding clips")
         removed = {v["path"] for _, r in plan for v in r}
         # a copy about to be removed is never searched as a clip, but a clip found
         # inside it belongs to the copy that stays (its group's keeper)
@@ -71,6 +73,7 @@ def image_select(imgs, exact_groups_found, exact_plan, args):
             if rep.get(os.path.abspath(v["path"]), os.path.abspath(v["path"]))
             == os.path.abspath(v["path"])]
     maxd = args.image_distance
+    begin_step("Matching similar images")
     groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
     note(f"Similar images: {plural(len(groups), 'group')}")
     found_groups(video_json([(g[0], g[1:]) for g in groups]))
