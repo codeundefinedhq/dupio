@@ -790,6 +790,10 @@
       .trashbtn:hover:not(:disabled) {
         background: #cf3a3f !important;
       }
+      /* options during a scan: inert (setBusy), and shown as such */
+      .locked {
+        opacity: 0.5;
+      }
       /* groups shown while the scan runs: read-only until the finished report replaces them */
       /* on the groups, not #out: on the scroll box it also stopped the wheel */
       #out.preview .g {

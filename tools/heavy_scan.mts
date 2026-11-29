@@ -65,9 +65,9 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
   for (;;) {
     await sleep(500)
     const s = await ev(
-      `JSON.stringify({ done: window.__heavy, busy, line: $("pphase").textContent + " " + $("pcount").textContent, shown: document.querySelectorAll("#out .g").length, scrolls: getComputedStyle($("out")).pointerEvents !== "none" })`,
+      `JSON.stringify({ done: window.__heavy, busy, line: $("pphase").textContent + " " + $("pcount").textContent, shown: document.querySelectorAll("#out .g").length, locked: ["opts", "types", "root"].every((k) => $(k).inert), scrolls: getComputedStyle($("out")).pointerEvents !== "none" })`,
     )
-    const { done, busy, line, shown, scrolls } = JSON.parse(s)
+    const { done, busy, line, shown, locked, scrolls } = JSON.parse(s)
     if (done || !busy) break
     if (!scrolls) {
       await ev(`$("cancel").click()`)
@@ -76,6 +76,19 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
         groups: "",
         phases,
         error: "the results could not be scrolled during the scan",
+        still,
+        at: line,
+        early,
+        earlyAt,
+      }
+    }
+    if (!locked) {
+      await ev(`$("cancel").click()`)
+      return {
+        secs: (Date.now() - t0) / 1000,
+        groups: "",
+        phases,
+        error: "the options could be changed during the scan",
         still,
         at: line,
         early,

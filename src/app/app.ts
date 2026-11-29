@@ -168,6 +168,14 @@ function setBusy(b: boolean) {
   $("cancel").hidden = !b
   $("cancel").textContent = "Cancel"
   $("pick").disabled = b
+  // a scan runs with the options it started with: changing one mid-scan would show
+  // settings the results were not made with. inert, not disabled, so each control
+  // keeps its own disabled rule (cropped clips needs clips) for after the scan
+  for (const el of [$("opts"), $("types"), $("root"), $("other").closest("label")]) {
+    if (!el) continue
+    el.inert = b
+    el.classList.toggle("locked", b)
+  }
   updateSum()
 }
 

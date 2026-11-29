@@ -66,6 +66,7 @@ sequenceDiagram
 - **Same format, same order as the report**: each batch is built by the function that builds its part of the report (`exact_json`, `video_json`), and the batches add up to the report's groups in order.
 - **Read-only until the end**: the groups under `#out.preview` take no clicks (the list itself still scrolls) and the Trash button stays off while scanning. The finished report replaces the preview, ticks and all, and it is the only thing the plan lines up with. Why not let the user tick early: the auto-tick and the damage checks are only settled for the whole report, and ticks on a preview group could be lost or land on the wrong copy when the report replaces it.
 - **Cancel or error**: the preview is cleared; nothing of an unfinished scan stays on screen to act on.
+- **Options are locked while scanning**: `setBusy()` makes the options panel, the file-type tabs, the folder box and "Other files" `inert` (dimmed by `.locked`), so the settings on screen are the ones the results were made with. `inert`, not `disabled`, so each control keeps its own rule afterwards (cropped clips needs clips).
 
 ## Thumbnails
 
