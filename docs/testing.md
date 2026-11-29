@@ -18,7 +18,7 @@ One command runs every check side by side and prints one line each, with the ful
 - **The UI test is a snapshot.** After a deliberate UI change, `node tools/test_ui.mts --update` writes the new states; read the diff of `tools/ui.expected.txt` before committing it. A bug the safety net hides (one copy is always kept) changes nothing visible, so the steps aim at what the user would see. Checked: a planted bug that let auto-tick take mirrored copies failed 14 of 28 steps.
 - **Headless by design.** The suite opens its window hidden (`DEDUPE_HIDDEN=1`, timers unthrottled) on port 9339, so it never drives a window someone is using. Checking a change by eye stays headed (Driving the app, below).
 - **Every system**: `.github/workflows/test.yml` (on pull requests, and on pushes to `main` before `release.yml` publishes) runs the tests, a real Trash round trip (`tools/verify_trash.py`) and the build (the test media are cached until their scripts change) on macOS (Intel and Apple Silicon), Linux (x64 and arm64) and Windows. With `CI` set, the UI test does not compare file sizes, which differ between ffmpeg builds.
-- **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too.
+- **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too, with a bare `PATH` (except on Windows) so it can only use what is bundled. CI also runs the damage check and the Trash round trip with the bundled Python and ffmpeg.
 - **Needs** `npm run samples` and `tools/make_clipset.sh` once; both write into git-ignored folders.
 
 ## Test media: generated, never borrowed

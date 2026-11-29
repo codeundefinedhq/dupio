@@ -2,3 +2,7 @@ Dupio
 Copyright 2026 codeundefined
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The downloadable apps also contain Python (PSF License), numpy (BSD License) and
+FFmpeg (GNU GPL 3), each a separate program with its own licence: see
+vendor/THIRD-PARTY.md inside the app.

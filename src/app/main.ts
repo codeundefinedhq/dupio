@@ -6,17 +6,29 @@ import * as os from "os"
 import * as path from "path"
 
 const DEDUPE = process.env.DEDUPE_PY || path.join(__dirname, "..", "src", "scanner", "dedupe.py")
-// an app opened from Finder gets a bare PATH, where python3 is macOS's own old
-// 3.9, without the user's packages: there, where their python3 and ffmpeg live goes
-// first. A PATH from a terminal already says which ones to use, so it stays first
-if (process.platform === "darwin") {
+const WINDOWS = process.platform === "win32"
+// the built app runs its own Python, numpy and ffmpeg (tools/vendor.mts), never the
+// computer's; the app run from source uses the installed ones
+const VENDOR = app.isPackaged ? path.join(process.resourcesPath, "vendor") : null
+const PYTHON = VENDOR
+  ? path.join(VENDOR, "python", WINDOWS ? "python.exe" : "bin/python3")
+  : WINDOWS
+    ? "python" // the python.org installer adds no python3.exe
+    : "python3"
+if (VENDOR) {
+  process.env.PATH = [path.join(VENDOR, "bin"), process.env.PATH ?? ""].join(path.delimiter)
+  delete process.env.PYTHONHOME // the user's settings would point it at another Python
+  delete process.env.PYTHONPATH
+  process.env.PYTHONNOUSERSITE = "1"
+  process.env.PYTHONDONTWRITEBYTECODE = "1" // writing into the app breaks its signature
+} else if (process.platform === "darwin") {
+  // from Finder the PATH is bare and python3 is macOS's own old 3.9: there, the usual
+  // folders go first. A PATH from a terminal already says which ones to use
   const usual = ["/Library/Frameworks/Python.framework/Versions/Current/bin", "/opt/homebrew/bin", "/usr/local/bin"]
   const inherited = (process.env.PATH ?? "").split(":")
   const bare = inherited.every((d) => ["", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].includes(d))
   process.env.PATH = (bare ? [...usual, ...inherited] : [...inherited, ...usual]).join(":")
 }
-const WINDOWS = process.platform === "win32"
-const PYTHON = WINDOWS ? "python" : "python3" // the python.org installer adds no python3.exe
 process.env.PYTHONUTF8 = "1" // file names cross the pipes as UTF-8 on every system
 const PLAN_FILE = "dedupe-plan.json"
 // set when the app is ready, before any IPC

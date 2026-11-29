@@ -96,23 +96,28 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           if [ -n "$VERSION" ]; then npm version "$VERSION" --no-git-tag-version --allow-same-version; fi
-          if [ "${{ matrix.os }}" = macos-latest ]; then arch=universal; else arch=$(node -p process.arch); fi
-          npm run build -- --arch=$arch
-          cd dist && dir=$(ls -d Dupio-*)
+          if [ "$RUNNER_OS" = Windows ]; then choco install innosetup -y; fi
+          npm run build -- --installer
+      # the bundled Python and ffmpeg, on the checks that use them
+      - name: Test the bundled tools
+        run: |
           case "$RUNNER_OS" in
-            Linux) tar -czf "$dir.tar.gz" "$dir" ;;
-            macOS) ditto -c -k --keepParent "$dir/Dupio.app" "$dir.zip" ;;
-            Windows) 7z a "$dir.zip" "$dir" ;;
+            macOS) res=$(echo "$PWD"/dist/Dupio-*/Dupio.app/Contents/Resources) python=vendor/python/bin/python3 ;;
+            Linux) res=$(echo "$PWD"/dist/Dupio-*/resources) python=vendor/python/bin/python3 ;;
+            Windows) res=$(echo "$PWD"/dist/Dupio-*/resources) res=$(cygpath -u "$res") python=vendor/python/python.exe ;;
           esac
+          export PATH="$res/vendor/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
+          "$res/$python" tools/verify_samples.py
+          "$res/$python" tools/verify_trash.py
       - name: Test the packaged app
-        if: matrix.os != 'macos-latest'
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node tools/test_ui.mts --build; else node tools/test_ui.mts --build; fi
       - uses: actions/upload-artifact@v4
         with:
           name: dupio-${{ matrix.os }}
           path: |
-            dist/*.tar.gz
-            dist/*.zip
+            dist/*.dmg
+            dist/*.exe
+            dist/*.deb
           retention-days: 3 # the release keeps its own copy
-          compression-level: 0 # already zipped
+          compression-level: 0 # already compressed

@@ -51,10 +51,11 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 
 ### Build
 
-| Feature                                                                                         | Status |
-| ----------------------------------------------------------------------------------------------- | ------ |
-| `npm run build` packages the app for macOS (Intel, Apple Silicon, universal), Linux and Windows | ✅     |
-| Tests on every system and chip (GitHub Actions)                                                 | 🟡     |
-| Signed and notarized downloads; Python and ffmpeg bundled in the app                            | ⬜     |
-| `npm test`: types, damage check, clips and the UI at once, about 45 s                           | ✅     |
-| The app in TypeScript (`src/app/`), type-checked with the Python by `npm run typecheck`         | ✅     |
+| Feature                                                                                            | Status |
+| -------------------------------------------------------------------------------------------------- | ------ |
+| `npm run build` packages the app for macOS, Linux or Windows with its own Python, numpy and ffmpeg | ✅     |
+| Releases offer a `.dmg`, a Windows setup program and a `.deb`                                      | ✅     |
+| Tests on every system and chip (GitHub Actions)                                                    | 🟡     |
+| Signed and notarized downloads                                                                     | ⬜     |
+| `npm test`: types, damage check, clips and the UI at once, about 45 s                              | ✅     |
+| The app in TypeScript (`src/app/`), type-checked with the Python by `npm run typecheck`            | ✅     |

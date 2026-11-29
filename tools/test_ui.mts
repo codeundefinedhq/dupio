@@ -45,7 +45,9 @@ function start(build: boolean) {
   const exe: string = build ? (packaged ?? path.join(dist, "Dupio")) : createRequire(import.meta.url)("electron")
   if (!fs.existsSync(exe)) throw new Error(`${exe} is missing${build ? ": run npm run build first" : ""}`)
   const args = (build ? [] : ["."]).concat(`--remote-debugging-port=${PORT}`)
-  const env = { ...process.env, DEDUPE_HIDDEN: "1", DEDUPE_CACHE: path.join(ROOT, "scratch", "cache-test", "videos.marshal") }
+  const env: NodeJS.ProcessEnv = { ...process.env, DEDUPE_HIDDEN: "1", DEDUPE_CACHE: path.join(ROOT, "scratch", "cache-test", "videos.marshal") }
+  // the packaged app must not lean on what is installed: it gets a bare PATH
+  if (build && process.platform !== "win32") env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
   return spawn(exe, args, { cwd: ROOT, env, stdio: "ignore", detached: process.platform !== "win32" })
 }
 

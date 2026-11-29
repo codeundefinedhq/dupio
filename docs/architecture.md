@@ -36,6 +36,9 @@ src/app/index.html          # the page: markup and <style>
 src/app/app.ts              # the page's script (src/app/index.html loads out/app.js; script-src 'self')
 out/                        # src/app/*.ts compiled by npm run compile (git-ignored)
 tools/make-samples.sh       # builds samples/ with ffmpeg
+tools/build.mts             # npm run build: the app for this system, with vendor.mts and installer.mts
+tools/vendor.mts            # Python, numpy and ffmpeg into the built app, pinned in vendor.json
+tools/installer.mts         # the .dmg, setup .exe (installer.iss) or .deb a release offers
 src/app/types.d.ts          # the report, plan choices and window.api shapes, for the type check
 pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process, the page and the tools
 tools/test.mts              # npm test (docs/testing.md)
@@ -87,14 +90,14 @@ The user can still choose: ticking a copy in the app is their decision and is ca
 
 Everything that differs between systems sits in a few places:
 
-| What                     | macOS                                    | Linux           | Windows                                | Where                   |
-| ------------------------ | ---------------------------------------- | --------------- | -------------------------------------- | ----------------------- |
-| Trash                    | Finder (`~/.Trash` if it can't be asked) | `gio trash`     | `IFileOperation`                       | `recycle.py`            |
-| File locks, low priority | `flock`, `nice`                          | `flock`, `nice` | `msvcrt.locking`, below-normal class   | `platforms.py`          |
-| Matching workers         | forked                                   | forked          | spawned, each with a copy of the index | `runtime.shared_pool()` |
-| Python the app runs      | `python3`, Homebrew and python.org first | `python3`       | `python`                               | `src/app/main.ts`       |
-| Cancel                   | SIGINT to the process group              | the same        | `taskkill /T /F`                       | `src/app/main.ts`       |
-| Thumbnails               | `qlmanage`                               | ffmpeg          | ffmpeg                                 | `thumbCommand()`        |
+| What                     | macOS                                                                     | Linux                                      | Windows                                   | Where                   |
+| ------------------------ | ------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------- | ----------------------- |
+| Trash                    | Finder (`~/.Trash` if it can't be asked)                                  | `gio trash`                                | `IFileOperation`                          | `recycle.py`            |
+| File locks, low priority | `flock`, `nice`                                                           | `flock`, `nice`                            | `msvcrt.locking`, below-normal class      | `platforms.py`          |
+| Matching workers         | forked                                                                    | forked                                     | spawned, each with a copy of the index    | `runtime.shared_pool()` |
+| Python the app runs      | built app: its own; from source: `python3`, Homebrew and python.org first | built app: its own; from source: `python3` | built app: its own; from source: `python` | `src/app/main.ts`       |
+| Cancel                   | SIGINT to the process group                                               | the same                                   | `taskkill /T /F`                          | `src/app/main.ts`       |
+| Thumbnails               | `qlmanage`                                                                | ffmpeg                                     | ffmpeg                                    | `thumbCommand()`        |
 
 - **Windows never deletes for good.** With "allow undo" alone, Windows deletes outright what the Recycle Bin can't hold (network or removable drive, file too big). The progress sink in `recycle.py` refuses such an item before it is touched.
 - **No fallback on Linux.** Moving a file into a folder of our own would not be the desktop's Trash, so without `gio` the file stays.

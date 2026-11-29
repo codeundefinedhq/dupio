@@ -10,7 +10,9 @@
 | `.github/workflows/test.yml`    | one job per system: test media, tests, Trash round trip, package, upload |
 | `.releaserc.json`               | semantic-release: what raises which number, the notes, the assets        |
 | `.github/release-notes.md`      | the download table added under every release's notes                     |
-| `tools/build.mts`               | packaging per system and chip                                            |
+| `tools/build.mts`               | packaging for the system it runs on                                      |
+| `tools/vendor.mts`, `.json`     | the bundled Python, numpy and ffmpeg: versions, addresses, checksums     |
+| `tools/installer.mts`, `.iss`   | the `.dmg`, setup `.exe` and `.deb`                                      |
 
 ```mermaid
 flowchart LR
@@ -34,13 +36,34 @@ flowchart LR
 
 - **A docs-only push during a run.** semantic-release saw `main` ahead of its checkout, published nothing and still succeeded, and the docs push had started no run to do it instead. The release job now steps up to `main` when only docs moved.
 
-## Numbers (release 1.0.0)
+## What a download contains
+
+```mermaid
+flowchart LR
+  B[build.mts] --> P[packaged app]
+  J[vendor.json<br/>pinned URL + SHA-256] --> V[vendor.mts]
+  V -->|resources/vendor| P
+  P --> I[installer.mts<br/>dmg, setup exe, deb]
+  P --> T[tests with the bundled Python and ffmpeg]
+```
+
+- **The dependencies are inside**, so a user installs one file. The built app uses only them (`main.ts`); from source it uses the installed ones.
+- **One build per system and chip, no universal Mac app.** It would carry two Pythons and two ffmpegs, about twice the download.
+- **Each runner builds only its own system**, because the build runs the bundled Python and ffmpeg to compile and check them.
+- **ffmpeg must have libdav1d** (the build checks): without it AV1 videos would only match byte for byte. That ruled out smaller static builds. HEIC photos need ffmpeg 7.1 or later.
+- **Versions are pinned with checksums.** Sources: python-build-standalone, PyPI, martin-riedl.de (macOS), BtbN (Linux, a month-end build, which is kept about two years), gyan.dev (Windows). A download that disappears fails the build; update `vendor.json`.
+- **Licences:** FFmpeg's builds are GPL 3, shipped as separate programs with the licence text and their addresses in `vendor/THIRD-PARTY.md`.
+- **Linux is a `.deb`**, which can set the sandbox helper's permissions; other distributions run from source.
+
+The Intel Mac `.dmg` is 247 MB and the x86-64 `.deb` 201 MB.
+
+## Numbers (release 1.0.0, before the dependencies were bundled)
 
 The run took 5.9 minutes: version 20 s, the slowest test job 281 s, publishing 42 s. In it, the Linux arm64 job spent 198 s waiting for the packaged app to quit after its 11 s test (`SIGTERM`; the test now uses `SIGKILL`), and the Mac jobs built their test media for about 2 minutes with an empty cache. Downloads are 90 to 163 MB, almost all Electron; the app's own files are about 1 MB. GitHub's standard runners are free for a public repository.
 
 ## Not covered
 
-- The universal Mac app is packaged but its UI test is not run, and no published download has been tried by hand.
+- No published download has been tried by hand on a clean computer, so the unsigned-app warnings are not verified.
 - A merge queue needs the `merge_group` trigger, which neither workflow has.
 
 ## Trying changes without publishing

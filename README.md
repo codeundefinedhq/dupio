@@ -48,9 +48,25 @@ Most duplicate finders only catch files with identical bytes. Real libraries are
 
 ## Download
 
-Ready-made apps for macOS, Linux and Windows are on the [releases page](https://github.com/codeundefinedhq/dupio/releases). Install Python, numpy and ffmpeg first ([step 1](#1-install-what-it-needs)). To run from source instead, follow Get started.
+Get the file for your computer from the [latest release](https://github.com/codeundefinedhq/dupio/releases/latest). Everything Dupio needs is inside, so there is nothing else to install.
+
+| Your computer                       | File                          | Install                                    |
+| ----------------------------------- | ----------------------------- | ------------------------------------------ |
+| Mac with Apple Silicon, macOS 12 on | `Dupio-mac-apple-silicon.dmg` | open it, drag Dupio to Applications        |
+| Mac with Intel, macOS 12 on         | `Dupio-mac-intel.dmg`         | the same                                   |
+| Windows, x86-64                     | `Dupio-windows-setup.exe`     | run it                                     |
+| Ubuntu or Debian, x86-64 or ARM64   | `Dupio-linux-….deb`           | `sudo apt install ./Dupio-linux-amd64.deb` |
+
+The apps are not signed with a developer certificate, so the first start is held back:
+
+- **macOS:** open Dupio and close the warning, then go to System Settings → Privacy & Security and press **Open Anyway**.
+- **Windows:** on the blue screen choose _More info → Run anyway_.
+
+On another system, run it from source.
 
 ## Get started
+
+This is for running Dupio from source. The downloads need none of it.
 
 ### 1. Install what it needs
 
@@ -111,9 +127,7 @@ Your ticks are saved with the results (`dedupe-report.json` in the scanned folde
 npm run build
 ```
 
-The app is written to `dist/Dupio-<system>-<chip>/`: `Dupio.app` on macOS (drag it to Applications), `Dupio` on Linux, `Dupio.exe` on Windows. It still uses the Python, numpy and ffmpeg installed above. `npm run build -- --arch=universal` on a Mac makes one app for Intel and Apple Silicon.
-
-The apps are not signed with a developer certificate. A copy you download from somewhere else is held back on first start: on macOS allow it under System Settings → Privacy & Security, on Windows choose _More info → Run anyway_.
+The app is written to `dist/Dupio-<system>-<chip>/` for this computer's system and chip, with its own Python, numpy and ffmpeg (downloaded once, 100 to 200 MB). `npm run build -- --installer` also makes the `.dmg`, setup `.exe` or `.deb` (Windows needs [Inno Setup](https://jrsoftware.org/isinfo.php) for it).
 
 ### What differs by system
 

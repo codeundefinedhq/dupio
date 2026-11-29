@@ -1,16 +1,16 @@
-// npm run build: packages the app into dist/Dupio-<platform>-<arch>/.
-//   npm run build                                     this computer's system and chip
-//   npm run build -- --platform=linux --arch=arm64    another (--platform=darwin|linux|win32,
-//   npm run build -- --arch=universal                 --arch=x64|arm64|universal; universal is macOS only)
+// npm run build: packages the app for this computer's system and chip into
+// dist/Dupio-<system>-<chip>/, with its own Python, numpy and ffmpeg (vendor.mts).
+//   npm run build -- --installer    also the .dmg, setup .exe or .deb a release offers
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
+import { installer } from "./installer.mts"
+import { vendor } from "./vendor.mts"
 
 const ROOT = path.join(import.meta.dirname, "..")
-const option = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback
-const platform = option("platform", process.platform),
-  arch = option("arch", process.arch)
+// only this computer's: the bundled Python and ffmpeg are run during the build
+const { platform, arch } = process
 const out = path.join(ROOT, "dist", `Dupio-${platform}-${arch}`)
 
 // what stays out of the app: everything that is not needed to run it
@@ -65,6 +65,9 @@ function keepEnglish(dir: string) {
   }
 }
 keepEnglish(out)
+const resources = platform === "darwin" ? path.join(out, "Dupio.app", "Contents", "Resources") : path.join(out, "resources")
+vendor(resources, path.join(resources, "app", "src", "scanner"))
 // Apple Silicon refuses to start an unsigned app, and packaging changes Electron's
 // signature: sign it ad hoc (no developer account; downloads still need "Open Anyway")
-if (platform === "darwin" && process.platform === "darwin") run("codesign", ["--force", "--deep", "--sign", "-", path.join(out, "Dupio.app")])
+if (platform === "darwin") run("codesign", ["--force", "--deep", "--sign", "-", path.join(out, "Dupio.app")])
+if (process.argv.includes("--installer")) installer(out)
