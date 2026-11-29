@@ -197,7 +197,7 @@ function applySettings(o: UiSettings | undefined) {
   if (tab) $$("button", $("types")).forEach((x) => x.classList.toggle("on", x === tab))
   applyTypes()
 }
-const DEFAULTS = getSettings() // as the page first loads: what "Start fresh" goes back to
+const DEFAULTS = getSettings() // as the page first loads: for a setting a saved report lacks
 
 // choosing a folder that was scanned before offers its saved results.
 // Returns 'new' (never scanned), 'loaded', 'fresh', or nothing (cancelled/failed).
@@ -221,16 +221,20 @@ async function chose(root: string) {
     )
     return "loaded"
   } else if ("fresh" in r) {
-    clearLog()
-    report = null
-    ticks = new Map()
-    missing = new Set()
-    applySettings(DEFAULTS)
-    $("out").innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>'
-    updateSum()
-    toast("Folder ready · default settings")
+    startFresh()
     return "fresh"
   }
+}
+// the saved results are set aside; the settings on screen stay, since they are
+// the ones the user just chose for this scan (once they were reset to the defaults)
+function startFresh() {
+  clearLog()
+  report = null
+  ticks = new Map()
+  missing = new Set()
+  $("out").innerHTML = '<div class="empty">Folder ready. Adjust the options if you like, then press Scan.</div>'
+  updateSum()
+  toast("Folder ready · your current settings")
 }
 $("pick").onclick = async () => {
   const p = await api.pick()

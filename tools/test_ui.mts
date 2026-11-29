@@ -120,6 +120,8 @@ async function drive() {
     `$("toast").hidden=true; $("root").value=${JSON.stringify(EMPTY)}; (async()=>{await scan(); return true})()`,
     600,
   )
+  // Start fresh sets the saved results aside; the settings on screen stay (they once went back to the defaults)
+  await step("start fresh keeps the settings", `$("minsize").value = "7"; startFresh(); $("minsize").value + " · " + $("toast").textContent`)
   ws.close()
   return out.map((l) => l.split(ROOT).join("<repo>"))
 }

@@ -211,7 +211,7 @@ ipcMain.handle("saved", async (_e, root: string) => {
           defaultId: 0,
           cancelId: 2,
           message: "These saved results are from an older version of Dupio",
-          detail: `From ${when}.\n\nUpdate and load: bring them up to this version (your ticks and settings stay), save them, and show them.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
+          detail: `From ${when}.\n\nUpdate and load: bring them up to this version (your ticks and settings stay), save them, and show them.\nStart fresh: ignore them and keep your current settings; nothing is scanned until you press Scan.`,
         }
       : {
           type: "question",
@@ -219,7 +219,7 @@ ipcMain.handle("saved", async (_e, root: string) => {
           defaultId: 0,
           cancelId: 2,
           message: "This folder has saved results",
-          detail: `From ${when}.\n\nLoad saved results: show that scan's groups, ticks and settings.\nStart fresh: ignore them and use the default settings; nothing is scanned until you press Scan.`,
+          detail: `From ${when}.\n\nLoad saved results: show that scan's groups, ticks and settings.\nStart fresh: ignore them and keep your current settings; nothing is scanned until you press Scan.`,
         },
   )
   // start fresh: the folder only; the saved results and settings are not read
