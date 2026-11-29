@@ -166,6 +166,16 @@ def _exact_distance(a, b, off, mir, threads=1):
     return best
 
 
+def _each(phase, fn, items, jobs, path_of):
+    """fn over items on `jobs` threads, in order, with a progress line per item:
+    these steps run ffmpeg for minutes on a large library, and without one the
+    app showed the last step's line all that time, as if stuck."""
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        for n, (item, res) in enumerate(zip(items, ex.map(fn, items)), 1):
+            progress(phase, n, len(items), path_of(item))
+            yield res
+
+
 def exact_clip_checks(pending, jobs):
     """{(a, b, off, mir): [distance, crop margin] or None} for clip candidates the keyframes
     could not settle, decoded at exact times over `jobs` threads and cached per
@@ -230,10 +240,10 @@ def exact_clip_checks(pending, jobs):
     for t in pending:
         by_pair[(t[0], t[1], t[3])].append(t)
     try:
-        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            found = {}
-            for part in ex.map(pair, by_pair.values()):
-                found.update(part)
+        found = {}
+        groups = list(by_pair.values())
+        for part in _each("Checking clips at exact times", pair, groups, jobs, lambda g: paths[g[0][0]]):
+            found.update(part)
         return {t: found.get(t) for t in pending}
     finally:
         cache.save()
@@ -293,8 +303,7 @@ def sharpen_clip_offsets(loose, jobs):
             cache.put(paths[a], field, hit, sa)
         return off if hit is None else hit
     try:
-        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            return dict(zip(loose, ex.map(one, loose)))
+        return dict(zip(loose, _each("Placing clips to the frame", one, loose, jobs, lambda t: paths[t[0]])))
     finally:
         cache.save()
 
@@ -380,15 +389,14 @@ def sound_clip_homes(vids, homes, stand_in, jobs):
         return task, hit
     out = defaultdict(list)
     try:
-        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            for (ai, bi, _), hit in ex.map(check, tasks):
-                if hit is None:
-                    continue
-                off, d, mir, cropped = hit
-                if bi in stand_in:
-                    bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
-                if bi != ai:
-                    out[ai].append((bi, off, d, mir, int(cropped)))
+        for (ai, bi, _), hit in _each("Placing clips by their sound", check, tasks, jobs, lambda t: paths[t[0]]):
+            if hit is None:
+                continue
+            off, d, mir, cropped = hit
+            if bi in stand_in:
+                bi, mir = stand_in[bi][0], mir != stand_in[bi][1]
+            if bi != ai:
+                out[ai].append((bi, off, d, mir, int(cropped)))
     finally:
         cache.save()
     return dict(out)

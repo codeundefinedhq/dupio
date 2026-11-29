@@ -40,5 +40,16 @@ class PairOffsets(unittest.TestCase):
                                          sorted_pairs(tl2, ts, 0, 1, off, mir, voted, want, tol))
 
 
+class ClipStepProgress(unittest.TestCase):
+    def test_each_reports_every_item_in_order(self):
+        """The clip step's ffmpeg passes reported nothing: a large scan looked stuck after "Similar videos"."""
+        from unittest import mock
+        seen = []
+        with mock.patch.object(clips, "progress", lambda *a: seen.append(a)):
+            out = list(clips._each("Checking clips at exact times", lambda x: x * 2, [3, 1, 2], 2, str))
+        self.assertEqual(out, [6, 2, 4])
+        self.assertEqual(seen, [("Checking clips at exact times", n, 3, p) for n, p in ((1, "3"), (2, "1"), (3, "2"))])
+
+
 if __name__ == "__main__":
     unittest.main()
