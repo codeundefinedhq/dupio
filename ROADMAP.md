@@ -40,6 +40,9 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 | ------------------------------------------------------------------------------------------ | ------ |
 | Scan with progress, cancel, gentle mode; Scan with no folder opens the picker              | ✅     |
 | Groups shown while the scan runs (read-only until it ends)                                 | ✅     |
+| Identical non-video files shown in seconds (today they wait until every video is read)     | ⬜     |
+| Deep damage check: progress within a file (a long video stands still minutes)              | ⬜     |
+| Cancelled scans can leave idle Python workers behind (seen from an older build)            | ⬜     |
 | Load saved results with ticks and settings, or start fresh                                 | ✅     |
 | Tiles: click to toggle, thumbnail opens the file, Keep/Trash badge, keyboard               | ✅     |
 | Auto-tick only when sure (match ≥ 90%, sound agrees, not mirrored or cropped)              | ✅     |

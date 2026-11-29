@@ -25,6 +25,7 @@ A new colour needs a token or a dark-mode override next to it (see `.info .dif`)
 - **Buttons**: `.btn`, `.btn.small`, `.btn.primary`; group actions use `.gacts button`, `.danger` for destructive ones.
 - **Badges**: `.badge` plus `b-keep`, `b-ok`, `b-low`, `b-conf` (`.lo` under 70%), `b-gone`.
 - **Compact zoom**: rules under `#out.compact` (tile width below 210 px).
+- **Read-only areas**: `pointer-events: none` goes on the children (`#out.preview .g`), never on a scroll box: on `#out` it also stopped the mouse wheel. Controls that must not change go `inert` (dimmed by `.locked`), which keeps their own `disabled` rules for later.
 
 ## Layout
 

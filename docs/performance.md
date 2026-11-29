@@ -19,6 +19,8 @@ How the slow steps are made fast, and how to test a speed change.
 - **`same result` must say `yes`** unless the change was meant to change results. A speedup that changes results is a bug.
 - The slice is a run of videos of neighbouring lengths, so real duplicate pairs stay together. A random sample would lose them.
 - Never run the old code on the full library to compare: the old clip step takes 20+ minutes there.
+- **The clip stage on synthetic data times the wrong thing**: the synthetic paths don't exist, so every exact-time candidate starts an ffmpeg run that fails and is not cached, and `tools/bench.py` hits its 300 s timeout (leaving its pool workers running). Time the vote alone instead: build `clip_index()` from the synthetic cache, run `_clip_finds()` on 20–60 sampled videos under `cProfile`, and compare old and new code in two processes on the same sample, pickled results equal.
+- **Profile before changing anything**: the clip vote's cost sat in one place each time (sorting every keyframe pair in Python, 94%; a set rebuilt per candidate, 89% with cropped clips), not where the loop looked heavy.
 
 ## numpy: required
 

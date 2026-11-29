@@ -91,3 +91,5 @@ A Linux run without CI: Docker `ubuntu:24.04`, a copy of the sources (never the 
 - **A long list**: fetch `samples/dedupe-report.json`, repeat its groups 100 times and pass it to `show()`. That gives 900 groups without generating files.
 - **Window size**: Electron doesn't support `Browser.getWindowForTarget` / `setWindowBounds`, and `Emulation.setDeviceMetricsOverride` changes the geometry under the page, so measurements taken with it are wrong. To simulate a resize, set `document.body.style.width` and `dispatchEvent(new Event("resize"))`.
 - **Wait for the list to settle** before measuring after a big scroll: `content-visibility` draws groups and their heights change for a few hundred ms. An early "drift" reading was the measurement, not the app.
+- **A tool that drives the app** uses `tools/appdriver.mts` (`start`, `connect`, `stop`). Close the DevTools socket and stop the app in a `finally`: `process.exit()` inside the `try` skips it and left the app running, and an open socket keeps Node from exiting.
+- **`inert` blocks the user, not a script**: `el.click()` still fires on an inert control, so check `.inert` (or `elementFromPoint`) rather than clicking.
