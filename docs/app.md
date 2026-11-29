@@ -2,6 +2,10 @@
 
 > The UI in src/app/index.html and src/app/app.ts: groups, ticks, auto-tick, sorting, zoom, thumbnails, scrolling
 
+## Header
+
+The brand logo sits at the left of the toolbar, before the folder box (`assets/logo-black.svg`, `logo-white.svg` in dark mode, as in the README); the folder box takes the space that is left. Below 1080 px of window width the logo is hidden, so it never pushes Scan off the window.
+
 ## Model
 
 - `report` is the scan result; `report.groups[gi]` never changes order. `order` is the sorted list of `gi`.

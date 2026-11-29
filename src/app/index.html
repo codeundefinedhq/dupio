@@ -83,6 +83,18 @@
         gap: 8px;
         align-items: center;
       }
+      /* the logo files carry their own padding: pulled back so the mark lines up */
+      .brand img {
+        display: block;
+        height: 40px;
+        margin: -2px 2px -2px -6px;
+      }
+      /* below this the toolbar has no room: the logo would push Scan off the window */
+      @media (max-width: 1080px) {
+        .brand {
+          display: none;
+        }
+      }
       .field {
         flex: 1;
         display: flex;
@@ -1003,6 +1015,10 @@
   <body>
     <header>
       <div class="bar">
+        <picture class="brand">
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/logo-white.svg" />
+          <img src="../../assets/logo-black.svg" alt="Dupio" draggable="false" />
+        </picture>
         <label class="field">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
