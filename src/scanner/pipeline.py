@@ -6,7 +6,7 @@ import verify
 import fpcache
 from clips import find_clips
 from media import CLIP_TOLERANCE
-from runtime import progress
+from runtime import note, plural, progress
 from similar import group_images, group_similar
 
 def damage_check(args):
@@ -19,13 +19,13 @@ def damage_check(args):
     return check
 
 
-def video_select(vids, args, note):
+def video_select(vids, args):
     """Decide what to remove among similar videos (and clips with --clips): the
     best copy of each group stays. Returns ([(keep_video, [remove_videos])], groups found)."""
     check = damage_check(args)
     groups = (group_similar(vids, args.video_distance, args.jobs, check)
               if len(vids) > 1 else [])
-    note(f"videos   {len(groups)} groups of similar videos")
+    note(f"Similar videos: {plural(len(groups), 'group')}")
     plan = [(g[0], g[1:]) for g in groups]
     n_groups = len(groups)
 
@@ -38,23 +38,21 @@ def video_select(vids, args, note):
                                               CLIP_TOLERANCE, args.jobs, check, stays,
                                               args.cropped_clips)
         clip_groups = [(k, c) for k, c in found if k["path"] not in removed]
-        note(f"videos   {sum(len(c) for _, c in clip_groups)} clips found inside "
-             f"{len(clip_groups)} longer video{'' if len(clip_groups) == 1 else 's'}")
+        note(f"Clips: {sum(len(c) for _, c in clip_groups)} found inside "
+             f"{plural(len(clip_groups), 'longer video')}")
         sharper = sum(len(c) for _, c in held)
         if sharper:
-            note(f"videos   {sharper} more clip{'' if sharper == 1 else 's'} kept: "
-                 f"a better copy (resolution or bitrate) than the full video they come from")
+            note(f"  {plural(sharper, 'more clip')} kept: better quality than the full video")
         plan += clip_groups
         if overlapping:
-            note(f"videos   {len(overlapping)} pair{'' if len(overlapping) == 1 else 's'} "
-                 f"of videos sharing part of their footage (both kept)")
+            note(f"Shared footage: {plural(len(overlapping), 'pair')} of videos (both kept)")
         # listed with nothing to remove: both copies stay unless the user picks
         plan += held + overlapping
         n_groups += len(clip_groups) + len(held) + len(overlapping)
     return plan, n_groups
 
 
-def image_select(imgs, exact_groups_found, exact_plan, args, note):
+def image_select(imgs, exact_groups_found, exact_plan, args):
     """Similar images among what the byte-for-byte step leaves: one copy per
     identical set (its keeper, or the first path if no choice was made), so a
     decision taken there is never reopened here.
@@ -71,5 +69,5 @@ def image_select(imgs, exact_groups_found, exact_plan, args, note):
             == os.path.abspath(v["path"])]
     maxd = args.image_distance
     groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
-    note(f"images   {len(groups)} groups of similar images")
+    note(f"Similar images: {plural(len(groups), 'group')}")
     return [(g[0], g[1:]) for g in groups], len(groups)

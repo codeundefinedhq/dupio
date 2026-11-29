@@ -10,9 +10,9 @@ from fpcache import save_cache
 from media import signature
 from plan import READABLE_PLANS
 from recycle import trash
-from runtime import human
+from runtime import human, note, plural, warn
 
-def apply_plan(path, note):
+def apply_plan(path):
     """Carry out a saved plan. Every file is re-verified against the hash recorded
     at scan time; anything that changed, moved or vanished is skipped, not guessed.
     """
@@ -27,9 +27,7 @@ def apply_plan(path, note):
     groups = doc["groups"]
     n_files = sum(len(g["remove"]) for g in groups)
     total = doc.get("reclaimable_bytes", 0)
-    sys.stderr.write(f"\nplan: {path}\n"
-                     f"  {len(groups)} groups, {n_files} files to trash, "
-                     f"{human(total)} reclaimable\n")
+    note(f"Moving {plural(n_files, 'file')} to the Trash ({human(total)}), checking each one first")
     def matches(p, size, want):
         """True if p is still exactly the file that was scanned."""
         try:
@@ -57,8 +55,8 @@ def apply_plan(path, note):
             keeper = next((k for k in g["keep"]
                            if sig.get(k) and signature(k) == sig[k]), None)
             if keeper is None and not wipe:
-                note(f"skip group: the copy to keep is missing or changed "
-                     f"({g['keep'][:1]})")
+                warn(f"skipped a group: the copy to keep is missing or changed: "
+                     f"{', '.join(g['keep'][:1])}")
                 skipped += len(g["remove"])
                 continue
             for p in g["remove"]:
@@ -68,7 +66,7 @@ def apply_plan(path, note):
                 if keeper and os.path.samefile(p, keeper):
                     continue
                 if not sig.get(p) or signature(p) != sig[p]:
-                    note(f"skip {p}: changed since the plan was made")
+                    warn(f"skipped {p}: changed since the scan")
                     skipped += 1
                     continue
                 doomed.append(p)
@@ -77,7 +75,7 @@ def apply_plan(path, note):
         size, want = g["size"], g["hash"]
         keeper = next((k for k in g["keep"] if matches(k, size, want)), None)
         if keeper is None and not wipe:
-            note(f"skip group: no surviving copy matches the plan ({g['keep'][:1]})")
+            warn(f"skipped a group: no copy to keep is unchanged: {', '.join(g['keep'][:1])}")
             skipped += len(g["remove"])
             continue
         for p in g["remove"]:
@@ -87,7 +85,7 @@ def apply_plan(path, note):
             if keeper and os.path.samefile(p, keeper):
                 continue                  # same inode already -- nothing to free
             if not matches(p, size, want):
-                note(f"skip {p}: changed since the plan was made")
+                warn(f"skipped {p}: changed since the scan")
                 skipped += 1
                 continue
             doomed.append(p)
@@ -101,9 +99,8 @@ def apply_plan(path, note):
         save_cache({}, (), gone)
     freed = sum(freed_of[p] for p in trashed)
     skipped += len(doomed) - len(trashed)
-    sys.stderr.write(f"\nmoved {len(trashed)} files to the Trash, "
-                     f"reclaimed {human(freed)}\n")
+    note(f"Moved {plural(len(trashed), 'file')} to the Trash, freed {human(freed)}")
     if missing:
-        sys.stderr.write(f"{missing} already gone\n")
+        note(f"Already gone: {missing}")
     if skipped:
-        sys.stderr.write(f"{skipped} skipped (changed, unreadable, or unverified)\n")
+        warn(f"{plural(skipped, 'file')} skipped (changed, unreadable, or unverified)")

@@ -389,7 +389,7 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
 
   const r = await run(["--delete", planPath], log)
   scanned = null // files moved: the report is stale
-  return r.code ? { error: "delete exited " + r.code } : { ok: true }
+  return r.code ? { error: r.last || "delete exited " + r.code } : { ok: true }
 })
 
 app.whenReady().then(() => {

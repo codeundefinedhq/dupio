@@ -51,10 +51,11 @@ function toast(msg: string) {
 
 // log lines arrive in batches; keep the last LOG_MAX and redraw once per frame
 const LOG_MAX = 2000
-let logLines: string[] = [],
+let logLines: { at: string; text: string }[] = [],
   logDirty = false
 api.onLog((lines) => {
-  logLines.push(...lines)
+  const at = new Date().toTimeString().slice(0, 8)
+  logLines.push(...lines.map((text) => ({ at, text })))
   if (logLines.length > LOG_MAX) logLines = logLines.slice(-LOG_MAX)
   if (!logDirty) {
     logDirty = true
@@ -65,7 +66,15 @@ function drawLog() {
   logDirty = false
   if ($("log").hidden) return
   const el = $("log")
-  el.textContent = logLines.join("\n")
+  el.replaceChildren(
+    ...logLines.map(({ at, text }) => {
+      const line = document.createElement("div")
+      if (text.startsWith("Warning:")) line.className = "warn"
+      if (text.startsWith("Error:")) line.className = "err"
+      line.textContent = `${at}  ${text}\n`
+      return line
+    }),
+  )
   el.scrollTop = el.scrollHeight
 }
 function clearLog() {

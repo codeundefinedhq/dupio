@@ -5,11 +5,11 @@ import gc
 import json
 import marshal
 import os
-import sys
 import threading
 from typing import Any
 
 from platforms import locked
+from runtime import warn
 
 MISSING = object()
 MARSHAL_VERSION = 4     # readable by every Python 3.4+, so a Python upgrade keeps the caches
@@ -119,7 +119,7 @@ class FileCache:
             try:
                 doc = read_or_convert(self.file, self.old)[1]
             except OSError as e:
-                print(f"cannot read {self.file}: {e}", file=sys.stderr)
+                warn(f"cannot read {self.file}: {e}")
                 doc = None
             # none yet, or unreadable: results are worked out again
             self.entries = doc if isinstance(doc, dict) else {}
@@ -173,4 +173,4 @@ class FileCache:
                     write(self.file, disk)
                 self.entries, self.dirty = disk, set()
             except (OSError, ValueError) as e:
-                print(f"cannot write {self.file}: {e}", file=sys.stderr)
+                warn(f"cannot write {self.file}: {e}")

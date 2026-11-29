@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+from runtime import warn
+
 
 def trash(paths):
     """Move files to the Trash, never unlink them. Returns the paths actually trashed."""
@@ -18,7 +20,7 @@ def trash(paths):
 
 
 def _cannot(path, why):
-    print(f"cannot trash {path}: {why}", file=sys.stderr)
+    warn(f"could not move {path} to the Trash: {why}")
 
 
 def _finder(paths):

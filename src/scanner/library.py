@@ -9,17 +9,19 @@ import leadin
 import verify
 from fpcache import CACHE_EVERY, load_cache, prune_cache, save_cache
 from media import CLIP_TOLERANCE, IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_job, kf_max_gap, signature, timeline_for
-from runtime import INTERRUPTED, MAX_WORKERS, PROGRESS, _worker_init, counted, pmap_jobs, progress, stop_pool
+from runtime import INTERRUPTED, MAX_WORKERS, PROGRESS, _worker_init, counted, note, plural, pmap_jobs, progress, stop_pool, warn
 from similar import lead
 
-def fingerprint_all(root, args, note, listing):
+LISTED = 10      # unreadable files named in the log; a broken folder can hold thousands
+
+def fingerprint_all(root, args, listing):
     """Fingerprint every video and image under root (cached). Returns the readable
     videos, the readable images, and the videos to compare byte for byte instead."""
     kinds = VIDEO_EXT | IMAGE_EXT
     paths = [(s, p) for s, p in listing
              if os.path.splitext(p)[1].lower() in kinds]
     n_img = sum(os.path.splitext(p)[1].lower() in IMAGE_EXT for _, p in paths)
-    note(f"media    {len(paths) - n_img} videos, {n_img} images")
+    note(f"Found {plural(len(paths) - n_img, 'video')} and {plural(n_img, 'image')}")
     cache = load_cache()
     want_dense = args.clips
     want_snd = args.clips and args.cropped_clips   # sound places cropped clips
@@ -67,11 +69,11 @@ def fingerprint_all(root, args, note, listing):
                 changed.add(ap)
                 (todo.append((size, p, ap, sig, False, need_dense, need_snd)) if need_dense or need_snd
                  else ready.append((size, p, ap, sig)))
-    what = [f"{n} {name}" for name, n in (
-        ("fingerprints", sum(t[4] for t in todo)), ("keyframe timelines", sum(t[5] for t in todo)),
-        ("sound timelines", sum(t[6] for t in todo))) if n]
-    note(f"media    {len(paths) - len(todo)} cached, {len(todo)} to read"
-         + (f" ({', '.join(what)})" if what else ""))
+    if todo:
+        note(f"Reading {plural(len(todo), 'new or changed file')} "
+             f"({len(paths) - len(todo)} unchanged since the last scan)")
+    elif paths:
+        note("Nothing new to read: no video or image changed since the last scan")
 
     unreadable = []
     if todo:
@@ -95,7 +97,7 @@ def fingerprint_all(root, args, note, listing):
                 if PROGRESS:
                     progress("Reading videos and images", n, len(todo), futures[fut][1])
                 else:
-                    sys.stderr.write(f"\r  fingerprinting {n}/{len(todo)}")
+                    sys.stderr.write(f"\r  read {n}/{len(todo)}")
                     sys.stderr.flush()
                 if res == INTERRUPTED:
                     raise KeyboardInterrupt
@@ -120,19 +122,19 @@ def fingerprint_all(root, args, note, listing):
         except KeyboardInterrupt:
             stop_pool(pool)
             save_cache(cache, changed)
-            sys.stderr.write("\ninterrupted -- fingerprints so far are cached\n")
+            sys.stderr.write("\nStopped. What was read so far is kept for the next scan.\n")
             raise
         pool.shutdown()
-        sys.stderr.write("\n")
+        if not PROGRESS:
+            sys.stderr.write("\n")
     gone = prune_cache(cache, root)
     pruned = len(gone)
     if todo or pruned or changed:
         save_cache(cache, changed, gone)
     if pruned:
-        note(f"media    forgot {pruned} cached file{'' if pruned == 1 else 's'} "
-             f"that no longer exist")
+        note(f"Forgot {plural(pruned, 'cached file')} that no longer exist{'s' if pruned == 1 else ''}")
 
-    vids, imgs, bad_img = [], [], 0
+    vids, imgs, bad_img = [], [], []
     # listing order, not the order fingerprints finished in: ties in matching
     # depend on it, and a cold scan must group like a rescan
     listed = {p: i for i, (_, p) in enumerate(paths)}
@@ -142,7 +144,7 @@ def fingerprint_all(root, args, note, listing):
         is_image = os.path.splitext(p)[1].lower() in IMAGE_EXT
         if not entry.get("fp") or not sig:
             if is_image:
-                bad_img += 1
+                bad_img.append(p)
             else:
                 unreadable.append(p)
             continue
@@ -155,9 +157,11 @@ def fingerprint_all(root, args, note, listing):
             v["kf_full"] = bool(entry.get("kf_full"))
             v["snd"] = entry.get("snd") if want_snd else None
         vids.append(v)
-    if unreadable:
-        note(f"videos   {len(unreadable)} unreadable as video "
-             f"(compared byte-for-byte instead)")
-    if bad_img:
-        note(f"images   {bad_img} unreadable as image (compared byte-for-byte only)")
+    for kind, bad in (("video", unreadable), ("image", bad_img)):
+        if bad:
+            warn(f"{plural(len(bad), kind)} can't be opened as {kind}, so only exact copies are found:")
+            for p in bad[:LISTED]:
+                note(f"  {os.path.relpath(p, root)}")
+            if len(bad) > LISTED:
+                note(f"  and {len(bad) - LISTED} more")
     return vids, imgs, {os.path.abspath(p) for p in unreadable}

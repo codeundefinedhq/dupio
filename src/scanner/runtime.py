@@ -23,6 +23,27 @@ PROGRESS = bool(os.environ.get("DEDUPE_PROGRESS"))
 
 
 _progress_lock = threading.Lock()
+
+
+def note(msg):
+    """One line of the log the user reads (stderr; the app's Log)."""
+    print(msg, file=sys.stderr)
+
+
+def warn(msg):
+    """Something the user may need to act on: the app's Log colours it by this word."""
+    note(f"Warning: {msg}")
+
+
+def plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def crash_line(error, deleting):
+    """The last line of a scan that failed unexpectedly; the app shows it as the error."""
+    stopped = ("moving files to the Trash stopped; check the Trash for what was moved"
+               if deleting else "the scan stopped; no files were changed")
+    return f"Error: {stopped} ({type(error).__name__}: {error})"
 # files read at once by the byte-for-byte stages (2 with --gentle)
 IO_THREADS = min(8, os.cpu_count() or 4)
 

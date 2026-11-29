@@ -2,10 +2,9 @@
 
 import json
 import os
-import sys
 
 from exact import FULL_HASH, digest
-from runtime import progress
+from runtime import note, progress, warn
 
 PLAN_VERSION = 2
 READABLE_PLANS = (1, 2)
@@ -29,7 +28,7 @@ def exact_groups(plan):
 REPORT_FILE = "dedupe-report.json"
 
 
-def save_report(root, text, note):
+def save_report(root, text):
     """Keep a copy of the --json report in the scanned folder. Written to a temp
     file and renamed, so a failed write never leaves a half-written report; a
     folder that can't be written to only costs a warning, not the scan."""
@@ -44,12 +43,12 @@ def save_report(root, text, note):
             os.remove(tmp)
         except OSError:
             pass
-        print(f"could not save report to {path}: {e.strerror or e}", file=sys.stderr)
+        warn(f"could not save the results to {path}: {e.strerror or e}")
         return
-    note(f"report saved to {path}")
+    note(f"Results saved to {path}")
 
 
-def write_plan(path, root, groups, reclaimable, note):
+def write_plan(path, root, groups, reclaimable):
     doc = {"tool": "dedupe.py", "version": PLAN_VERSION,
            "root": os.path.abspath(root),
            "reclaimable_bytes": reclaimable,
@@ -57,4 +56,3 @@ def write_plan(path, root, groups, reclaimable, note):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")
-    note(f"plan saved to {os.path.abspath(path)}")

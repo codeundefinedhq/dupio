@@ -411,7 +411,7 @@
         text-overflow: ellipsis;
       }
       #log {
-        max-height: 180px;
+        max-height: 260px;
         overflow: auto;
         background: #0f1013;
         color: #c9ccd3;
@@ -421,8 +421,16 @@
           monospace;
         padding: 8px 10px;
         border-radius: 8px;
-        white-space: pre;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
         margin: 8px 0 0;
+      }
+      /* the log is dark in both themes, so one value each */
+      #log .warn {
+        color: #e8b765;
+      }
+      #log .err {
+        color: #ff8a80;
       }
       #prog {
         flex: 1;

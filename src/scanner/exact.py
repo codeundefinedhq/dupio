@@ -10,7 +10,7 @@ from collections import defaultdict
 
 import filecache
 from media import IMAGE_EXT, VIDEO_EXT
-from runtime import pmap, progress
+from runtime import pmap, progress, warn
 
 PROBE = 1 << 16      # 64 KiB from head and from tail
 BLOCK = 1 << 22      # 4 MiB read block for full hashing
@@ -36,7 +36,7 @@ def digest(path, size, partial):
                 for block in iter(lambda: f.read(BLOCK), b""):
                     h.update(block)
     except OSError as e:
-        print(f"skip: {path}: {e}", file=sys.stderr)
+        warn(f"skipped {path}: {e.strerror or e}")
         return None
     if not partial:
         FULL_HASH[path] = h.digest()
@@ -126,7 +126,7 @@ def confirm(size, paths):
             try:
                 (same if same_bytes(base, p) else diff).append(p)
             except OSError as e:
-                print(f"skip: {p}: {e}", file=sys.stderr)
+                warn(f"skipped {p}: {e.strerror or e}")
         if len(same) > 1:
             groups.append((size, same))
         remaining = diff
@@ -168,7 +168,7 @@ def confirm_cached(size, paths):
             try:
                 (same if same_bytes(same[0], p) else diff).append(p)
             except OSError as e:
-                print(f"skip: {p}: {e}", file=sys.stderr)
+                warn(f"skipped {p}: {e.strerror or e}")
         groups = ([(size, same)] if len(same) > 1 else []) + confirm(size, diff)
     else:
         groups = confirm(size, unknown)

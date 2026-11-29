@@ -1,11 +1,11 @@
 """The fingerprint cache file (videos.marshal): load, save, prune."""
 
 import os
-import sys
 
 import filecache
 from platforms import locked
 from media import FRAMES
+from runtime import warn
 
 CACHE = os.path.abspath(os.path.expanduser(
     os.environ.get("DEDUPE_CACHE") or "~/.cache/dedupe/videos.marshal"))
@@ -46,7 +46,7 @@ def load_cache():
     try:
         st, doc = filecache.read_or_convert(CACHE, OLD_CACHE)
     except OSError as e:
-        print(f"cannot read cache {CACHE}: {e}", file=sys.stderr)
+        warn(f"cannot read the cache {CACHE}: {e}")
         return {}
     entries = _entries_of(doc)
     if st is not None:
@@ -77,7 +77,7 @@ def save_cache(entries, changed=(), removed=()):
                                          "entries": disk})
             _CACHE_SEEN = (_cache_stat(st), disk)
     except (OSError, ValueError) as e:
-        print(f"cannot write cache {CACHE}: {e}", file=sys.stderr)
+        warn(f"cannot write the cache {CACHE}: {e}")
 
 
 def prune_cache(cache, root):

@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections import defaultdict
 
 import filecache
@@ -34,7 +35,7 @@ from pipeline import image_select, video_select
 from platforms import lower_priority, utf8_streams
 from plan import PLAN_FILE, exact_groups, save_report, write_plan
 from present import video_doc, video_json, video_print
-from runtime import NUMPY_MISSING, counted, human, pmap, shutil_which
+from runtime import NUMPY_MISSING, PROGRESS, counted, crash_line, human, note, plural, pmap, shutil_which, warn
 from similar import safe_keep
 from trashing import apply_plan
 
@@ -101,13 +102,10 @@ def main():
     args.min_image_bytes = int(args.min_image_size * 1024)
     args.json = not args.text           # JSON is the default output
 
-    def note(msg):
-        print(msg, file=sys.stderr)
-
     if args.delete is not None:     # the Trash step: no scan
         if not os.path.isfile(args.delete):
             sys.exit(f"no such plan file: {args.delete}")
-        apply_plan(args.delete, note)
+        apply_plan(args.delete)
         return
 
     if not os.path.isdir(args.root):
@@ -117,6 +115,9 @@ def main():
         sys.exit("--video-distance must be between 0 and 32")
     if not 0 <= args.image_distance <= IMAGE_DISTANCE_MAX:
         sys.exit(f"--image-distance must be between 0 and {IMAGE_DISTANCE_MAX}")
+
+    started = time.monotonic()
+    note(f"Scanning {os.path.abspath(args.root)}")
 
     # Videos are compared by what they show, images byte for byte and then by what
     # they show, other files byte for byte. Without ffmpeg every file gets only the
@@ -132,9 +133,9 @@ def main():
         sys.exit(f"matching similar videos and images needs numpy 2 ({NUMPY_MISSING}): "
                  f"{sys.executable} -m pip install numpy")
     if video_on:
-        vids, imgs, by_bytes = fingerprint_all(args.root, args, note, listing)
+        vids, imgs, by_bytes = fingerprint_all(args.root, args, listing)
     else:
-        note("ffmpeg not found: videos and images are only matched byte for byte "
+        warn("ffmpeg not found, so videos and images are only matched byte for byte "
              "(install ffmpeg to match re-encoded copies too)")
         if args.clips:
             sys.exit("--clips needs ffmpeg and ffprobe: install ffmpeg")
@@ -159,9 +160,10 @@ def main():
     # zero-byte files are trivially identical -- no point reading them
     empty = [(s, ps) for s, ps in groups if s == 0]
     groups = [(s, ps) for s, ps in groups if s > 0]
+    note(f"Looking for identical files among {plural(total, 'file')}")
     if empty:
-        note(f"stage 1  {len(empty[0][1])} empty files (identical by definition)")
-    note(f"stage 1  {total} files -> {sum(len(g[1]) for g in groups)} size collisions")
+        note(f"  {plural(len(empty[0][1]), 'empty file')}")
+    note(f"  same size as another file: {sum(len(g[1]) for g in groups)}")
 
     try:
         if groups:
@@ -169,20 +171,20 @@ def main():
             n = sum(len(g[1]) for g in groups)
             groups = regroup(groups, counted("Quick check (head + tail)", n,
                                              lambda p, s: cached_digest(p, s, partial=True)))
-            note(f"stage 2  after 128 KiB probe -> {sum(len(g[1]) for g in groups)} candidates")
+            note(f"  same start and end too: {sum(len(g[1]) for g in groups)}")
 
         if groups:
             # stage 3 -- full hash
             n = sum(len(g[1]) for g in groups)
             groups = regroup(groups, counted("Hashing whole files", n,
                                              lambda p, s: cached_digest(p, s, partial=False)))
-            note(f"stage 3  after full hash -> {sum(len(g[1]) for g in groups)} candidates")
+            note(f"  same content too: {sum(len(g[1]) for g in groups)}")
 
             # stage 4 -- byte-for-byte
             step = counted("Comparing byte for byte", len(groups),
                            lambda paths, size: confirm_cached(size, paths))
             groups = [g for res in pmap(lambda sp: step(sp[1], sp[0]), groups) for g in res]
-            note(f"stage 4  byte-compared -> {len(groups)} confirmed groups")
+            note(f"  confirmed byte for byte: {plural(len(groups), 'set')} of identical files")
     finally:
         exact.HASHES.prune(args.root)
         exact.HASHES.save()       # kept even on a Cancel
@@ -200,13 +202,16 @@ def main():
 
     vplan, vfound = [], 0
     if video_on:
-        vplan, vfound = video_select(vids, args, note)
-        iplan, ifound = image_select(imgs, groups, plan, args, note)
+        vplan, vfound = video_select(vids, args)
+        iplan, ifound = image_select(imgs, groups, plan, args)
         vplan += iplan
         vfound += ifound
 
+    def done(result):
+        note(f"Done in {max(1, round(time.monotonic() - started))} s: {result}. No files were changed.")
+
     if not plan and not vplan:
-        note("nothing selected" if groups or vfound else "no duplicates")
+        done("duplicates found, but none to list" if groups or vfound else "no duplicates")
         return
 
     exact_doc = exact_groups(plan)
@@ -214,7 +219,7 @@ def main():
                    sum(v["size"] for k, remove in vplan
                        if not k.get("hold") and safe_keep(k) for v in remove))
     plan_path = os.path.join(os.path.abspath(args.root), PLAN_FILE)
-    write_plan(plan_path, args.root, exact_doc + video_doc(vplan), reclaimable, note)
+    write_plan(plan_path, args.root, exact_doc + video_doc(vplan), reclaimable)
 
     if args.json:
         text = json.dumps({
@@ -226,7 +231,7 @@ def main():
             "reclaimable_bytes": reclaimable,
         }, indent=2) + "\n"
         sys.stdout.write(text)
-        save_report(args.root, text, note)
+        save_report(args.root, text)
     else:
         for size, keep, remove in plan:
             n = len(keep) + len(remove)
@@ -237,11 +242,10 @@ def main():
                 print(f"   remove  {p}")
         video_print(vplan)
 
-    note(f"\n---\ngroups      : {len(plan) + len(vplan)}")
-    note(f"reclaimable : {human(reclaimable)}")
-
-    note(f"nothing changed. To move the marked copies to the Trash: "
-         f"python3 src/scanner/dedupe.py --delete {plan_path}")
+    done(f"{plural(len(plan) + len(vplan), 'group')}, {human(reclaimable)} can be freed")
+    if not PROGRESS:            # the app has its own Trash button
+        note(f"To move the marked copies to the Trash: "
+             f"python3 src/scanner/dedupe.py --delete {plan_path}")
 
 if __name__ == "__main__":
     code = 0
@@ -251,6 +255,11 @@ if __name__ == "__main__":
         import signal
         signal.signal(signal.SIGINT, signal.SIG_IGN)    # a second Ctrl-C: still exit quietly
         code = 130
+    except Exception as e:
+        import traceback
+        traceback.print_exc()               # for a bug report
+        note(crash_line(e, any(a.startswith("--del") for a in sys.argv)))
+        code = 1
     # Exit without freeing every fingerprint one by one: for a big library that
     # teardown alone takes seconds, after a scan or a Cancel. Everything that
     # needs saving is written and closed by now.
