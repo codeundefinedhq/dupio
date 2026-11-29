@@ -22,6 +22,15 @@ One command runs every check side by side and prints one line each, with the ful
 - **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too, with a bare `PATH` (except on Windows) so it can only use what is bundled. CI also runs the damage check and the Trash round trip with the bundled Python and ffmpeg.
 - **Needs** `npm run samples` and `tools/make_clipset.sh` once; both write into git-ignored folders.
 
+## Heavy scan
+
+`npm run test:heavy` (`tools/heavy_scan.mts`): the app in a hidden window (port 9340) scans `scratch/heavy-set` with clips and cropped clips on, from an empty cache (`scratch/heavy-cache`) and then warm: about 60 s cold, a few seconds warm. It fails as soon as the scan errors, when the progress line stands still 30 s, when the warm scan finds other groups, or when the cold scan passes 120 s (the set has grown too big to run after every commit).
+
+- **Why**: `npm test` checks results, not how a scan feels. A full library scan once sat on "Similar videos" for minutes: the clip step's ffmpeg passes reported nothing, and later one slow pair held the count still while the other threads went on. Unit tests and `samples/` alone never showed it; this set does (the old code stood still 30 s at "Finding clips inside longer videos").
+- **A small chosen set, not a big one**: `samples/` (every case type) and five of `scratch/clipset-offcentre` (the long video, a corner crop, a mirrored crop, a 9:16 crop, and a clip with the same sound but another picture, which must not match), hard-linked so nothing is copied. A file that only repeats a covered case adds time, not findings.
+- **Not the deep damage check**: it decodes all of each kept video and reports once per file, so the 123 MB long video alone stands still over 30 s.
+- **When**: in the background after committing a scanner or app change; read its result before calling the change done.
+
 ## Unit tests: one per bug
 
 Every bug fix adds a test in `tests/` (`test_<module>.py`, stdlib `unittest`) that fails on the code before the fix and passes after it, so the bug can't come back unseen. Mock ffmpeg and ffprobe output there, so it runs in milliseconds on every system:

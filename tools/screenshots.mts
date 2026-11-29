@@ -1,54 +1,18 @@
 // README screenshots: opens the dev app (headed, port 9333), scans samples/ with clips on,
 // and saves light and dark shots into screenshots/. Usage: node tools/screenshots.mts
-import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
+import { connect, ROOT, sleep, start } from "./appdriver.mts"
 
-const ROOT = path.join(import.meta.dirname, "..")
 const OUT = path.join(ROOT, "screenshots")
 const PORT = 9333
 const SHOWN = "~/Pictures" // the folder box shows this, not the repo path (it holds a home path)
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 if (!fs.existsSync(path.join(ROOT, "samples", "dedupe-plan.json")) && !fs.existsSync(path.join(ROOT, "samples", "Camera")))
   throw new Error("samples/ is missing: run npm run samples first")
 
-const env = { ...process.env, DEDUPE_CACHE: path.join(ROOT, "scratch", "cache", "videos.marshal") }
-const app = spawn(path.join(ROOT, "node_modules", ".bin", "electron"), [".", `--remote-debugging-port=${PORT}`], {
-  cwd: ROOT,
-  env,
-  stdio: "ignore",
-  detached: true,
-})
-
-async function page() {
-  for (let i = 0; i < 100; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()
-      const p = list.find((t: { type: string }) => t.type === "page")
-      if (p) return p.webSocketDebuggerUrl as string
-    } catch {} // not listening yet
-    await sleep(100)
-  }
-  throw new Error(`the app did not open its DevTools port ${PORT}`)
-}
-
-const ws = new WebSocket(await page())
-let id = 0
-const wait: Record<number, (d: any) => void> = {}
-ws.onmessage = (m) => {
-  const d = JSON.parse(String(m.data))
-  wait[d.id]?.(d)
-}
-await new Promise((r) => (ws.onopen = r))
-const send = (method: string, params = {}) =>
-  new Promise<any>((r) => {
-    wait[++id] = (d) => r(d.result)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-const ev = async (expression: string) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }))?.result?.value
-
-for (let i = 0; i < 50 && (await ev("typeof scan")) !== "function"; i++) await sleep(100)
+const app = start({ port: PORT, cache: path.join(ROOT, "scratch", "cache", "videos.marshal") })
+const { ws, send, ev } = await connect(PORT)
 await ev(`$("clips").checked = true; $("clips").dispatchEvent(new Event("change"))`)
 await ev(`$("root").value = ${JSON.stringify(path.join(ROOT, "samples"))}; (async () => { await scan(); return true })()`)
 await ev(`$("root").value = ${JSON.stringify(SHOWN)}`)

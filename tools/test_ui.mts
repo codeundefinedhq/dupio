@@ -3,12 +3,10 @@
 // tools/ui.expected.txt. Usage: node tools/test_ui.mts [--build] [--update]
 //   --build   test the packaged app in dist/ instead of the dev app
 //   --update  write the current states as the new expected file (after a deliberate UI change)
-import { spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
-import { createRequire } from "node:module"
 import path from "node:path"
+import { connect, ROOT, sleep, start, stop } from "./appdriver.mts"
 
-const ROOT = path.join(import.meta.dirname, "..")
 const FIX = path.join(ROOT, "scratch", "test-ui")
 const EMPTY = FIX + "-empty"
 const EXPECTED = path.join(import.meta.dirname, "ui.expected.txt")
@@ -23,7 +21,6 @@ const SAMPLES = [
   "Camera/beach mirrored.jpg",
   "Downloads/beach small.png",
 ]
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function fixture() {
   fs.rmSync(FIX, { recursive: true, force: true })
@@ -36,52 +33,8 @@ function fixture() {
   }
 }
 
-function start(build: boolean) {
-  const dist = path.join(ROOT, "dist", `Dupio-${process.platform}-${process.arch}`)
-  const packaged = {
-    darwin: path.join(dist, "Dupio.app", "Contents", "MacOS", "Dupio"),
-    win32: path.join(dist, "Dupio.exe"),
-  }[process.platform as "darwin" | "win32"]
-  const exe: string = build ? (packaged ?? path.join(dist, "Dupio")) : createRequire(import.meta.url)("electron")
-  if (!fs.existsSync(exe)) throw new Error(`${exe} is missing${build ? ": run npm run build first" : ""}`)
-  const args = (build ? [] : ["."]).concat(`--remote-debugging-port=${PORT}`)
-  const env: NodeJS.ProcessEnv = { ...process.env, DEDUPE_HIDDEN: "1", DEDUPE_CACHE: path.join(ROOT, "scratch", "cache-test", "videos.marshal") }
-  // the packaged app must not lean on what is installed: it gets a bare PATH
-  if (build && process.platform !== "win32") env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
-  return spawn(exe, args, { cwd: ROOT, env, stdio: "ignore", detached: process.platform !== "win32" })
-}
-
-async function connect() {
-  for (let i = 0; i < 100; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()
-      const page = list.find((t: { type: string }) => t.type === "page")
-      if (page) return page.webSocketDebuggerUrl
-    } catch {} // not listening yet
-    await sleep(100)
-  }
-  throw new Error(`the app did not open its DevTools port ${PORT}`)
-}
-
-async function drive(wsUrl: string) {
-  const ws = new WebSocket(wsUrl)
-  let id = 0
-  const wait: Record<number, (d: any) => void> = {}
-  ws.onmessage = (m) => {
-    const d = JSON.parse(String(m.data))
-    if (wait[d.id]) wait[d.id](d)
-  }
-  await new Promise((r) => (ws.onopen = r))
-  const ev = (e: string) =>
-    new Promise<unknown>((r) => {
-      wait[++id] = (d) => {
-        const x = d.result
-        r(x.exceptionDetails ? "ERR " + (x.exceptionDetails.exception?.description || "").split("\n")[0] : x.result?.value)
-      }
-      ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: e, awaitPromise: true, returnByValue: true } }))
-    })
-  // wait until the page's script has run
-  for (let i = 0; i < 50 && (await ev("typeof scan")) !== "function"; i++) await sleep(100)
+async function drive() {
+  const { ws, ev } = await connect(PORT)
   const state = `JSON.stringify({
     groups: report && report.groups.map((g, gi) => [...Array(nFiles(g)).keys()].map((fi) => +!!ticks.get(key(gi, fi))).join("") + (isFolded(gi) ? "F" : "") + (!groupOff(gi) && !keepsOne(gi) ? "W" : "")),
     order: [...document.querySelectorAll("#out .g")].map((s) => s.dataset.g).join(","),
@@ -176,16 +129,12 @@ async function drive(wsUrl: string) {
     build = process.argv.includes("--build")
   const t0 = Date.now()
   fixture()
-  const app = start(build)
+  const app = start({ port: PORT, build, hidden: true, cache: path.join(ROOT, "scratch", "cache-test", "videos.marshal") })
   let got: string[]
   try {
-    got = await drive(await connect())
+    got = await drive()
   } finally {
-    try {
-      if (app.pid && process.platform === "win32") spawnSync("taskkill", ["/pid", String(app.pid), "/T", "/F"])
-      // SIGKILL: asked politely, the app on Linux arm64 took 3 minutes to leave CI
-      else if (app.pid) process.kill(-app.pid, "SIGKILL")
-    } catch {} // already gone
+    stop(app)
   }
   if (update) {
     fs.writeFileSync(EXPECTED, got.join("\n") + "\n")
