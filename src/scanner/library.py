@@ -12,7 +12,6 @@ from media import CLIP_TOLERANCE, IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_j
 from runtime import INTERRUPTED, MAX_WORKERS, PROGRESS, _worker_init, counted, note, plural, pmap_jobs, progress, stop_pool, warn
 from similar import lead
 
-LISTED = 10      # unreadable files named in the log; a broken folder can hold thousands
 
 def why_read(todo, cache, outdated):
     """How many of the files about to be read are read for each reason."""
@@ -173,8 +172,6 @@ def fingerprint_all(root, args, listing):
     for kind, bad in (("video", unreadable), ("image", bad_img)):
         if bad:
             warn(f"{plural(len(bad), kind)} can't be opened as {kind}, so only exact copies are found:")
-            for p in bad[:LISTED]:
+            for p in sorted(bad):
                 note(f"  {os.path.relpath(p, root)}")
-            if len(bad) > LISTED:
-                note(f"  and {len(bad) - LISTED} more")
     return vids, imgs, {os.path.abspath(p) for p in unreadable}
