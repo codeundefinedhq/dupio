@@ -88,9 +88,10 @@ def _clip_finds(ai):
     plain = [c for c in votes if len(c[1]) >= homes_need and durs[c[0][0]] >= longer]
     # a cropped clip matches the long video zoomed in, never as it is. Random 2-vote
     # hits are 3x as common there, and each costs a decode: the best few only
+    seen = {k for k, _ in plain}
     cropped = [c for c in (zoomed.candidates(ai, tol, homes_need, longer)
                            if zoomed is not None and homes_need < math.inf else [])
-               if durs[c[0][0]] >= longer and c[0] not in {k for k, _ in plain}][:ZOOM_KEYS]
+               if durs[c[0][0]] >= longer and c[0] not in seen][:ZOOM_KEYS]
     homes = _clip_homes(ai, [(c, True) for c in plain] + [(c, False) for c in cropped])
     shared = overlaps.of(ai, _CLIPS, MATCH, popcount,
                          [c for c in votes if len(c[1]) >= over_need])
@@ -393,6 +394,35 @@ def sound_clip_homes(vids, homes, stand_in, jobs):
     return dict(out)
 
 
+def _pair_offsets(ai, bi, off, mir, voted, want):
+    """The first `want` offsets that line a keyframe of clip ai up with one of video bi
+    within `tol` of `off`, closest pictures first, then lowest offset; offsets in `voted`
+    left out. Sorting every pair in Python was 94% of the clip vote (1 s a video)."""
+    if want <= 0:
+        return []
+    index, tol = _CLIPS[3][0], _CLIPS[5]
+    a0, b0 = index.koff[ai], index.koff[bi]
+    t, tb = index.kt[a0:index.koff[ai + 1]], index.kt[b0:index.koff[bi + 1]]
+    lo = np.searchsorted(tb, t + off - tol, "left")
+    hi = np.searchsorted(tb, t + off + tol, "right")
+    n = hi - lo
+    total = int(n.sum())
+    if total == 0:
+        return []
+    q = np.repeat(np.arange(len(t)), n)
+    k = np.arange(total) - np.repeat(np.cumsum(n) - n, n) + np.repeat(lo, n)
+    d = np.bitwise_count(index.kh[a0 + q, 0] ^ index.kh[b0 + k, mir])
+    gap = tb[k] - t[q]
+    out = []
+    for dv in np.unique(d):         # ascending; Python's round() within a distance, as before
+        for o in sorted(round(x, 2) for x in gap[d == dv].tolist()):
+            if o not in voted:      # a repeated offset takes a try, as it always did
+                out.append(o)
+                if len(out) == want:
+                    return out
+    return out
+
+
 def _clip_homes(ai, votes):
     """[(container, offset s, dist, mirrored)] for clip ai, from its strong votes,
     each with whether keyframes may settle it. A dist of None marks an offset left
@@ -417,11 +447,7 @@ def _clip_homes(ai, votes):
             exact = sorted({round(o, 2) for o in offs}, key=lambda o: (-sum(abs(x - o) < 0.05 for x in offs), abs(o - off)))
             # then offsets that line one clip keyframe up with a nearby keyframe of
             # the long video, closest pictures first (a vote can come from a wrong pair)
-            pairs = sorted((popcount(h[0] ^ tl[bi][k][1][mir]), round(ts[bi][k] - t, 2))
-                           for t, h in tl[ai]
-                           for k in range(bisect.bisect_left(ts[bi], t + off - tol),
-                                          bisect.bisect_right(ts[bi], t + off + tol)))
-            exact += [o for _, o in pairs if o not in exact]
+            exact += _pair_offsets(ai, bi, off, mir, set(exact), EXACT_TRIES - len(exact))
             for o in exact[:EXACT_TRIES]:
                 if (bi, o, mir) not in sent:
                     sent.add((bi, o, mir))

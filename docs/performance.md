@@ -163,12 +163,14 @@ Decisions:
 
 The real-cache figures above predate the matching work below, which was measured on the synthetic set (`tools/synth.py`, 16 cores, `tools/bench.py` against the code before it, same result: yes). Re-measure on a real cache when one is at hand.
 
-| Stage                                     | Before | After  | Data                          |
-| ----------------------------------------- | ------ | ------ | ----------------------------- |
-| Matching similar videos                   | 1.9 s  | 0.8 s  | 20,000 videos                 |
-| Finding clips and partial overlaps        | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes |
-| Finding clips and partial overlaps, 1 job | 5.7 s  | 1.8 s  | 6,000-video slice             |
-| Matching similar images                   | 1.6 s  | 0.6 s  | 40,000 images                 |
+| Stage                                                    | Before | After  | Data                                                      |
+| -------------------------------------------------------- | ------ | ------ | --------------------------------------------------------- |
+| Matching similar videos                                  | 1.9 s  | 0.8 s  | 20,000 videos                                             |
+| Finding clips and partial overlaps                       | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes                             |
+| Finding clips: offsets for the exact-time check          | 57.3 s | 5.7 s  | 60 videos of 19,020 (cropped clips on: 187.6 s → 133.2 s) |
+| Finding clips with cropped clips on: the zoomed-in votes | 30.0 s | 4.0 s  | 20 videos of 19,020                                       |
+| Finding clips and partial overlaps, 1 job                | 5.7 s  | 1.8 s  | 6,000-video slice                                         |
+| Matching similar images                                  | 1.6 s  | 0.6 s  | 40,000 images                                             |
 
 ## Cancel
 
