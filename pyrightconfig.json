@@ -1,5 +1,5 @@
 {
-  "include": ["src/scanner", "tools"],
+  "include": ["src/scanner", "tools", "tests"],
   "extraPaths": ["src/scanner"],
   "exclude": ["node_modules", "scratch", "dist", "samples"],
   "pythonVersion": "3.11",

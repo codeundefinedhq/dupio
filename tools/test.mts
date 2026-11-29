@@ -34,6 +34,7 @@ if (!compiled.ok) {
   process.exit(1)
 }
 const checks: [string, Promise<{ ok: boolean; out: string; secs: number }>][] = [
+  ["unit (tests/)", run(PYTHON, ["-m", "unittest", "discover", "-s", "tests"])],
   ["damage check (samples/)", run(PYTHON, ["tools/verify_samples.py"])],
   ["ui (dev app, hidden)", run("node", ["tools/test_ui.mts"])],
 ]

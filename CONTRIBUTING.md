@@ -30,7 +30,8 @@ export DEDUPE_CACHE="$PWD/scratch/cache/videos.marshal"
 ```
 src/scanner/   the Python scanner; src/scanner/dedupe.py is the entry point
 src/app/       the Electron app: main.ts, preload.ts, app.ts, index.html, types.d.ts
-tools/         tests, benchmarks, test media, screenshots
+tests/         unit tests
+tools/         checks, benchmarks, test media, screenshots
 docs/          how each part works
 assets/        the app icon and the README logo
 ```
@@ -48,10 +49,11 @@ Read the doc for the part you are changing first: [architecture](docs/architectu
 
 ```bash
 npm run typecheck    # pyright and tsc, 0 errors
-npm test             # types, damage check, clips and the UI test: "all passed"
+npm test             # unit tests, types, damage check, clips and the UI test: "all passed"
 npm run format       # Prettier
 ```
 
+- A bug fix adds a test in `tests/` that fails without the fix ([testing](docs/testing.md)).
 - Scan `samples/` in the app and check your change by eye.
 - A speed change: `python3 tools/bench.py` must say `same result: yes`.
 - Update the docs and [ROADMAP.md](ROADMAP.md) when behaviour or formats change.

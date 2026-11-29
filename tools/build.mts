@@ -23,6 +23,7 @@ const IGNORE = [
   "^/screenshots",
   "^/\\.github",
   "^/tools",
+  "^/tests",
   "__pycache__",
   "^/docs",
   "^/src/.*\\.ts$",

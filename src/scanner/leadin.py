@@ -159,7 +159,7 @@ def _mp4(path):
 
 def probe_offset(path):
     """Lead-in from one ffprobe call (start time and the first keyframe of the
-    first 15 s); 0 when ffprobe finds no keyframe there."""
+    first 15 s); 0, as in media.lead_in(), when there is none or it has no time."""
     try:
         r = subprocess.run(["ffprobe", "-v", "quiet", "-select_streams", "v:0",
                             "-read_intervals", "%+15", "-show_entries",
@@ -170,7 +170,7 @@ def probe_offset(path):
         for p in doc.get("packets") or []:
             if "K" in p.get("flags", ""):
                 return float(p["pts_time"]) - start
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
         pass
     return 0.0
 

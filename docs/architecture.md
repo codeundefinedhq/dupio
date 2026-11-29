@@ -41,6 +41,7 @@ tools/vendor.mts            # Python, numpy and ffmpeg into the built app, pinne
 tools/installer.mts         # the .dmg, setup .exe (installer.iss) or .deb a release offers
 src/app/types.d.ts          # the report, plan choices and window.api shapes, for the type check
 pyrightconfig.json, tsconfig*.json   # pyright on the Python; tsc on the main process, the page and the tools
+tests/                      # unit tests, one per fixed bug (docs/testing.md)
 tools/test.mts              # npm test (docs/testing.md)
 tools/bench.py              # short old-vs-new speed test on a cache slice (docs/performance.md)
 samples/                    # test duplicates (git-ignored)

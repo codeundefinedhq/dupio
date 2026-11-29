@@ -8,6 +8,7 @@ One command runs every check side by side and prints one line each, with the ful
 
 | Check        | What it proves                                                                                                                                                                                                                                   | Time  |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| unit         | `tests/`: one test per fixed bug and the cases around it, no media or ffmpeg needed                                                                                                                                                              | <1 s  |
 | types        | pyright on the Python, tsc on `src/` and `tools/`                                                                                                                                                                                                | ~15 s |
 | damage check | `tools/verify_samples.py`: `samples/Damaged/` flagged, the rest sound                                                                                                                                                                            | ~15 s |
 | clips        | `tools/verify_clips.py`: every test clip found in the right video, at the right time and mirroring                                                                                                                                               | ~40 s |
@@ -20,6 +21,14 @@ One command runs every check side by side and prints one line each, with the ful
 - **Every system**: `.github/workflows/test.yml` (on pull requests, and on pushes to `main` before `release.yml` publishes) runs the tests, a real Trash round trip (`tools/verify_trash.py`) and the build (the test media are cached until their scripts change) on macOS (Intel and Apple Silicon), Linux (x64 and arm64) and Windows. With `CI` set, the UI test does not compare file sizes, which differ between ffmpeg builds.
 - **The packaged app**: `npm run build && node tools/test.mts --build` runs the UI test on `dist/` too, with a bare `PATH` (except on Windows) so it can only use what is bundled. CI also runs the damage check and the Trash round trip with the bundled Python and ffmpeg.
 - **Needs** `npm run samples` and `tools/make_clipset.sh` once; both write into git-ignored folders.
+
+## Unit tests: one per bug
+
+Every bug fix adds a test in `tests/` (`test_<module>.py`, stdlib `unittest`) that fails on the code before the fix and passes after it, so the bug can't come back unseen. Mock ffmpeg and ffprobe output there, so it runs in milliseconds on every system:
+
+```bash
+python3 -m unittest discover -s tests
+```
 
 ## Test media: generated, never borrowed
 
