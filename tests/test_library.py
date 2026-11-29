@@ -22,5 +22,15 @@ class CachedUnreadableVideo(unittest.TestCase):
         self.assertEqual((vids, imgs, by_bytes), ([], [], {path}))     # compared byte for byte
 
 
+class WhyRead(unittest.TestCase):
+    def test_each_reason_is_counted(self):
+        def item(ap, need_fp):
+            return (1, ap, ap, [1, 1, 1], need_fp, True, False)
+        todo = [item("a", True), item("b", True), item("c", True), item("d", False), item("e", True)]
+        cache = {"b": {}, "c": {}, "d": {}}
+        self.assertEqual(library.why_read(todo, cache, {"c"}),
+                         "2 new, 1 changed on disk, 1 cached by an older version, 1 only for clips")
+
+
 if __name__ == "__main__":
     unittest.main()

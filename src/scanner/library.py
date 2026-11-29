@@ -14,6 +14,18 @@ from similar import lead
 
 LISTED = 10      # unreadable files named in the log; a broken folder can hold thousands
 
+def why_read(todo, cache, outdated):
+    """How many of the files about to be read are read for each reason."""
+    counts = {}
+    for _, _, ap, _, need_fp, _, _ in todo:
+        why = ("only for clips" if not need_fp
+               else "cached by an older version" if ap in outdated
+               else "new" if ap not in cache
+               else "changed on disk")
+        counts[why] = counts.get(why, 0) + 1
+    return ", ".join(f"{n} {why}" for why, n in counts.items())
+
+
 def fingerprint_all(root, args, listing):
     """Fingerprint every video and image under root (cached). Returns the readable
     videos, the readable images, and the videos to compare byte for byte instead."""
@@ -47,7 +59,7 @@ def fingerprint_all(root, args, listing):
             todo.append((size, p, ap, sig, need_fp, need_dense, need_snd))
         else:
             ready.append((size, p, ap, sig))
-    changed = set()
+    changed, outdated = set(), set()
     if unsure:
         # fingerprints cached before frames were sampled after the lead-in (and
         # .ts seeks made exact): only files where that changes anything are read again
@@ -63,6 +75,7 @@ def fingerprint_all(root, args, listing):
         flags = pmap_jobs(step, [it[1] for it in unsure], args.jobs)
         for (size, p, ap, sig, need_dense, need_snd), stale in zip(unsure, flags):
             if stale:
+                outdated.add(ap)
                 todo.append((size, p, ap, sig, True, want_dense, want_snd))
             else:
                 cache[ap] = dict(cache[ap], fp=dict(cache[ap]["fp"], off=0.0))
@@ -70,10 +83,10 @@ def fingerprint_all(root, args, listing):
                 (todo.append((size, p, ap, sig, False, need_dense, need_snd)) if need_dense or need_snd
                  else ready.append((size, p, ap, sig)))
     if todo:
-        note(f"Reading {plural(len(todo), 'new or changed file')} "
-             f"({len(paths) - len(todo)} unchanged since the last scan)")
+        note(f"Reading {plural(len(todo), 'file')}: {why_read(todo, cache, outdated)} "
+             f"({len(paths) - len(todo)} taken from the cache)")
     elif paths:
-        note("Nothing new to read: no video or image changed since the last scan")
+        note("Nothing to read: every video and image is in the cache")
 
     unreadable = []
     if todo:
