@@ -10,17 +10,18 @@ from typing import Any
 
 import numpy as np
 
+import exactframes
 import filecache
 import overlaps
 import verify
 import scancache
 import fpcache
-from media import CLIP_EXACT_MIN, CLIP_MIN, DECODE, GRID, MATCH, STREAM_PREROLL, bars, display_size, stillness, timed_frames
-from runtime import _run, clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
+from exactframes import SLACK, frames_near
+from media import CLIP_EXACT_MIN, CLIP_MIN, GRID, MATCH, bars, display_size, stillness, timed_frames
+from runtime import clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
 from similar import IMAGE_ASPECT, better_clip, damaged_among, with_damage
 
 EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
-EXACT_SLACK = (-0.05, 0.0, 0.05)   # --clips: one frame either side of each exact time
 EXACT_KEYS = 6         # --clips: clip keyframes compared at exact times, spread over it
 ZOOM_KEYS = 2          # --clips: zoomed-in votes (video, mirrored) sent to the exact-time check per clip
 HOMES_TRIED = 8        # --clips: (video, mirrored) votes checked per clip, most-voted first
@@ -102,28 +103,6 @@ def _clip_finds(ai):
     return homes, shared
 
 
-def frames_near(path, times, threads=1):
-    """For each time, the frame one before it, at it and one after (GRIDxGRID),
-    from ONE ffmpeg run; None where a frame is missing."""
-    G, n = GRID, len(EXACT_SLACK)
-    pre = STREAM_PREROLL if os.path.splitext(path)[1].lower() in verify.STREAM else 0.0
-    cmd, fc = ["ffmpeg", "-v", "error", "-nostdin"], []
-    for i, t in enumerate(times):
-        start = max(0.0, t + EXACT_SLACK[0])
-        seek = max(0.0, start - pre)
-        cmd += DECODE + ["-threads", str(threads), "-ss", f"{seek:.3f}", "-i", path]
-        cut = f"trim=start={start - seek:.3f},setpts=PTS-STARTPTS," if pre else ""
-        fc.append(f"[{i}:v:0]{cut}trim=end_frame={n},scale={G}:{G}:flags=area,format=gray,setsar=1,"
-                  f"tpad=stop={n}:stop_mode=clone,trim=end_frame={n}[v{i}]")
-    fc.append("".join(f"[v{i}]" for i in range(len(times))) + f"concat=n={len(times)}:v=1:a=0[o]")
-    r = _run(cmd + ["-filter_complex", ";".join(fc), "-map", "[o]", "-fps_mode", "passthrough",
-                    "-f", "rawvideo", "pipe:1"], 300)
-    if r is None or r.returncode != 0 or len(r.stdout) != len(times) * n * G * G:
-        return [[None] * n for _ in times]
-    return [[r.stdout[(i * n + k) * G * G:(i * n + k + 1) * G * G] for k in range(n)]
-            for i in range(len(times))]
-
-
 def _exact_keys(a, b, off):
     """(clip a's keyframes to check in b at `off`, cheapest decode first; how many
     must match; how many go in the first decode), or None when too few lie inside b."""
@@ -137,7 +116,7 @@ def _exact_keys(a, b, off):
     def decode_cost(t):
         # from where the decode starts, a frame early: a time just past a keyframe
         # starts before it and decodes the whole GOP before (2.4 s CPU, not 0.4 s, at 720p)
-        start = max(0.0, t + off + EXACT_SLACK[0])
+        start = max(0.0, t + off + SLACK[0])
         k = bisect.bisect_right(ts[b], start) - 1
         return start - (ts[b][k] if k >= 0 else 0.0)
     keys = sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS]
@@ -147,35 +126,32 @@ def _exact_keys(a, b, off):
     return keys, need, len(keys) - need + 1
 
 
-def _exact_distance(a, b, off, mir, threads=1, first=None):
-    """[mean distance, crop margin] if clip a's keyframes match video b's frames
-    decoded at exactly their times + off and cut in by one margin of _margins(), else
-    None. `first`: the first decode's frames_near(), when _first_frames() did it."""
+def _hash_trios(b, trios, margins):
+    """{crop margin: per trio of video b's frames, their three hashes (None where blank)}."""
+    bars, n = _CLIP_FILES[1], len(SLACK)
+    flat = [px for trio in trios for px in trio]
+    # every margin from one running-sum image: hashing per margin was most of
+    # the step's time, and threads queued for Python's lock behind it
+    hb = picturehash.window_hashes(flat, [picturehash.inset(bars[b], m, GRID) for m in margins])
+    return {m: [h[i * n:(i + 1) * n] for i in range(len(trios))] for m, h in zip(margins, hb)}
+
+
+def _score(mir, part, hashed, ds, misses):
+    """Adds to ds ({crop margin: distances}) clip keyframes `part` against `hashed`
+    ({margin: the matching frames' hashes, one trio per keyframe}); drops margins
+    with more than `misses` misses."""
     maxd = _CLIPS[4]
-    paths, bars = _CLIP_FILES
-    plan = _exact_keys(a, b, off)
-    if plan is None:
-        return None
-    keys, need, cut = plan
-    n = len(EXACT_SLACK)
-    ds = {m: [] for m in _margins()}
-    for i, part in enumerate((keys[:cut], keys[cut:])):
-        if not part:
-            continue
-        near = first if i == 0 and first is not None else frames_near(paths[b], [t + off for t, _ in part], threads)
-        flat = [px for trio in near for px in trio]
-        # every margin from one running-sum image: hashing per margin was most of
-        # the step's time, and threads queued for Python's lock behind it
-        live = list(ds)
-        for m, hb in zip(live, picturehash.window_hashes(flat, [picturehash.inset(bars[b], m, GRID) for m in live])):
-            for i, (_, h) in enumerate(part):
-                hs = [popcount(h[0] ^ x[mir]) for x in hb[i * n:(i + 1) * n] if x]
-                ds[m].append(min(hs) if hs else math.inf)
-            if sum(x > maxd for x in ds[m]) > len(keys) - need:
-                del ds[m]
-        if not ds:
-            return None
-    best = None
+    for m in list(ds):
+        for (_, h), trio in zip(part, hashed[m]):
+            hs = [popcount(h[0] ^ x[mir]) for x in trio if x]
+            ds[m].append(min(hs) if hs else math.inf)
+        if sum(x > maxd for x in ds[m]) > misses:
+            del ds[m]
+
+
+def _best(ds):
+    """[mean distance, crop margin] of the margins left in ds."""
+    maxd, best = _CLIPS[4], None
     for m, got in ds.items():
         close = [x for x in got if x <= maxd]     # at least `need`, so at least 3
         d = sum(close) / len(close)
@@ -185,24 +161,22 @@ def _exact_distance(a, b, off, mir, threads=1, first=None):
     return best
 
 
-def _first_frames(tasks, threads):
-    """{task: its first decode's frames_near()} for tasks of one clip and video, from
-    one ffmpeg run: most fail there, and starting ffmpeg was most of a check's cost.
-    Empty when that run fails: each is then decoded alone, so one bad seek fails no other."""
-    paths = _CLIP_FILES[0]
-    times, spans = [], []
-    for t in tasks:
-        plan = _exact_keys(t[0], t[1], t[2])
-        if plan:
-            keys, _, cut = plan
-            spans.append((t, len(times), cut))
-            times += [k + t[2] for k, _ in keys[:cut]]
-    if len(spans) < 2:
-        return {}
-    near = frames_near(paths[tasks[0][1]], times, threads)
-    if all(px is None for trio in near for px in trio):
-        return {}
-    return {t: near[at:at + cut] for t, at, cut in spans}
+def _exact_distance(a, b, off, mir, threads=1):
+    """[mean distance, crop margin] if clip a's keyframes match video b's frames
+    decoded at exactly their times + off and cut in by one margin of _margins(), else
+    None. _judge() gives the same answers for many at once; this decodes one alone."""
+    plan = _exact_keys(a, b, off)
+    if plan is None:
+        return None
+    keys, need, cut = plan
+    ds = {m: [] for m in _margins()}
+    for part in (keys[:cut], keys[cut:]):
+        if part:
+            near = frames_near(_CLIP_FILES[0][b], [t + off for t, _ in part], threads)
+            _score(mir, part, _hash_trios(b, near, list(ds)), ds, len(keys) - need)
+            if not ds:
+                return None
+    return _best(ds)
 
 
 def _each(phase, fn, items, jobs, path_of):
@@ -225,9 +199,77 @@ def _each(phase, fn, items, jobs, path_of):
         ex.shutdown(wait=False, cancel_futures=True)
 
 
+def _decode_each(phase, want, jobs, finish):
+    """Decodes every long video b at the times in want[b], longest video first, in
+    parts over `jobs` threads, and calls finish(b, {time: trio}) once b is done."""
+    paths, durs = _CLIP_FILES[0], _CLIPS[2]
+    items, left, frames = [], {}, defaultdict(dict)
+    for b in sorted(want, key=lambda b: (-durs[b], b)):
+        runs = exactframes.seek_runs(paths[b], want[b])
+        parts = [runs[i:i + exactframes.RUNS_PER_FFMPEG] for i in range(0, len(runs), exactframes.RUNS_PER_FFMPEG)]
+        left[b] = len(parts)
+        items += [(b, part) for part in parts]
+    lock, running = threading.Lock(), [0]
+
+    def one(item):
+        b, part = item
+        with lock:
+            running[0] += 1
+            # the cores other parts leave idle: frame threads decode the same
+            # bytes, and a 720p check runs 3.7x faster on 8 of them
+            threads = max(1, jobs // running[0])
+        try:
+            got = exactframes.frames_by_runs(paths[b], part, threads)
+        finally:
+            with lock:
+                running[0] -= 1
+        with lock:
+            frames[b].update(got)
+            left[b] -= 1
+            done = frames.pop(b) if not left[b] else None
+        if done is not None:
+            finish(b, done)
+    for _ in _each(phase, one, items, jobs, lambda item: paths[item[0]]):
+        pass
+
+
+def _judge(tasks, phases, jobs, record):
+    """record(task, [distance, crop margin] or None) for each (a, b, off, mir) task,
+    as _exact_distance() would give it, from two decoding rounds by long video: the
+    first frames of every task (most fail there), then the rest for those still in."""
+    live = {}
+    for t in tasks:
+        plan = _exact_keys(*t[:3])
+        if plan is None:
+            record(t, None)
+        else:
+            live[t] = (plan, {m: [] for m in _margins()})
+    for stage, phase in enumerate(phases):
+        want, of_b = defaultdict(set), defaultdict(list)
+        for t, ((keys, _, cut), _) in live.items():
+            of_b[t[1]].append(t)
+            want[t[1]].update(k + t[2] for k, _ in (keys[:cut] if stage == 0 else keys[cut:]))
+
+        def finish(b, frames, stage=stage):
+            # each frame hashed once for every check of b: copies of a clip share its times
+            at = list(frames)
+            by_m = _hash_trios(b, [frames[x] for x in at], list(_margins()))
+            hashed = {m: dict(zip(at, hs)) for m, hs in by_m.items()}
+            for t in of_b[b]:
+                (keys, need, cut), ds = live[t]
+                part = keys[:cut] if stage == 0 else keys[cut:]
+                _score(t[3], part, {m: [hashed[m][k + t[2]] for k, _ in part] for m in ds}, ds, len(keys) - need)
+                if not ds:
+                    record(t, None)
+                elif stage == 1 or not keys[cut:]:
+                    record(t, _best(ds))
+        _decode_each(phase, want, jobs, finish)
+        live = {t: v for t, v in live.items() if v[1] and v[0][0][v[0][2]:]}
+
+
 def exact_clip_checks(pending, jobs):
     """{(a, b, off, mir): [distance, crop margin] or None} for clip candidates the keyframes
-    could not settle, decoded at exact times over `jobs` threads and cached per
+    could not settle, decoded at exact times by long video (_judge()) and cached per
     pair of file states. Offsets for one clip and video are tried best lined-up
     first and stop at a near-perfect match. A match that also fits a clip-length
     away is footage too uniform to place, and counts as no match."""
@@ -236,28 +278,36 @@ def exact_clip_checks(pending, jobs):
     tl, ts, durs, _, maxd, _ = _CLIPS
     paths = _CLIP_FILES[0]
     cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
-    running, lock = [0], threading.Lock()
+    verdicts: dict[tuple, Any] = {}
 
     def field(a, b, off, mir):
         # the margins tried are part of the answer: a whole-frame "no" is no crop's "no"
         return f"{os.path.abspath(paths[b])}|{filecache.state(paths[b])}|{off:.2f}|{mir}|{len(_margins())}"
 
-    def stored(a, b, off, mir) -> Any:
-        hit = cache.get(paths[a], field(a, b, off, mir), filecache.state(paths[a]))
-        # a bare distance has no crop margin: worked out again
-        return hit if hit is None or isinstance(hit, list) else filecache.MISSING
+    def record(t, d):
+        verdicts[t] = d
+        cache.put(paths[t[0]], field(*t), d, filecache.state(paths[t[0]]))
 
-    def threads():
-        # the cores other pairs leave idle: frame threads decode the same
-        # bytes, and a 720p check runs 3.7x faster on 8 of them
-        return max(1, jobs // max(1, running[0]))
+    def known(t) -> Any:
+        if t not in verdicts:
+            hit = cache.get(paths[t[0]], field(*t), filecache.state(paths[t[0]]))
+            # a bare distance has no crop margin: worked out again
+            if hit is None or isinstance(hit, list):
+                verdicts[t] = hit
+        return verdicts.get(t, filecache.MISSING)
 
-    def cached(a, b, off, mir, first=None) -> Any:
-        hit = stored(a, b, off, mir)
-        if hit is filecache.MISSING:
-            hit = _exact_distance(a, b, off, mir, threads(), first)
-            cache.put(paths[a], field(a, b, off, mir), hit, filecache.state(paths[a]))
-        return hit
+    def cached(t) -> Any:
+        d = known(t)
+        if d is filecache.MISSING:          # only when the file's state can't be read
+            d = _exact_distance(*t, threads=jobs)
+            verdicts[t] = d
+        return d
+
+    def far(t):
+        a, b, off, mir = t
+        span = durs[a]
+        return [(a, b, off + k * span, mir) for k in (-1, 1)
+                if 0 <= off + k * span and off + (k + 1) * span <= durs[b]]
 
     def lined_up(t):
         # clip keyframes landing on a matching keyframe of b: the right offset
@@ -268,40 +318,37 @@ def exact_clip_checks(pending, jobs):
                 if (d := popcount(h[0] ^ tl[b][k][1][mir])) <= maxd]
         return -len(good), min(good, default=math.inf)
 
-    def placed(a, b, off, mir):
-        span = durs[a]
-        far = [off + k * span for k in (-1, 1) if 0 <= off + k * span and off + (k + 1) * span <= durs[b]]
-        return not any(cached(a, b, f, mir) is not None for f in far)
+    def placed(t):
+        return not any(cached(f) is not None for f in far(t))
 
     def pair(tasks):
-        with lock:
-            running[0] += 1
-        try:
-            # the closest match that passes the far test; the far test runs only
-            # on a candidate that can still win
-            seen = []
-            first = _first_frames([t for t in tasks if stored(*t) is filecache.MISSING], threads())
-            for t in sorted(tasks, key=lined_up):
-                d = cached(*t, first=first.get(t))
-                if d is not None and d[0] <= EXACT_GOOD and placed(*t):
-                    return {t: d}       # a near-perfect match: the right offset
-                if d is not None and d[0] > EXACT_GOOD:
-                    seen.append((d, t))
-            for d, t in sorted(seen, key=lambda x: x[0][0]):
-                if placed(*t):
-                    return {t: d}
-            return {}
-        finally:
-            with lock:
-                running[0] -= 1
-    by_pair = defaultdict(list)
-    for t in pending:
-        by_pair[(t[0], t[1], t[3])].append(t)
+        # the closest match that passes the far test; the far test runs only
+        # on a candidate that can still win
+        seen = []
+        for t in sorted(tasks, key=lined_up):
+            d = cached(t)
+            if d is not None and d[0] <= EXACT_GOOD and placed(t):
+                return {t: d}       # a near-perfect match: the right offset
+            if d is not None and d[0] > EXACT_GOOD:
+                seen.append((d, t))
+        for d, t in sorted(seen, key=lambda x: x[0][0]):
+            if placed(t):
+                return {t: d}
+        return {}
     try:
+        _judge([t for t in dict.fromkeys(pending) if known(t) is filecache.MISSING],
+               ("Clip checks: first frames", "Clip checks: closer look"), jobs, record)
+        # the far test of every match, decoded the same way: a superset of what pair()
+        # asks, and matches are few (2% of the candidates on the repo's files)
+        again = [f for t in pending if known(t) not in (None, filecache.MISSING) for f in far(t)]
+        _judge([f for f in dict.fromkeys(again) if known(f) is filecache.MISSING],
+               ("Clip checks: repeated footage", "Clip checks: repeated footage"), jobs, record)
+        by_pair = defaultdict(list)
+        for t in pending:
+            by_pair[(t[0], t[1], t[3])].append(t)
         found = {}
-        groups = list(by_pair.values())
-        for part in _each("Checking clips at exact times", pair, groups, jobs, lambda g: paths[g[0][0]]):
-            found.update(part)
+        for tasks in by_pair.values():
+            found.update(pair(tasks))
         return {t: found.get(t) for t in pending}
     finally:
         cache.save()
@@ -400,7 +447,7 @@ def _window_distance(a, b, off):
     if hi <= lo:
         return None
     times = [lo + (hi - lo) * (i + 0.5) / EXACT_KEYS for i in range(EXACT_KEYS)]
-    mid = len(EXACT_SLACK) // 2
+    mid = len(SLACK) // 2
     # both videos decode at once: b's frames at every moment, the few a shows blank dropped after
     with ThreadPoolExecutor(max_workers=2) as ex:
         theirs = ex.submit(frames_near, paths[b], [t + off for t in times])

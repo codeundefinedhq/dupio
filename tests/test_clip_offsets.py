@@ -3,6 +3,7 @@ import os
 import random
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "scanner"))
 import clips  # noqa: E402
@@ -151,37 +152,52 @@ class ClipStepStarts(unittest.TestCase):
         self.assertEqual(before, [("p", 0, 2)])
 
 
-class FirstFrames(unittest.TestCase):
+class JudgeByVideo(unittest.TestCase):
+    """_judge() decodes by long video in two rounds; its answers must be _exact_distance()'s."""
+
     def setUp(self):
-        tl = [[(t, (0, 0, None)) for t in (1.0, 3.0, 5.0, 7.0, 9.0)], [(float(k), (0, 0, None)) for k in range(0, 100, 2)]]
-        clips._CLIPS = (tl, [[t for t, _ in x] for x in tl], [10.0, 100.0], None, 12, 5.0)
-        clips._CLIP_FILES = (["a.mp4", "b.mp4"], [(0, 0, 0, 0)] * 2)
+        import random
+        from picturehash import inset, window_hashes
+        self.frame = lambda b, t: random.Random(f"{b}:{t:.3f}").randbytes(clips.GRID ** 2)
 
-    def test_one_run_gives_each_offset_its_own_frames(self):
-        """Each offset tried started its own ffmpeg: starting it was most of a check's cost."""
-        from unittest import mock
-        runs = []
+        def keyhash(b, t):
+            h = window_hashes([self.frame(b, t + clips.SLACK[1])], [inset((0, 0, 0, 0), 0, clips.GRID)])[0][0]
+            assert h is not None        # random noise is never blank
+            return tuple(h) + (None,)
+        # clip 0 is b=2 from 30 s; clip 1 a copy of clip 0; video 2 the long one
+        ktimes = [1.0, 3.5, 6.2, 8.8, 11.4, 14.0]
+        clip = [(t, keyhash(2, t + 30.0)) for t in ktimes]
+        tl = [clip, list(clip), [(float(k), (0, 0, None)) for k in range(0, 120, 5)]]
+        clips._CLIPS = (tl, [[t for t, _ in x] for x in tl], [15.0, 15.0, 120.0], (None, None), 12, 5.0)
+        clips._CLIP_FILES = (["a.mp4", "a2.mp4", "b.mp4"], [(0, 0, 0, 0)] * 3)
+        self.calls = []
 
-        def near(path, times, threads=1):
-            runs.append(list(times))
-            return [[bytes([round(t * 10) % 256])] * 3 for t in times]
-        tasks = [(0, 1, 20.0, 0), (0, 1, 50.5, 0)]
-        with mock.patch.object(clips, "frames_near", near):
-            got = clips._first_frames(tasks, 1)
-            alone = {}
-            for t in tasks:
-                plan = clips._exact_keys(*t[:3])
-                assert plan is not None
-                alone[t] = near("b.mp4", [k + t[2] for k, _ in plan[0][:plan[2]]])
-        self.assertEqual(len(runs), 3)          # one shared run, then the two checked alone
-        self.assertEqual(got, alone)
+        def by_runs(path, runs, threads=1):
+            self.calls.append(sorted(t for r in runs for t in r))
+            return {t: [self.frame(2, t + d) for d in clips.SLACK] for r in runs for t in r}
+        self.patches = [mock.patch.object(clips.exactframes, "frames_by_runs", by_runs),
+                        mock.patch.object(clips.exactframes, "seek_runs", lambda p, ts: [[t] for t in sorted(ts)]),
+                        mock.patch.object(clips, "frames_near", lambda p, ts, th=1: [[self.frame(2, t + d) for d in clips.SLACK] for t in ts]),
+                        mock.patch.object(clips, "progress", lambda *a: None)]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
 
-    def test_a_failed_run_leaves_each_offset_to_its_own_run(self):
-        """One bad seek must not fail the other offsets of the pair."""
-        from unittest import mock
-        with mock.patch.object(clips, "frames_near", lambda p, times, th=1: [[None] * 3 for _ in times]):
-            self.assertEqual(clips._first_frames([(0, 1, 20.0, 0), (0, 1, 50.5, 0)], 1), {})
+    def test_same_answers_as_one_at_a_time(self):
+        tasks = [(a, 2, off, mir) for a in (0, 1) for off in (30.0, 29.95, 12.0, 70.0) for mir in (0, 1)]
+        got = {}
+        clips._judge(tasks, ("p1", "p2"), 4, got.__setitem__)
+        self.assertEqual(got, {t: clips._exact_distance(*t) for t in tasks})
+        self.assertIsNotNone(got[(0, 2, 30.0, 0)])
 
+    def test_copies_share_one_decode_and_only_the_survivors_go_on(self):
+        """Copies of a clip asked one video at the same times: 63% of the seeks were repeats."""
+        tasks = [(0, 2, 30.0, 0), (1, 2, 30.0, 0), (0, 2, 70.0, 0), (1, 2, 70.0, 0)]
+        clips._judge(tasks, ("p1", "p2"), 1, lambda t, d: None)
+        first, rest = clips._exact_keys(0, 2, 30.0), clips._exact_keys(0, 2, 70.0)
+        assert first and rest
+        stage1 = sorted({k + o for (keys, _, cut), o in ((first, 30.0), (rest, 70.0)) for k, _ in keys[:cut]})
+        self.assertEqual(self.calls, [stage1, sorted(k + 30.0 for k, _ in first[0][first[2]:])])
 
 if __name__ == "__main__":
     unittest.main()

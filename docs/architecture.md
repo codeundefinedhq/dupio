@@ -14,6 +14,7 @@ src/scanner/fpcache.py      # the fingerprint cache file (videos.marshal): load,
 src/scanner/library.py      # fingerprinting a scan's videos and images through the cache
 src/scanner/similar.py      # videos and images that show the same thing, grouped, best copy first
 src/scanner/clips.py        # clips of a longer video (keyframes, exact times, sound) and shared footage
+src/scanner/exactframes.py  # frames at exact times for the clip check, several times from one seek where that gives the same frames
 src/scanner/present.py      # showing groups: text lines, links, tags, the JSON report
 src/scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
 src/scanner/plan.py         # dedupe-plan.json and dedupe-report.json
