@@ -430,8 +430,13 @@ app.whenReady().then(() => {
 })
 // quitting mid-thumbnail used to leave qlmanage running for hours
 const thumbJobs = new Set<ChildProcess>()
-app.on("window-all-closed", () => {
-  stop()
+app.on("window-all-closed", () => app.quit())
+// Cmd+Q and the Quit menu never reach window-all-closed: a scan running then went on
+// with no window, its workers for a day. The scanner gets to stop (and save its cache) first
+app.on("before-quit", (e) => {
   thumbJobs.forEach((q) => q.kill())
-  app.quit()
+  if (!proc) return
+  e.preventDefault()
+  proc.once("close", () => app.quit())
+  stop()
 })

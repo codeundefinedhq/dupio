@@ -153,9 +153,21 @@ CAN_FORK = sys.platform != "win32"
 def _worker_init(module=None, state=None):
     import signal
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # the parent handles Ctrl-C
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
     if module:                                      # no fork: the globals arrive pickled
         import importlib
         vars(importlib.import_module(module)).update(state or {})
+
+
+def _exit_with_parent():
+    """End this worker when the scanner is gone: a worker waits for work forever, so
+    a killed or crashed scanner left its 16 idle for a day (ParentProcess has no join)."""
+    import multiprocessing
+    from multiprocessing.connection import wait
+    parent = multiprocessing.parent_process()
+    if parent is not None and parent.sentinel is not None:
+        wait([parent.sentinel])
+        os._exit(1)
 
 
 def shared_pool(jobs, module, *names):
