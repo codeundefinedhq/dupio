@@ -96,9 +96,8 @@ class ClipIndex:
             return []
         seen = np.minimum.reduceat(g, starts)[strong]    # first sighting
         strong = strong[np.lexsort((seen, -count[strong]))]
-        out = []
-        for k in strong:
-            key = int(gv[starts[k]])
-            offs = off[g[starts[k]:starts[k] + count[k]]].tolist()
-            out.append(((key >> 33, (key >> 32) & 1), offs))
-        return out
+        # one tolist() for all, sliced in Python: per-candidate numpy indexing was
+        # most of the vote (1,600 candidates a video on the synthetic library)
+        offs, at, n = off[g].tolist(), starts[strong].tolist(), count[strong].tolist()
+        return [((key >> 33, (key >> 32) & 1), offs[s:s + c])
+                for key, s, c in zip(gv[starts[strong]].tolist(), at, n)]
