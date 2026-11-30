@@ -154,8 +154,10 @@ def _exact_distance(a, b, off, mir, threads=1):
             continue
         near = frames_near(paths[b], [t + off for t, _ in part], threads)
         flat = [px for trio in near for px in trio]
-        for m in list(ds):
-            hb = picturehash.hashes(flat, picturehash.inset(bars[b], m, GRID))
+        # every margin from one running-sum image: hashing per margin was most of
+        # the step's time, and threads queued for Python's lock behind it
+        live = list(ds)
+        for m, hb in zip(live, picturehash.window_hashes(flat, [picturehash.inset(bars[b], m, GRID) for m in live])):
             for i, (_, h) in enumerate(part):
                 hs = [popcount(h[0] ^ x[mir]) for x in hb[i * n:(i + 1) * n] if x]
                 ds[m].append(min(hs) if hs else math.inf)
