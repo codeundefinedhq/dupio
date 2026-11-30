@@ -124,12 +124,10 @@ def frames_near(path, times, threads=1):
             for i in range(len(times))]
 
 
-def _exact_distance(a, b, off, mir, threads=1):
-    """[mean distance, crop margin] if clip a's keyframes match video b's frames
-    decoded at exactly their times + off (one ffmpeg run) and cut in by one margin of
-    _margins(), else None. The keyframes checked land just after a keyframe of b."""
-    tl, ts, durs, _, maxd, _ = _CLIPS
-    paths, bars = _CLIP_FILES
+def _exact_keys(a, b, off):
+    """(clip a's keyframes to check in b at `off`, cheapest decode first; how many
+    must match; how many go in the first decode), or None when too few lie inside b."""
+    tl, ts, durs = _CLIPS[:3]
     keys = [(t, h) for t, h in tl[a] if 0 <= t + off <= durs[b] - 0.05]
     # most of the clip must lie inside b, as the keyframe check asks: a clip hanging
     # off its end matched on the few keyframes left over (8 s of a 30 s clip)
@@ -144,15 +142,27 @@ def _exact_distance(a, b, off, mir, threads=1):
         return start - (ts[b][k] if k >= 0 else 0.0)
     keys = sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS]
     need = next(c for c in range(len(keys) + 1) if c >= MATCH * len(keys))
-    n = len(EXACT_SLACK)
     # a crop is the same all through a clip: one margin. The cheapest keyframes that
     # alone can fail every margin go first, so a wrong candidate skips the costly rest
+    return keys, need, len(keys) - need + 1
+
+
+def _exact_distance(a, b, off, mir, threads=1, first=None):
+    """[mean distance, crop margin] if clip a's keyframes match video b's frames
+    decoded at exactly their times + off and cut in by one margin of _margins(), else
+    None. `first`: the first decode's frames_near(), when _first_frames() did it."""
+    maxd = _CLIPS[4]
+    paths, bars = _CLIP_FILES
+    plan = _exact_keys(a, b, off)
+    if plan is None:
+        return None
+    keys, need, cut = plan
+    n = len(EXACT_SLACK)
     ds = {m: [] for m in _margins()}
-    first = len(keys) - need + 1
-    for part in (keys[:first], keys[first:]):
+    for i, part in enumerate((keys[:cut], keys[cut:])):
         if not part:
             continue
-        near = frames_near(paths[b], [t + off for t, _ in part], threads)
+        near = first if i == 0 and first is not None else frames_near(paths[b], [t + off for t, _ in part], threads)
         flat = [px for trio in near for px in trio]
         # every margin from one running-sum image: hashing per margin was most of
         # the step's time, and threads queued for Python's lock behind it
@@ -173,6 +183,26 @@ def _exact_distance(a, b, off, mir, threads=1):
         if best is None or d < best[0] - 1:
             best = [d, m]
     return best
+
+
+def _first_frames(tasks, threads):
+    """{task: its first decode's frames_near()} for tasks of one clip and video, from
+    one ffmpeg run: most fail there, and starting ffmpeg was most of a check's cost.
+    Empty when that run fails: each is then decoded alone, so one bad seek fails no other."""
+    paths = _CLIP_FILES[0]
+    times, spans = [], []
+    for t in tasks:
+        plan = _exact_keys(t[0], t[1], t[2])
+        if plan:
+            keys, _, cut = plan
+            spans.append((t, len(times), cut))
+            times += [k + t[2] for k, _ in keys[:cut]]
+    if len(spans) < 2:
+        return {}
+    near = frames_near(paths[tasks[0][1]], times, threads)
+    if all(px is None for trio in near for px in trio):
+        return {}
+    return {t: near[at:at + cut] for t, at, cut in spans}
 
 
 def _each(phase, fn, items, jobs, path_of):
@@ -203,17 +233,25 @@ def exact_clip_checks(pending, jobs):
     cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
     running, lock = [0], threading.Lock()
 
-    def cached(a, b, off, mir):
-        sa, sb = filecache.state(paths[a]), filecache.state(paths[b])
+    def field(a, b, off, mir):
         # the margins tried are part of the answer: a whole-frame "no" is no crop's "no"
-        field = f"{os.path.abspath(paths[b])}|{sb}|{off:.2f}|{mir}|{len(_margins())}"
-        hit = cache.get(paths[a], field, sa)
-        if hit is filecache.MISSING or not (hit is None or isinstance(hit, list)):
-            # a bare distance has no crop margin: worked out again
-            # the cores other pairs leave idle: frame threads decode the same
-            # bytes, and a 720p check runs 3.7x faster on 8 of them
-            hit = _exact_distance(a, b, off, mir, max(1, jobs // max(1, running[0])))
-            cache.put(paths[a], field, hit, sa)
+        return f"{os.path.abspath(paths[b])}|{filecache.state(paths[b])}|{off:.2f}|{mir}|{len(_margins())}"
+
+    def stored(a, b, off, mir) -> Any:
+        hit = cache.get(paths[a], field(a, b, off, mir), filecache.state(paths[a]))
+        # a bare distance has no crop margin: worked out again
+        return hit if hit is None or isinstance(hit, list) else filecache.MISSING
+
+    def threads():
+        # the cores other pairs leave idle: frame threads decode the same
+        # bytes, and a 720p check runs 3.7x faster on 8 of them
+        return max(1, jobs // max(1, running[0]))
+
+    def cached(a, b, off, mir, first=None) -> Any:
+        hit = stored(a, b, off, mir)
+        if hit is filecache.MISSING:
+            hit = _exact_distance(a, b, off, mir, threads(), first)
+            cache.put(paths[a], field(a, b, off, mir), hit, filecache.state(paths[a]))
         return hit
 
     def lined_up(t):
@@ -237,8 +275,9 @@ def exact_clip_checks(pending, jobs):
             # the closest match that passes the far test; the far test runs only
             # on a candidate that can still win
             seen = []
+            first = _first_frames([t for t in tasks if stored(*t) is filecache.MISSING], threads())
             for t in sorted(tasks, key=lined_up):
-                d = cached(*t)
+                d = cached(*t, first=first.get(t))
                 if d is not None and d[0] <= EXACT_GOOD and placed(*t):
                     return {t: d}       # a near-perfect match: the right offset
                 if d is not None and d[0] > EXACT_GOOD:

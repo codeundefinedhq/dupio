@@ -151,5 +151,37 @@ class ClipStepStarts(unittest.TestCase):
         self.assertEqual(before, [("p", 0, 2)])
 
 
+class FirstFrames(unittest.TestCase):
+    def setUp(self):
+        tl = [[(t, (0, 0, None)) for t in (1.0, 3.0, 5.0, 7.0, 9.0)], [(float(k), (0, 0, None)) for k in range(0, 100, 2)]]
+        clips._CLIPS = (tl, [[t for t, _ in x] for x in tl], [10.0, 100.0], None, 12, 5.0)
+        clips._CLIP_FILES = (["a.mp4", "b.mp4"], [(0, 0, 0, 0)] * 2)
+
+    def test_one_run_gives_each_offset_its_own_frames(self):
+        """Each offset tried started its own ffmpeg: starting it was most of a check's cost."""
+        from unittest import mock
+        runs = []
+
+        def near(path, times, threads=1):
+            runs.append(list(times))
+            return [[bytes([round(t * 10) % 256])] * 3 for t in times]
+        tasks = [(0, 1, 20.0, 0), (0, 1, 50.5, 0)]
+        with mock.patch.object(clips, "frames_near", near):
+            got = clips._first_frames(tasks, 1)
+            alone = {}
+            for t in tasks:
+                plan = clips._exact_keys(*t[:3])
+                assert plan is not None
+                alone[t] = near("b.mp4", [k + t[2] for k, _ in plan[0][:plan[2]]])
+        self.assertEqual(len(runs), 3)          # one shared run, then the two checked alone
+        self.assertEqual(got, alone)
+
+    def test_a_failed_run_leaves_each_offset_to_its_own_run(self):
+        """One bad seek must not fail the other offsets of the pair."""
+        from unittest import mock
+        with mock.patch.object(clips, "frames_near", lambda p, times, th=1: [[None] * 3 for _ in times]):
+            self.assertEqual(clips._first_frames([(0, 1, 20.0, 0), (0, 1, 50.5, 0)], 1), {})
+
+
 if __name__ == "__main__":
     unittest.main()
