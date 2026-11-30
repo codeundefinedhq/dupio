@@ -86,5 +86,22 @@ class ClipHomes(unittest.TestCase):
         self.assertEqual(sorted({b for b, _, _, _ in homes}), list(range(1, clips.HOMES_TRIED + 1)) + [31, 32])
 
 
+class ExactKeys(unittest.TestCase):
+    def test_keys_whose_decode_starts_after_a_keyframe_go_first(self):
+        """A clip keyframe 0.02 s past one of the long video's started its decode a frame
+        early, before that keyframe: the whole GOP before was decoded (2.4 s, not 0.4 s)."""
+        from unittest import mock
+        kb = [float(k) for k in range(0, 120, 6)]
+        tl = [[(t, (0, 0, None)) for t in (12.02, 18.3, 24.01, 30.4, 36.0, 42.5, 48.03, 54.2)],
+              [(t, (0, 0, None)) for t in kb]]
+        clips._CLIPS = (tl, [[t for t, _ in x] for x in tl], [60.0, 120.0], None, 12, 5.0)
+        clips._CLIP_FILES = (["a", "b"], [(0, 0, 0, 0)] * 2)
+        seen = []
+        with mock.patch.object(clips, "frames_near", lambda p, times, th=1: seen.extend(times) or [[None] * 3 for _ in times]), \
+                mock.patch.object(clips, "_margins", lambda: range(1)):
+            clips._exact_distance(0, 1, 0.0, 0)
+        self.assertEqual(sorted(round(t, 2) for t in seen[:2]), [18.3, 54.2])
+
+
 if __name__ == "__main__":
     unittest.main()

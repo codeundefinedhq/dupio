@@ -137,8 +137,11 @@ def _exact_distance(a, b, off, mir, threads=1):
         return None
 
     def decode_cost(t):
-        k = bisect.bisect_right(ts[b], t + off) - 1
-        return t + off - (ts[b][k] if k >= 0 else 0.0)
+        # from where the decode starts, a frame early: a time just past a keyframe
+        # starts before it and decodes the whole GOP before (2.4 s CPU, not 0.4 s, at 720p)
+        start = max(0.0, t + off + EXACT_SLACK[0])
+        k = bisect.bisect_right(ts[b], start) - 1
+        return start - (ts[b][k] if k >= 0 else 0.0)
     keys = sorted(keys, key=lambda k: decode_cost(k[0]))[:EXACT_KEYS]
     need = next(c for c in range(len(keys) + 1) if c >= MATCH * len(keys))
     n = len(EXACT_SLACK)
