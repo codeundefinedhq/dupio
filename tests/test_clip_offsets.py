@@ -71,5 +71,20 @@ class ClipStepProgress(unittest.TestCase):
         self.assertEqual((out, seen), (["slow", "fast"], ["fast", "slow"]))
 
 
+class ClipHomes(unittest.TestCase):
+    def test_exact_time_candidates_are_capped(self):
+        """Only keyframe-verified homes were counted: every 2-vote video went to the
+        exact-time check, 13 million pairs on a large library."""
+        from unittest import mock
+        tl = [[(float(i), (i, i, None)) for i in range(10)]] + [[(0.0, (99, 99, None))]] * 40
+        clips._CLIPS = (tl, [[t for t, _ in x] for x in tl], [10.0] + [100.0] * 40, None, 12, 5.0)
+        votes = [(((bi, 0), [1.0, 1.1]), True) for bi in range(1, 31)] + \
+                [(((bi, 1), [2.0, 2.1]), False) for bi in (31, 32)]
+        with mock.patch.object(clips, "_pair_offsets", lambda *a: []):
+            homes = clips._clip_homes(0, votes)
+        self.assertTrue(all(d is None for _, _, d, _ in homes))
+        self.assertEqual(sorted({b for b, _, _, _ in homes}), list(range(1, clips.HOMES_TRIED + 1)) + [31, 32])
+
+
 if __name__ == "__main__":
     unittest.main()

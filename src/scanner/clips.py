@@ -23,6 +23,7 @@ EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (ca
 EXACT_SLACK = (-0.05, 0.0, 0.05)   # --clips: one frame either side of each exact time
 EXACT_KEYS = 6         # --clips: clip keyframes compared at exact times, spread over it
 ZOOM_KEYS = 2          # --clips: zoomed-in votes (video, mirrored) sent to the exact-time check per clip
+HOMES_TRIED = 8        # --clips: (video, mirrored) votes checked per clip, most-voted first
 EXACT_GOOD = 2.0       # --clips: mean bits at which an offset is taken without trying the rest
 SHARPEN_SPAN = 20.0   # --clips: seconds of a clip read frame by frame to place it
 CLIP_EXTRA = 0.5       # --clips: seconds a long video must add; less shifts no sample
@@ -443,10 +444,12 @@ def _clip_homes(ai, votes):
     each with whether keyframes may settle it. A dist of None marks an offset left
     to exact_clip_checks()."""
     tl, ts, durs, _, _, tol = _CLIPS
-    tried, sent, homes = [], set(), []
+    tried, sent, homes, asked = [], set(), [], set()
     for ((bi, mir), offs), plain in votes:
-        if len(tried) >= 8:
-            break
+        # exact-time candidates count too: uncounted, every 2-vote video went to
+        # ffmpeg (13 million pairs on a large library). Zoomed votes have their own cap
+        if plain and len(tried) + len(asked) >= HOMES_TRIED:
+            continue
         off = sorted(offs)[len(offs) // 2]      # median: the bin's real offset
         if any(b == bi and m == mir and abs(o - off) <= 2 * tol for b, o, m in tried):
             continue
@@ -463,6 +466,7 @@ def _clip_homes(ai, votes):
             # then offsets that line one clip keyframe up with a nearby keyframe of
             # the long video, closest pictures first (a vote can come from a wrong pair)
             exact += _pair_offsets(ai, bi, off, mir, set(exact), EXACT_TRIES - len(exact))
+            asked.add((bi, mir))
             for o in exact[:EXACT_TRIES]:
                 if (bi, o, mir) not in sent:
                     sent.add((bi, o, mir))
