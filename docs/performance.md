@@ -86,6 +86,7 @@ A pass that stays slow after caching and the speed work above is an option the u
 - **Skipping non-reference frames in a full read** (`-skip_frame noref`, 16 sparse 1080p videos at once): 26 s against 47 s with identical hashes, but codecs differ in which frame is then picked (up to 2 s later), and the mirrored one-keyframe test clip (`k3`) was placed 1.08 s off. Rejected.
 - **Short clips** (88 of 8–60 s, `--clips --cropped-clips`): the 12 frames are 83% of the reading time, keyframes 6%, sound 3%. The 12-frame read already costs about one decode of the video (25–30 s at 1080p: 2.9–3.2 s against 3.1–3.8 s for the whole file), and one worker per core is fastest (8: 40 s, 12: 36 s, 16: 32 s, 24: 33 s).
 - **Exact-time seeks are decode, not start-up**: on the repo's files the step's ffmpeg CPU equals the sum of its runs' wall time (358 s each, 883 runs), about 0.3 s per seek at 720p with 10 s GOPs. `-probesize 32 -analyzeduration 0` saved under 2% with the same frames; `-noaccurate_seek` cut CPU 4.5x but returns the keyframe, not the frame at the time asked for. Neither is used.
+- **ffmpeg is started with `posix_spawn`, not fork** (`runtime._run()`: a full path and `close_fds=False`): forking the big scanner process took about 21 ms per start while holding Python's lock, so every other thread waited.
 - **Thumbnails** (Quick Look, at most 4 at once): one thumbnail takes 0.2–0.4 s, about the same as `sips` or `ffmpeg`. A run of 64 thumbnails at 4, 8 and 16 at once didn't finish in 10 minutes, so concurrency is untested and unchanged.
 
 ## Caches

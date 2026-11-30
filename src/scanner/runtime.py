@@ -135,10 +135,17 @@ class Killed(Exception):
     pass
 
 
+_WHERE: dict[str, str] = {}
+
+
 def _run(cmd, timeout):
+    # posix_spawn, not fork: forking the scanner copied its memory map under the GIL
+    # (21 ms a start, every other thread waiting). It needs a full path and close_fds=False;
+    # Python's own files are non-inheritable, so ffmpeg still gets none of them
+    exe = _WHERE.get(cmd[0]) or _WHERE.setdefault(cmd[0], shutil_which(cmd[0]) or cmd[0])
     try:
-        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
+        r = subprocess.run([exe] + cmd[1:], capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=timeout, close_fds=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode < 0:
