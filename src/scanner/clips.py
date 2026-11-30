@@ -178,6 +178,7 @@ def _each(phase, fn, items, jobs, path_of):
     these steps run ffmpeg for minutes on a large library, and without one the
     app showed the last step's line all that time, as if stuck."""
     from concurrent.futures import as_completed
+    progress(phase, 0, len(items))     # else the last step's 100% shows until one ends
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = {ex.submit(fn, item): item for item in items}
         # counted as each finishes: in input order, one slow pair held the count
@@ -391,6 +392,7 @@ def sound_clip_homes(vids, homes, stand_in, jobs):
             and durs[ai] >= CLIP_MIN]
     if not lone:
         return {}
+    progress("Indexing sound", 0, 0)  # 22 s on the repo's test files, with no other line
     index = soundclip.SoundIndex([v.get("snd") for v in vids], durs)
     # a partner as long as the clip counts too: a whole video re-cut to 9:16 or
     # square is a crop of all of it, which the similar step (whole frames) misses
@@ -510,6 +512,7 @@ def all_clip_homes(vids, jobs):
     set of inputs (scancache), so a rescan or a scan after Cancel skips it."""
     n = len(vids)
     phase = "Finding clips inside longer videos"
+    progress(phase, 0, n)
     tl, _, durs, (_, zoomed), maxd, tol = _CLIPS
     run = scancache.Run("clipvotes", scancache.key(
         VOTE_CODE, (_CLIP_FILES[0], sorted(_CLIP_SKIP), durs, maxd, tol, zoomed is not None), tl),
@@ -522,7 +525,10 @@ def all_clip_homes(vids, jobs):
                 run.add(ai, _clip_finds(ai))
         else:
             from concurrent.futures import as_completed
-            chunks = [todo[c::512] for c in range(512)]   # interleaved: even load
+            # interleaved: even load. At most 25 videos a chunk: the count moves only as
+            # one ends, and 512 chunks of a big library held it at 0 for minutes
+            k = max(512, len(todo) // 25)
+            chunks = [todo[c::k] for c in range(k)]
             pool = shared_pool(jobs, __name__, "_CLIPS", "_CLIP_FILES", "_CLIP_SKIP")
             done = n - len(todo)
             try:
@@ -558,6 +564,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
     # removed copy -> (its keeper, mirrored against it)
     stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
     _CLIP_SKIP = set(stand_in)
+    progress("Indexing keyframes", 0, 0)  # 11 s for 20,000 videos, with no other line
     _CLIPS = clip_index(vids, cropped) + (maxd, tol)
     _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids])
     try:

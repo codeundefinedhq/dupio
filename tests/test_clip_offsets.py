@@ -48,8 +48,8 @@ class ClipStepProgress(unittest.TestCase):
         with mock.patch.object(clips, "progress", lambda *a: seen.append(a)):
             out = list(clips._each("Checking clips at exact times", lambda x: x * 2, [3, 1, 2], 2, str))
         self.assertEqual(out, [6, 2, 4])
-        self.assertEqual([a[1:3] for a in seen], [(1, 3), (2, 3), (3, 3)])
-        self.assertEqual(sorted(a[3] for a in seen), ["1", "2", "3"])
+        self.assertEqual([a[1:3] for a in seen], [(0, 3), (1, 3), (2, 3), (3, 3)])
+        self.assertEqual(sorted(a[3] for a in seen[1:]), ["1", "2", "3"])
 
     def test_each_counts_a_finished_item_while_a_slow_one_runs(self):
         """Counted in input order, one slow pair held the count still for 30 s."""
@@ -63,6 +63,8 @@ class ClipStepProgress(unittest.TestCase):
             return x
 
         def progress(*a):
+            if not a[1]:
+                return              # the 0 shown as the pass starts
             seen.append(a[3])
             if a[3] == "fast":
                 slow.set()          # only reached if "fast" is counted before "slow" ends
@@ -126,6 +128,27 @@ class SharpenOnce(unittest.TestCase):
                 mock.patch.object(clips, "progress", lambda *a: None):
             clips.sharpen_clip_offsets([(0, 1, 20.0, False), (0, 2, 40.0, False), (0, 1, 20.0, True)], 4)
         self.assertEqual(sorted(calls), [("a.mp4", (0.0, 10.0)), ("b.mp4", (15.0, 20.0)), ("c.mp4", (35.0, 20.0))])
+
+
+class ClipStepStarts(unittest.TestCase):
+    def test_each_pass_shows_its_line_before_the_first_item_ends(self):
+        """The previous pass's 100% stayed on screen until the first item ended: the
+        sound pass showed "Placing clips to the frame 64 / 64" for 22 s."""
+        import threading
+        from unittest import mock
+        seen, gate = [], threading.Event()
+        with mock.patch.object(clips, "progress", lambda *a: seen.append(a[:3])):
+            it = clips._each("p", lambda x: gate.wait(5) and x, [1, 2], 2, str)
+            t = threading.Thread(target=lambda: list(it))
+            t.start()
+            for _ in range(100):
+                if seen:
+                    break
+                threading.Event().wait(0.01)
+            before = list(seen)
+            gate.set()
+            t.join()
+        self.assertEqual(before, [("p", 0, 2)])
 
 
 if __name__ == "__main__":
