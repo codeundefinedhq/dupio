@@ -11,7 +11,6 @@ CACHE = os.path.abspath(os.path.expanduser(
     os.environ.get("DEDUPE_CACHE") or "~/.cache/dedupe/videos.marshal"))
 OLD_CACHE = os.path.join(os.path.dirname(CACHE), "videos.json")  # converted once
 CACHE_VERSION = 3
-CACHE_EVERY = 30     # seconds between cache saves while reading files
 
 
 # The cache file as this process last read or wrote it: (stat, entries dict).

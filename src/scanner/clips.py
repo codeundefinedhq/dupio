@@ -211,13 +211,18 @@ def _each(phase, fn, items, jobs, path_of):
     app showed the last step's line all that time, as if stuck."""
     from concurrent.futures import as_completed
     progress(phase, 0, len(items))     # else the last step's 100% shows until one ends
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+    ex = ThreadPoolExecutor(max_workers=max(1, jobs))
+    try:
         futs = {ex.submit(fn, item): item for item in items}
         # counted as each finishes: in input order, one slow pair held the count
         # still for 30 s while the other threads went on
         for n, fut in enumerate(as_completed(futs), 1):
             progress(phase, n, len(items), path_of(futs[fut]))
         yield from (fut.result() for fut in futs)
+    finally:
+        # on Cancel, drop what has not started: waiting for it (a `with` block) ran the
+        # whole queue until the app's SIGKILL, and the caller never saved its cache
+        ex.shutdown(wait=False, cancel_futures=True)
 
 
 def exact_clip_checks(pending, jobs):

@@ -7,7 +7,7 @@ import time
 import filecache
 import leadin
 import verify
-from fpcache import CACHE_EVERY, load_cache, prune_cache, save_cache
+from fpcache import load_cache, prune_cache, save_cache
 from media import CLIP_TOLERANCE, IMAGE_EXT, LEAD_MIN, VIDEO_EXT, _fingerprint_job, kf_max_gap, signature, timeline_for
 from runtime import INTERRUPTED, MAX_WORKERS, PROGRESS, _worker_init, counted, note, plural, pmap_jobs, progress, stop_pool, warn
 from similar import lead
@@ -128,7 +128,7 @@ def fingerprint_all(root, args, listing):
                 cache[ap] = filecache.plain(entry)     # as it reads back next scan
                 changed.add(ap)
                 ready.append((size, p, ap, sig))
-                if time.monotonic() - saved_at > CACHE_EVERY:
+                if time.monotonic() - saved_at > filecache.CACHE_EVERY:
                     save_cache(cache, changed)  # a killed scan resumes from here
                     saved_at = time.monotonic()
         except KeyboardInterrupt:

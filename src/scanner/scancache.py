@@ -87,7 +87,7 @@ class Run:
 
     def add(self, row, value):
         self.done[row] = self.fresh[row] = value
-        if time.monotonic() - self.saved_at > fpcache.CACHE_EVERY:
+        if time.monotonic() - self.saved_at > filecache.CACHE_EVERY:
             self.close()
 
     def close(self):

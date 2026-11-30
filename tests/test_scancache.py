@@ -1,11 +1,13 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "scanner"))
 import clips  # noqa: E402
+import filecache  # noqa: E402
 import fpcache  # noqa: E402
 import similar  # noqa: E402
 
@@ -110,6 +112,37 @@ class MatchCache(unittest.TestCase):
             self.assertEqual([list(again(i)) for i in (0, 1)], [list(first(i)) for i in (0, 1)])
             similar._close_images([(1, 2), (3, 5)], (0, 16, 32, 48, 63), [], 6)
         self.assertEqual(len(calls), 2)
+
+
+class ClipCheckCache(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def test_checks_are_saved_while_the_step_runs(self):
+        # a SIGKILL skips every finally: only what put() saved on the way survives
+        clip = os.path.join(self.dir.name, "a.mp4")
+        open(clip, "wb").close()
+        st = filecache.state(clip)
+        beside = os.path.join(self.dir.name, "videos.marshal")
+        with mock.patch.object(filecache, "CACHE_EVERY", -1):
+            filecache.FileCache(beside, "clipchecks").put(clip, "f", [1.5, 0], st)
+        self.assertEqual(filecache.FileCache(beside, "clipchecks").get(clip, "f", st), [1.5, 0])
+
+    def test_cancel_drops_the_queued_checks(self):
+        ran = []
+
+        def check(i):
+            time.sleep(0.001)       # 10 s if the whole queue runs
+            ran.append(i)
+            return i
+
+        def cancel_at_3(phase, n, *rest):
+            if n == 3:
+                raise KeyboardInterrupt
+        with mock.patch.object(clips, "progress", cancel_at_3), self.assertRaises(KeyboardInterrupt):
+            list(clips._each("x", check, list(range(10000)), 1, str))
+        self.assertLess(len(ran), 10000)
 
 
 if __name__ == "__main__":

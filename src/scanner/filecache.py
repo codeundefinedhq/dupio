@@ -6,6 +6,7 @@ import json
 import marshal
 import os
 import threading
+import time
 from typing import Any
 
 from platforms import locked
@@ -13,6 +14,7 @@ from runtime import warn
 
 MISSING = object()
 MARSHAL_VERSION = 4     # readable by every Python 3.4+, so a Python upgrade keeps the caches
+CACHE_EVERY = 30        # seconds between cache saves while a step runs: a killed scan resumes from there
 
 
 def read(path):
@@ -105,7 +107,8 @@ def state(path):
 class FileCache:
     """{abs path: {"state": [...], field: value}} in `name`.marshal beside the
     fingerprint cache. Saves merge into what is on disk under a lock, so scans
-    running at the same time keep each other's results."""
+    running at the same time keep each other's results. put() saves every
+CACHE_EVERY seconds: a SIGKILL (the app's 15 s Cancel fallback) lost hours of clip checks."""
 
     def __init__(self, beside, name):
         base = os.path.join(os.path.dirname(beside), name)
@@ -113,6 +116,7 @@ class FileCache:
         self.lock = threading.Lock()
         self.entries: dict | None = None
         self.dirty = set()
+        self.saved_at = time.monotonic()
 
     def _entries(self):
         if self.entries is None:
@@ -144,6 +148,9 @@ class FileCache:
                 e = es[ap] = {"state": st}      # the file changed: drop every old field
             e[field] = value
             self.dirty.add(ap)
+            due = time.monotonic() - self.saved_at > CACHE_EVERY
+        if due:
+            self.save()
 
     def prune(self, root):
         """Forget files under `root` that no longer exist."""
@@ -172,5 +179,6 @@ class FileCache:
                             disk.pop(p, None)
                     write(self.file, disk)
                 self.entries, self.dirty = disk, set()
+                self.saved_at = time.monotonic()
             except (OSError, ValueError) as e:
                 warn(f"cannot write {self.file}: {e}")
