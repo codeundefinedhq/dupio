@@ -269,16 +269,16 @@ def _hashed(path, crop, span, threads):
             np.array([hs[k] for k in keep], np.uint64).reshape(-1, 2))
 
 
-def _sharpened(a, b, off, mir, threads=1):
+def _sharpened(a, b, off, mir, threads=1, hashed=_hashed):
     """Clip a's offset in video b to the frame, from every frame of both around
     `off`; None when no offset matches. A clip read in full has pictures only every
     FULL_STEP s, so a cut between two of them can sit anywhere in that gap."""
     _, _, durs, _, maxd, tol = _CLIPS
     paths, crops = _CLIP_FILES
     span = min(durs[a], SHARPEN_SPAN)
-    ta, ha = _hashed(paths[a], crops[a], (0.0, span), threads)
+    ta, ha = hashed(paths[a], crops[a], (0.0, span), threads)
     start = max(0.0, off - tol)
-    tb, hb = _hashed(paths[b], crops[b], (start, off + span + tol - start), threads)
+    tb, hb = hashed(paths[b], crops[b], (start, off + span + tol - start), threads)
     if len(ta) < CLIP_EXACT_MIN or not len(tb):
         return None
     best = None
@@ -301,6 +301,18 @@ def sharpen_clip_offsets(loose, jobs):
     Not for .ts and the like, whose seeks land late."""
     paths = _CLIP_FILES[0]
     cache = filecache.FileCache(fpcache.CACHE, "clipchecks")
+    memo, locks, guard = {}, defaultdict(threading.Lock), threading.Lock()
+
+    def hashed(path, crop, span, threads):
+        # a clip with several candidate homes decoded its 20 s once per home
+        # (64 decodes for 19 clips on the repo's test files)
+        key = (path, tuple(crop), span)
+        with guard:
+            lock = locks[key]
+        with lock:
+            if key not in memo:
+                memo[key] = _hashed(path, crop, span, threads)
+            return memo[key]
 
     def one(t):
         a, b, off, mir = t
@@ -310,7 +322,7 @@ def sharpen_clip_offsets(loose, jobs):
         field = f"at|{os.path.abspath(paths[b])}|{filecache.state(paths[b])}|{off:.2f}|{mir}"
         hit = cache.get(paths[a], field, sa)
         if hit is filecache.MISSING:
-            hit = _sharpened(a, b, off, mir, max(1, jobs // len(loose)))
+            hit = _sharpened(a, b, off, mir, max(1, jobs // len(loose)), hashed)
             cache.put(paths[a], field, hit, sa)
         return off if hit is None else hit
     try:

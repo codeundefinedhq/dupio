@@ -103,5 +103,30 @@ class ExactKeys(unittest.TestCase):
         self.assertEqual(sorted(round(t, 2) for t in seen[:2]), [18.3, 54.2])
 
 
+class SharpenOnce(unittest.TestCase):
+    def test_a_clip_with_several_homes_is_decoded_once(self):
+        """Each candidate home decoded the clip's 20 s again: 64 decodes for 19 clips."""
+        from unittest import mock
+        import numpy as np
+
+        class NoCache:
+            def __init__(self, *a): pass
+            def get(self, *a): return clips.filecache.MISSING
+            def put(self, *a): pass
+            def save(self): pass
+        calls = []
+
+        def hashed(path, crop, span, threads):
+            calls.append((path, span))
+            return np.array([0.0, 1.0, 2.0]), np.zeros((3, 2), np.uint64)
+        tl = [[(0.0, (0, 0, None))]] * 3
+        clips._CLIPS = (tl, [[0.0]] * 3, [10.0, 100.0, 100.0], None, 12, 5.0)
+        clips._CLIP_FILES = (["a.mp4", "b.mp4", "c.mp4"], [(0, 0, 0, 0)] * 3)
+        with mock.patch.object(clips, "_hashed", hashed), mock.patch.object(clips.filecache, "FileCache", NoCache), \
+                mock.patch.object(clips, "progress", lambda *a: None):
+            clips.sharpen_clip_offsets([(0, 1, 20.0, False), (0, 2, 40.0, False), (0, 1, 20.0, True)], 4)
+        self.assertEqual(sorted(calls), [("a.mp4", (0.0, 10.0)), ("b.mp4", (15.0, 20.0)), ("c.mp4", (35.0, 20.0))])
+
+
 if __name__ == "__main__":
     unittest.main()
