@@ -8,6 +8,7 @@ from collections import defaultdict
 
 import scancache
 import verify
+from runtime import begin_step
 from media import AUDIO_MIN_CORR, CODEC_COST, FRAMES, GRID, MATCH
 from naming import copied, naturalness
 # what matching reads: a change to any of them matches again
@@ -274,6 +275,7 @@ def group_similar(vids, maxd, jobs=1, check=None):
     compared."""
     vids = sorted(vids, key=lambda v: v["dur"])
     matches = all_matches(vids, maxd, jobs)
+    begin_step("Checking kept copies for damage")
     groups = [[with_damage(vids[i], dist=0.0, mirrored=False, corr=None)] +
               [with_damage(vids[j], dist=m[0], mirrored=m[1], corr=m[2]) for j, m in others]
               for i, others in lead(vids, lambda i: matches[i], check)]
@@ -317,6 +319,7 @@ def group_images(imgs, maxd, check=None):
     # Python so numpy's own log can't tip a borderline case
     asp = [aspect(v) for v in imgs]
     memo = {}
+    begin_step("Checking kept images for damage")
 
     def partners(i):
         if i not in memo:       # a re-run after a damaged leader asks again

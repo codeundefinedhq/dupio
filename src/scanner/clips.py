@@ -18,7 +18,7 @@ import scancache
 import fpcache
 from exactframes import SLACK, frames_near
 from media import CLIP_EXACT_MIN, CLIP_MIN, GRID, MATCH, bars, display_size, stillness, timed_frames
-from runtime import clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
+from runtime import begin_step, clipvote, picturehash, popcount, progress, shared_pool, soundclip, stop_pool
 from similar import IMAGE_ASPECT, better_clip, damaged_among, with_damage
 
 EXACT_TRIES = 4        # --clips: offsets tried at exact times per candidate (cached)
@@ -692,10 +692,11 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
     # removed copy -> (its keeper, mirrored against it)
     stand_in = {at[p]: (at[k], mir) for p, (k, mir) in (stays or {}).items() if p in at and k in at}
     _CLIP_SKIP = set(stand_in)
-    progress("Indexing keyframes", 0, 0)  # 11 s for 20,000 videos, with no other line
+    begin_step("Indexing keyframes")  # 11 s for 20,000 videos, with no other line
     _CLIPS = clip_index(vids, cropped) + (maxd, tol)
     _CLIP_FILES = ([v["path"] for v in vids], [v.get("bars") or (0, 0, 0, 0) for v in vids])
     try:
+        begin_step("Voting for clips")
         homes, shared = all_clip_homes(vids, jobs)
         exact = {}
 
@@ -714,6 +715,7 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
         def unsettled(inside):
             return [(ai, bi, off, mir) for ai in homes for bi, off, d, mir in homes[ai]
                     if d is None and inside(ai, bi)]
+        begin_step("Checking clips at exact times")
         exact.update(exact_clip_checks(unsettled(lambda ai, bi: bi not in stand_in), jobs))
         # a removed copy is decoded only for clips its keeper does not already hold
         held = {ai: {h[0] for h in settled(ai)} for ai in homes}
@@ -724,10 +726,12 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
         # whole-frame matches only: a crop is placed on its own frames already
         rough = [(ai, bi, off, mir) for ai in homes if vids[ai].get("kf_full")
                  for bi, off, _, mir, crop in homes[ai] if not crop]
+        begin_step("Placing clips to the frame")
         at = sharpen_clip_offsets(rough, jobs)
         for ai in homes:
             homes[ai] = [(bi, at.get((ai, bi, off, mir), off), d, mir, crop) for bi, off, d, mir, crop in homes[ai]]
         if cropped:         # --cropped-clips: slow, so the user's choice (see "Slow passes are options" in docs/performance.md)
+            begin_step("Placing clips by their sound")
             homes.update(sound_clip_homes(vids, homes, stand_in, jobs))
         # in clip order, as workers finish in any order: ties below depend on it
         contained = {ai: homes[ai] for ai in sorted(homes) if homes[ai]}

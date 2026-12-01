@@ -25,15 +25,13 @@ def video_select(vids, args):
     best copy of each group stays. Returns ([(keep_video, [remove_videos])], groups found)."""
     check = damage_check(args)
     begin_step("Matching similar videos")
-    groups = (group_similar(vids, args.video_distance, args.jobs, check)
-              if len(vids) > 1 else [])
+    groups = group_similar(vids, args.video_distance, args.jobs, check)
     note(f"Similar videos: {plural(len(groups), 'group')}")
     plan = [(g[0], g[1:]) for g in groups]
     found_groups(video_json(plan))
     n_groups = len(groups)
 
     if args.clips:
-        begin_step("Finding clips")
         removed = {v["path"] for _, r in plan for v in r}
         # a copy about to be removed is never searched as a clip, but a clip found
         # inside it belongs to the copy that stays (its group's keeper)
@@ -74,7 +72,7 @@ def image_select(imgs, exact_groups_found, exact_plan, args):
             == os.path.abspath(v["path"])]
     maxd = args.image_distance
     begin_step("Matching similar images")
-    groups = group_images(pool, maxd, damage_check(args)) if len(pool) > 1 else []
+    groups = group_images(pool, maxd, damage_check(args))
     note(f"Similar images: {plural(len(groups), 'group')}")
     found_groups(video_json([(g[0], g[1:]) for g in groups]))
     return [(g[0], g[1:]) for g in groups], len(groups)

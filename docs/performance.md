@@ -41,9 +41,9 @@ Rules the numpy code keeps so results match the original Python (`tools/bench.py
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Listing files             | one walk, shared by the media step and the byte-for-byte step (two walks lstat'd every file twice: a 40k-file scan 0.87 s → 0.51 s)                                                                                                                                                                                                   |
 | Reading videos and images | `ffmpeg` over one process per core; the 12 frames come from one ffmpeg that seeks once per run of frames with no keyframe between them (see below); one ffprobe per video gives the stream facts and the first 15 s of packets (the lead-in), and `--clips` reuses its length: every ffmpeg or ffprobe start costs about 80 ms of CPU |
-| Damage check              | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                                                                                                                                         |
+| Checking for damage       | only the copies about to be kept; keyframes only for h264/HEVC, 1/8-size decode without IDCT for the rest; ffmpeg killed at the first damage line; biggest files first; cached per file state                                                                                                                                         |
 | Matching similar videos   | forked processes, one per core sharing the videos; numpy runs the 12-frame test on every candidate pair of a batch of videos at once, and only pairs that pass get the full check                                                                                                                                                     |
-| Finding clips             | forked processes, one per core sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays, once per video for both clips and partial overlaps; the index is sorted band by band with numpy's radix sort                                                                                        |
+| Voting for clips          | forked processes, one per core sharing one index (not 16 copies of ~800 MB); numpy casts a clip's votes in bulk from flat arrays, once per video for both clips and partial overlaps; the index is sorted band by band with numpy's radix sort                                                                                        |
 | Clips placed by sound     | every crop window hashed from one running-sum image per frame, in numpy batches; windows ranked on numpy bits; the clip and the long video decoded at the same time (36.7 s → 8.6 s on the off-centre set)                                                                                                                            |
 | Matching similar images   | numpy finds every hash-close pair at once (each band value looked up in a table, not searched for), then grouping runs in order as before                                                                                                                                                                                             |
 | Cache loads and saves     | `marshal` instead of JSON, garbage collector off while loading (see "The fingerprint cache file"); no re-read of the file while no other scan has written it; saves every 30 s while reading, not every 50 files                                                                                                                      |
@@ -163,7 +163,7 @@ Decisions:
 | Stage                              | Original                          | Now                                               | Data                                                      |
 | ---------------------------------- | --------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
 | Matching similar videos            | 67.8 s                            | 3.6 s                                             | all 26,943 videos                                         |
-| Finding clips                      | 18.2 s                            | 1.3 s                                             | 3,000-video slice                                         |
+| Voting for clips                   | 18.2 s                            | 1.3 s                                             | 3,000-video slice                                         |
 | Matching similar images            | 11.2 s                            | 4.3 s                                             | all 51,203 images                                         |
 | One cache save                     | 17.5 s; JSON at its fastest 5.0 s | 1.3 s; 2.8 s when another scan wrote it meanwhile | 145k synthetic entries, 201 MB as JSON, 147 MB as marshal |
 | Cache load                         | 4.1 s (JSON)                      | 1.6 s                                             | the same                                                  |
@@ -173,14 +173,14 @@ Decisions:
 
 The real-cache figures above predate the matching work below, which was measured on the synthetic set (`tools/synth.py`, 16 cores, `tools/bench.py` against the code before it, same result: yes). Re-measure on a real cache when one is at hand.
 
-| Stage                                                    | Before | After  | Data                                                      |
-| -------------------------------------------------------- | ------ | ------ | --------------------------------------------------------- |
-| Matching similar videos                                  | 1.9 s  | 0.8 s  | 20,000 videos                                             |
-| Finding clips and partial overlaps                       | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes                             |
-| Finding clips and partial overlaps, 1 job                | 5.7 s  | 1.8 s  | 6,000-video slice                                         |
-| Finding clips: offsets for the exact-time check          | 57.3 s | 5.7 s  | 60 videos of 19,020 (cropped clips on: 187.6 s → 133.2 s) |
-| Finding clips with cropped clips on: the zoomed-in votes | 30.0 s | 4.0 s  | 20 videos of 19,020                                       |
-| Matching similar images                                  | 1.6 s  | 0.6 s  | 40,000 images                                             |
+| Stage                                                       | Before | After  | Data                                                      |
+| ----------------------------------------------------------- | ------ | ------ | --------------------------------------------------------- |
+| Matching similar videos                                     | 1.9 s  | 0.8 s  | 20,000 videos                                             |
+| Voting for clips and partial overlaps                       | 37.9 s | 11.3 s | 20,000 videos, 1.8M keyframes                             |
+| Voting for clips and partial overlaps, 1 job                | 5.7 s  | 1.8 s  | 6,000-video slice                                         |
+| Voting for clips: offsets for the exact-time check          | 57.3 s | 5.7 s  | 60 videos of 19,020 (cropped clips on: 187.6 s → 133.2 s) |
+| Voting for clips with cropped clips on: the zoomed-in votes | 30.0 s | 4.0 s  | 20 videos of 19,020                                       |
+| Matching similar images                                     | 1.6 s  | 0.6 s  | 40,000 images                                             |
 
 ## Cancel
 

@@ -41,6 +41,20 @@ from similar import safe_keep
 from merge import merge_groups, preview_groups
 from trashing import apply_plan
 
+def scan_steps(args, media, videos, images):
+    """The scan's steps for these options, in the order they run; each phase that can
+    take minutes is a step of its own, so the count keeps moving."""
+    clips = videos and args.clips
+    return (["Listing files"] + ["Reading videos and images"] * media
+            + ["Quick check (head + tail)", "Hashing whole files", "Comparing byte for byte"]
+            + ["Matching similar videos", "Checking kept copies for damage"] * videos
+            + ["Indexing keyframes", "Voting for clips", "Checking clips at exact times",
+               "Placing clips to the frame"] * clips
+            + ["Placing clips by their sound"] * (clips and args.cropped_clips)
+            + ["Matching similar images", "Checking kept images for damage"] * images
+            + ["Saving the plan"])
+
+
 def main():
     utf8_streams()
     ap = argparse.ArgumentParser(description=__doc__,
@@ -148,9 +162,7 @@ def main():
     video_on = bool(shutil_which("ffmpeg") and shutil_which("ffprobe"))
     media = video_on and bool(args.types & {"video", "image"})
     videos = video_on and "video" in args.types
-    plan_steps(["Listing files"] + ["Reading videos and images"] * media + ["Finding identical files"]
-               + ["Matching similar videos"] * videos + ["Finding clips"] * (videos and args.clips)
-               + ["Matching similar images"] * (video_on and "image" in args.types) + ["Saving the plan"])
+    plan_steps(scan_steps(args, media, videos, video_on and "image" in args.types))
     begin_step("Listing files")
     listing = list(walk(args.root, args))
     vids, imgs, by_bytes = [], [], set()
@@ -175,7 +187,7 @@ def main():
             return True
         return os.path.abspath(path) in by_bytes   # unreadable as video
 
-    begin_step("Finding identical files")
+    begin_step("Quick check (head + tail)")
     exact.HASHES = filecache.FileCache(fpcache.CACHE, "hashes")
     # stage 1 -- size
     by_size = defaultdict(list)
@@ -202,13 +214,15 @@ def main():
                                              lambda p, s: cached_digest(p, s, partial=True)))
             note(f"  same start and end too: {sum(len(g[1]) for g in groups)}")
 
+        begin_step("Hashing whole files")
         if groups:
             # stage 3 -- full hash
             n = sum(len(g[1]) for g in groups)
             groups = regroup(groups, counted("Hashing whole files", n,
                                              lambda p, s: cached_digest(p, s, partial=False)))
             note(f"  same content too: {sum(len(g[1]) for g in groups)}")
-
+        begin_step("Comparing byte for byte")
+        if groups:
             # stage 4 -- byte-for-byte
             step = counted("Comparing byte for byte", len(groups),
                            lambda paths, size: confirm_cached(size, paths))
