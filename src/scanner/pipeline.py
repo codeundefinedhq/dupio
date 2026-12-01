@@ -49,8 +49,8 @@ def video_select(vids, args):
             note(f"  {plural(sharper, 'more clip')} kept: better quality than the full video")
         plan += clip_groups
         if overlapping:
-            note(f"Shared footage: {plural(len(overlapping), 'pair')} of videos (both kept)")
-        # listed with nothing to remove: both copies stay unless the user picks
+            note(f"Shared footage: {plural(len(overlapping), 'group')} of videos (all kept)")
+        # listed with nothing to remove: every copy stays unless the user picks
         plan += held + overlapping
         found_groups(video_json(clip_groups + held + overlapping))
         n_groups += len(clip_groups) + len(held) + len(overlapping)

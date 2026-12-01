@@ -745,15 +745,13 @@ def find_clips(vids, maxd, tol, jobs=1, check=None, stays=None, cropped=False):
 
 
 def overlap_groups(vids, shared, removed):
-    """One group per pair sharing footage: the longer video first, the other
-    with the shared stretch in the first one's time. Both stay; nothing in a
-    pair is ever suggested for the Trash. Clips already removed are left out."""
+    """One group per chain of videos sharing footage (overlaps.chains()): the
+    longest first, every one with its place on the chain's timeline. All stay;
+    nothing in it is ever suggested for the Trash. Clips already removed are left out."""
+    pairs = [(ai, bi, off, d, mir) for ai in sorted(shared) for bi, off, d, mir, _, _ in shared[ai]
+             if ai not in removed and bi not in removed]
     groups = []
-    for ai in sorted(shared):
-        for bi, off, d, mir, a0, a1 in shared[ai]:
-            if ai in removed or bi in removed:
-                continue
-            k, o, at = (ai, bi, (a0, a1)) if vids[ai]["dur"] >= vids[bi]["dur"] else (bi, ai, (a0 + off, a1 + off))
-            groups.append((with_damage(vids[k], dist=0.0, mirrored=False, hold=True, overlap=True),
-                           [with_damage(vids[o], dist=d, mirrored=mir, shared=at)]))
+    for (k, k0, k1, _, _), *rest in overlaps.chains(pairs, [v["dur"] for v in vids]):
+        groups.append((with_damage(vids[k], dist=0.0, mirrored=False, hold=True, overlap=True, place=(k0, k1)),
+                       [with_damage(vids[o], dist=d, mirrored=mir, place=(s, e)) for o, s, e, d, mir in rest]))
     return groups

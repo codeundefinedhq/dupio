@@ -2,6 +2,7 @@
 holds the other (0-100 s and 50-150 s of one recording). Found with the clip
 search's keyframe index. See docs/scanner.md, "Partial overlaps"."""
 import bisect
+from collections import defaultdict
 
 MIN_SECONDS = 20.0    # shorter shared stretches are intros, logos, stock shots
 MIN_SHARE = 0.5       # of the shorter video: a 30 s intro of two episodes is not this
@@ -62,4 +63,37 @@ def of(ai, state, match, popcount, votes):
                for o in shifted if window(da, db, o)[1] - window(da, db, o)[0] >= MIN_SECONDS):
             continue
         out.append((bi, off, d, bool(mir), a0, a1))
+    return out
+
+
+def chains(pairs, durs):
+    """Videos linked by shared footage, through any number of others (0-60 s,
+    40-100 s and 90-150 s of one recording are one chain), each placed on one
+    timeline. pairs: [(a, b, off, dist, mirrored)], b's time = a's time + off.
+    Returns per chain [(video, start, end, dist, mirrored)], the longest video
+    first, then by start; dist and mirrored are against the video it was
+    linked through, mirrored is against the first; the earliest start is 0."""
+    links = defaultdict(list)
+    for a, b, off, d, mir in pairs:
+        links[a].append((b, -off, d, mir))      # b's time 0 sits at a's time -off
+        links[b].append((a, off, d, mir))
+    seen, out = set(), []
+    for root in sorted(links, key=lambda v: (-durs[v], v)):
+        if root in seen:
+            continue
+        # breadth first from the longest video: each one placed through the
+        # first link that reaches it, so a 3-video chain needs no direct a-c pair
+        place = {root: (0.0, 0.0, False)}
+        todo = [root]
+        seen.add(root)
+        for v in todo:
+            pos, _, flip = place[v]
+            for w, shift, d, mir in links[v]:
+                if w not in seen:
+                    seen.add(w)
+                    place[w] = (pos + shift, d, flip != mir)
+                    todo.append(w)
+        lo = min(p for p, _, _ in place.values())
+        rows = [(v, p - lo, p - lo + durs[v], d, flip) for v, (p, d, flip) in place.items()]
+        out.append([rows[0]] + sorted(rows[1:], key=lambda r: (r[1], r[0])))
     return out

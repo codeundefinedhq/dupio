@@ -48,7 +48,7 @@ if __name__ == "__main__":
                for g in call(get("group_similar"), data, 12)]
     elif stage == "clips":
         found = call(get("find_clips"), data, 12, 5.0)
-        out = [[(c["path"], [(x["path"], x["dist"], x.get("at"), x.get("shared")) for x in cl])
+        out = [[(c["path"], [(x["path"], x["dist"], x.get("at"), x.get("place")) for x in cl])
                 for c, cl in z] for z in found]
     elif stage == "images":
         out = [[(v["path"], v["dist"], v["mirrored"]) for v in g]

@@ -9,8 +9,8 @@ interface Removal {
   cropped: boolean
   sharper: boolean
   clip_at: [number, number] | null
-  /** the stretch of the first video this one also holds */
-  shared: [number, number] | null
+  /** in a group of videos sharing footage: [start, end] on its timeline, in seconds */
+  place: [number, number] | null
   sound: number | null
   /** null for a copy never checked */
   damage: string | null
@@ -30,7 +30,7 @@ interface ExactGroup {
 interface SimilarGroup {
   kind: "similar"
   media: "video" | "image"
-  /** every copy stays: a sharper clip, or (with overlap) two videos sharing footage */
+  /** every copy stays: a sharper clip, or (with overlap) videos sharing footage */
   hold: boolean
   overlap: boolean
   keep: string
@@ -38,6 +38,8 @@ interface SimilarGroup {
   keep_size: number
   keep_damage: string | null
   keep_checked: boolean
+  /** the kept video's [start, end] on the shared-footage timeline; null outside such groups */
+  keep_place: [number, number] | null
   remove: Removal[]
   reclaimable: number
 }

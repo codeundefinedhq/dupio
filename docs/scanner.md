@@ -173,12 +173,13 @@ Samples: `npm run samples` builds `samples/Damaged/` (cut and blotted MP4, AVI, 
 
 ## Partial Overlaps (`--clips`)
 
-Two videos that share a long stretch while neither holds the other: 0–60 s and 30–90 s cut from one 90 s recording. Before, neither step reported them, since they aren't the same length and neither is a clip of the other.
+Videos that share a long stretch while neither holds the other: 0–60 s and 30–90 s cut from one 90 s recording. Before, neither step reported them, since they aren't the same length and neither is a clip of the other.
 
 - **Where it lives**: `overlaps.py` (`of()`), run beside the clip search in the same forked workers. `_clip_finds()` in `clips.py` casts each video's votes once and hands the strong ones to both: voting twice made overlaps cost more than the clip search itself. `overlap_groups()` turns the pairs into groups.
 - **How**: each video's keyframes vote for (other video, time offset) pairs, as for clips. For each strong offset, the shared stretch is worked out from both lengths, and the keyframes inside it must match (`MATCH`, 80%). Each pair is found once, from its lower index.
 - **What counts**: at least 20 s shared (`MIN_SECONDS`) and at least half the shorter video (`MIN_SHARE`), so two episodes with the same 30 s intro don't qualify. Pairs where one holds the other are skipped, since the similar and clip steps report those. Footage that also fits half the stretch away is too uniform to place and is skipped, as with clips.
-- **Reported as** a keep-both group (`hold` and `overlap`): the longer video first, the other with `shared` (the stretch, in the first video's time). Nothing in it is ever suggested for the Trash or auto-ticked, and "Tick all" leaves it alone. Videos already removed as clips are left out.
+- **Chained** (`chains()`): pairs that share a video join one group, through any number of others. 0–60 s, 25–85 s and 50–110 s of one recording are one group although the first and last share only 10 s, too little to pair them directly. Each video is placed on one timeline by walking the links breadth first from the longest video and adding up the pair offsets; the earliest start is 0. A video reachable two ways is placed through the first link found: the offsets agree within the keyframe tolerance, so the other path adds nothing. `mirrored` is against the first video (flips along the path cancel out); `distance` is against the video it was linked through.
+- **Reported as** a keep-all group (`hold` and `overlap`): the longest video first, the rest by start, each with `place` (`keep_place` for the first): its [start, end] on the timeline. Nothing in it is ever suggested for the Trash or auto-ticked, and "Tick all" leaves it alone. Videos already removed as clips are left out.
 
 ## Choosing What to Keep (exact groups)
 

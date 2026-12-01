@@ -43,8 +43,8 @@ def tags(v, kept=False):
         t.append("cropped")
     if v.get("at"):
         t.append(f"clip at {clock(v['at'][0])}-{clock(v['at'][1])}")
-    if v.get("shared"):
-        t.append(f"shares {clock(v['shared'][0])}-{clock(v['shared'][1])} of the first")
+    if v.get("place"):
+        t.append(f"at {clock(v['place'][0])}-{clock(v['place'][1])} of the shared footage")
     if v.get("corr") is not None:
         t.append(f"sound match {v['corr']:.2f}" if v["corr"] >= AUDIO_MIN_CORR
                  else "different soundtrack")
@@ -78,12 +78,13 @@ def video_json(plan):
              "hold": bool(k.get("hold")), "overlap": bool(k.get("overlap")),
              "keep": k["path"], "keep_info": describe(k), "keep_size": k["size"],
              "keep_damage": k.get("damage"), "keep_checked": bool(k.get("checked")),
+             "keep_place": k.get("place"),
              "remove": [{"path": v["path"], "distance": v["dist"],
                          "mirrored": v.get("mirrored", False),
                          "cropped": bool(v.get("cropped")),
                          "sharper": bool(v.get("sharper")),
                          "clip_at": v.get("at"), "sound": v.get("corr"),
-                         "damage": v.get("damage"), "shared": v.get("shared"),
+                         "damage": v.get("damage"), "place": v.get("place"),
                          "size": v["size"], "info": describe(v)} for v in r],
              "reclaimable": sum(v["size"] for v in r)} for k, r in plan]
 
@@ -91,8 +92,8 @@ def video_json(plan):
 def video_print(plan):
     for keep, remove in plan:
         if keep.get("overlap"):
-            print("\n== two videos sharing part of their footage (both kept)")
-            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]")
+            print(f"\n== {1 + len(remove)} videos sharing part of their footage (all kept)")
+            print(f"   keep    {link(keep['path'], sys.stdout)}   [{describe(keep)}]{tags(keep)}")
             for v in remove:
                 print(f"   keep    {link(v['path'], sys.stdout)}   [{describe(v)}]{tags(v)}")
             continue

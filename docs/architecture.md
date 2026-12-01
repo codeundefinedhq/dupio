@@ -136,12 +136,13 @@ Everything that differs between systems sits in a few places:
       "kind": "similar",
       "media": "video", // or "image"
       "hold": false, // true: a keep-both group (a sharper clip, or shared footage)
-      "overlap": false, // true: two videos sharing part of their footage
+      "overlap": false, // true: videos sharing part of their footage, chained
       "keep": "/abs/x.mp4",
       "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
       "keep_size": 7182336,
       "keep_damage": null, // or why it is not proven sound
       "keep_checked": true, // false: never checked, so nothing is removed
+      "keep_place": null, // with overlap: [start, end] of the kept video on the group's timeline
       "remove": [
         {
           "path": "/abs/y.mp4",
@@ -149,7 +150,7 @@ Everything that differs between systems sits in a few places:
           "mirrored": false,
           "cropped": false, // a clip that shows less of the picture than the long video
           "sharper": false,
-          "shared": null, // or [start, end]: the stretch of the first video this one also holds
+          "place": null, // with overlap: [start, end] on the group's timeline, the earliest start 0
           "clip_at": [5.0, 20.0],
           "sound": 0.97,
           "damage": null, // known only for copies that were checked
@@ -167,7 +168,7 @@ Everything that differs between systems sits in a few places:
 ```
 
 - `info` / `keep_info` fields are separated by two spaces: video `resolution codec length size bitrate`, image `resolution format size`. The app splits on that.
-- A `hold` group keeps every file: a sharper clip with its long video, or (with `overlap`) two videos sharing footage. Nothing in it is suggested for removal.
+- A `hold` group keeps every file: a sharper clip with its long video, or (with `overlap`) videos sharing footage. Nothing in it is suggested for removal.
 - `damage` is `null` for a copy never checked: only would-be keepers are read (docs/scanner.md, "Damaged files").
 
 ## After the Trash

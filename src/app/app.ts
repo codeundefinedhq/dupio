@@ -469,9 +469,8 @@ function tile(gi: number, fi: number) {
   if (r && r.cropped) extra.push(["cropped", "Shows less of the picture than the longer video: its edges were cut off"])
   const clip = r?.clip_at
     ? `<span class="badge b-dist" title="Where this clip sits inside the longer video, in seconds">clip ${r.clip_at[0].toFixed(0)}–${r.clip_at[1].toFixed(0)}s</span>`
-    : r?.shared
-      ? `<span class="badge b-dist" title="The stretch of the first video that this one also holds, in seconds">shares ${r.shared[0].toFixed(0)}–${r.shared[1].toFixed(0)}s</span>`
-      : ""
+    : ""
+  const place = f.best ? sim?.keep_place : r?.place
   const info = g.kind === "exact" ? human(g.size) : r ? r.info : g.keep_info
   const sound = r ? r.sound : null
   const snd = sound == null ? "" : `<span class="badge ${sound < +$("thr").value ? "b-low" : "b-ok"}">sound ${sound.toFixed(2)}</span> `
@@ -492,9 +491,10 @@ function tile(gi: number, fi: number) {
   return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
     <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
       ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.hold && !sim.overlap ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}</div>${cb}${dist}</div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.hold && !sim.overlap ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}${place ? `<span class="badge b-dist" title="Where this video sits in the footage the group shares, in seconds from the earliest start">at ${place[0].toFixed(0)}–${place[1].toFixed(0)}s</span>` : ""}</div>${cb}${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
+      ${place && sim ? timeline(sim, place) : ""}
       <div class="info">${[info ? (g.kind === "exact" ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
     </div>
     <div class="acts">
@@ -652,13 +652,21 @@ function calibrate() {
   if (holding) keepAnchor()
 }
 
+// the video's stretch drawn on a bar as long as the group's shared footage
+function timeline(g: SimilarGroup, place: [number, number]) {
+  const end = Math.max(g.keep_place?.[1] ?? 0, ...g.remove.map((r) => r.place?.[1] ?? 0))
+  if (!(end > 0)) return ""
+  const pct = (s: number) => ((100 * s) / end).toFixed(1) + "%"
+  return `<div class="tl"><i style="--a:${pct(place[0])};--w:${pct(place[1] - place[0])}"></i></div>`
+}
+
 function groupHTML(gi: number, pos: number, est: Est | null) {
   const g = shown().groups[gi]
   const exact = g.kind === "exact"
   const title = exact
     ? "Identical files"
     : g.overlap
-      ? "Videos that share part of their footage · both kept"
+      ? "Videos that share part of their footage · all kept"
       : g.hold
         ? "Sharper clip of a longer video · both kept"
         : g.remove.some((r) => r.clip_at)

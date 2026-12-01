@@ -178,15 +178,38 @@ const MIGRATIONS: { needs: (report: Report) => boolean; run: (report: Report) =>
     run: (report) => similar(report).forEach((g) => g.remove.forEach((r) => (r.cropped ??= false))),
   },
   {
-    // shared footage: older scans never looked for it, so no group is a pair of that kind
-    needs: (report) => similar(report).some((g) => g.overlap == null || g.remove.some((r) => r.shared === undefined)),
+    // shared footage: older scans never looked for it, and later ones gave each
+    // second video only the stretch of the first it held; now every video has
+    // its place on one timeline, worked out here from the lengths in the info lines
+    needs: (report) => similar(report).some((g) => g.overlap == null || g.keep_place === undefined || g.remove.some((r) => r.place === undefined)),
     run: (report) =>
       similar(report).forEach((g) => {
         g.overlap ??= false
-        g.remove.forEach((r) => (r.shared ??= null))
+        g.keep_place ??= null
+        for (const r of g.remove as (Removal & { shared?: [number, number] | null })[]) {
+          r.place ??= null
+          if (g.overlap && r.shared) Object.assign(g, placeFromShared(g, r, r.shared))
+          delete r.shared
+        }
       }),
   },
 ]
+// a length in an info line ("640x360  h264  1:00  6.2 MiB  0.9 Mb/s"), in seconds
+const lengthOf = (info: string) => {
+  const t = info.split(/\s{2,}/).find((x) => /^\d+(:\d\d)+$/.test(x))
+  return t ? t.split(":").reduce((s, x) => s * 60 + +x, 0) : null
+}
+// an old pair: the second video either starts inside the first (shared from a
+// point after 0) or ends inside it; the earliest start becomes 0
+function placeFromShared(g: SimilarGroup, r: Removal, shared: [number, number]) {
+  const dk = lengthOf(g.keep_info),
+    dr = lengthOf(r.info)
+  if (dk == null || dr == null) return {}
+  const at = shared[0] > 0.5 ? shared[0] : shared[1] - dr,
+    lo = Math.min(0, at)
+  r.place = [at - lo, at - lo + dr]
+  return { keep_place: [-lo, dk - lo] }
+}
 const pending = (report: Report) => MIGRATIONS.filter((m) => m.needs(report))
 function writeJson(file: string, data: unknown) {
   const tmp = file + ".tmp" // renamed into place: never a half-written file
