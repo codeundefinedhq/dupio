@@ -572,10 +572,12 @@ function render(retick: boolean) {
     name: (g) => [rel(keepOf(g)[0]).toLowerCase(), 0],
   }
   const keys = order.map((gi) => sorts[by](groups[gi]))
+  // groups with fewer than two copies left have nothing to clean up: last, whatever the sort
+  const off = order.map(groupOff)
   order.sort((a, b) => {
     const ka = keys[a],
       kb = keys[b]
-    return ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1]
+    return +off[a] - +off[b] || (ka[0] < kb[0] ? -1 : ka[0] > kb[0] ? 1 : ka[1] - kb[1])
   })
   // every group is in the page at once, so the scrollbar is the real length;
   // content-visibility skips laying out groups off screen, and each one's

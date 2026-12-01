@@ -109,6 +109,11 @@ async function drive() {
   g2.remove.forEach((r: { path?: string } | string) => (s2.ticks[typeof r === "string" ? r : (r.path ?? "")] = true))
   await reload(`(()=>{const r=${JSON.stringify(s2)}; applySettings(r.ui); missing=new Set(${JSON.stringify(keeper)}); show(r, "")})()`)
   await step("loaded, keeper of group 2 missing", "")
+  // a group with fewer than two copies left goes last in every sort
+  await step(
+    "every sort puts the group with one copy left last",
+    `["name", "biggest", "count", "bytes", "conf"].map((s) => { document.querySelector('#sortseg [data-s="' + s + '"]').click(); return s + ":" + [...document.querySelectorAll("#out .g")].map((g) => g.dataset.g + (g.classList.contains("off") ? "off" : "")).join(",") }).join(" ")`,
+  )
   const bad = structuredClone(saved)
   bad.folds = { all: "yes", flip: [99, -1, "x", 1.5] }
   await reload(`(()=>{const r=${JSON.stringify(bad)}; applySettings(r.ui); missing=new Set(); show(r, "")})()`)
