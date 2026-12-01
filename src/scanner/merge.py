@@ -10,6 +10,8 @@ import subprocess
 
 import numpy as np
 
+import filecache
+import fpcache
 import verify
 from media import MATCH, bars, signature, timed_frames
 from plan import load_pair, save_pair
@@ -176,11 +178,24 @@ def segments(parts, durs, align, rank=None):
     return [tuple(x) for x in out], pos
 
 
-def _aligner(paths, mirrored):
+def _cached_hashed(cache, path, span):
+    """_hashed(), kept in framehashes.marshal per file state and span: a merge tried
+    again (cancelled, or its encode failed) reads no join's frames twice."""
+    st, field = filecache.state(path), f"span|{span[0]:.3f}|{span[1]:.3f}"
+    hit = cache.get(path, field, st)
+    if hit is not filecache.MISSING:
+        return np.array(hit[0], float), np.array(hit[1], np.uint64).reshape(-1, 2)
+    t, h = _hashed(path, span)
+    if len(t):          # nothing read (ffmpeg failed) is read again next time
+        cache.put(path, field, [t.tolist(), h.tolist()], st)
+    return t, h
+
+
+def _aligner(paths, mirrored, cache):
     def align(i, j, cut, rough):
-        ta, ha = _hashed(paths[i], (max(0.0, cut - ALIGN_SPAN), 2 * ALIGN_SPAN))
+        ta, ha = _cached_hashed(cache, paths[i], (max(0.0, cut - ALIGN_SPAN), 2 * ALIGN_SPAN))
         lo = max(0.0, cut - rough - ALIGN_SPAN - ALIGN_TOL)
-        tb, hb = _hashed(paths[j], (lo, 2 * (ALIGN_SPAN + ALIGN_TOL)))
+        tb, hb = _cached_hashed(cache, paths[j], (lo, 2 * (ALIGN_SPAN + ALIGN_TOL)))
         return best_offset(ta, ha, tb, hb, rough, mirrored[i] != mirrored[j])
     return align
 
@@ -366,7 +381,11 @@ def _refuse_damaged(paths, damaged, segs):
 def merge_group(g, pg, phase):
     """Merge one overlap group; returns (merged report group, plan group)."""
     paths, info, mirrored, places, damaged, rank = _parts(g, pg)
-    segs, pos = segments(places, [i["dur"] for i in info], _aligner(paths, mirrored), rank)
+    cache = filecache.FileCache(fpcache.CACHE, "framehashes")
+    try:
+        segs, pos = segments(places, [i["dur"] for i in info], _aligner(paths, mirrored, cache), rank)
+    finally:
+        cache.save()
     _refuse_damaged(paths, damaged, segs)
     total = sum(b - a for _, a, b in segs)
     codec = "hevc" if colour(info, segs) else "h264"

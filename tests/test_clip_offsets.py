@@ -201,3 +201,60 @@ class JudgeByVideo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameHashCache(unittest.TestCase):
+    """Each exact-time frame was decoded again on every scan that needed it: after a
+    Cancel, after a clip changed, or for a new clip asking the same times."""
+
+    def run_decode(self, root, want, gave):
+        asked, got = [], {}
+
+        def decode(path, runs, threads=1):
+            asked.extend(t for r in runs for t in r)
+            return {t: gave(t) for r in runs for t in r}
+
+        def trios(b, frames, margins):
+            return {m: [None if None in f else [[7, 8]] * 3 for f in frames] for m in margins}
+        with mock.patch.object(clips.fpcache, "CACHE", os.path.join(root, "videos.marshal")), \
+                mock.patch.object(clips.exactframes, "seek_runs", lambda p, ts: [[t] for t in ts]), \
+                mock.patch.object(clips.exactframes, "frames_by_runs", decode), \
+                mock.patch.object(clips, "_hash_trios", trios), \
+                mock.patch.object(clips, "progress", lambda *a: None):
+            clips._decode_each("test", want, 2, lambda b, h: got.update({b: h}))
+        return asked, got
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        root = self.dir.name
+        paths = [os.path.join(root, n) for n in ("a.mp4", "b.mp4")]
+        for p in paths:
+            with open(p, "wb") as f:
+                f.write(b"x")
+        clips._CLIPS = clips.clip_index([{"kf": [], "dur": 9.0}, {"kf": [], "dur": 60.0}], False) + (12, 5.0)
+        clips._CLIP_FILES = (paths, [(0, 0, 0, 0), (4, 4, 0, 0)])
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_a_cached_frame_is_not_decoded_again(self):
+        whole = lambda t: [b"p"] * 3  # noqa: E731
+        asked, got = self.run_decode(self.dir.name, {1: {3.0, 4.5}}, whole)
+        self.assertEqual(sorted(asked), [3.0, 4.5])
+        again, got2 = self.run_decode(self.dir.name, {1: {3.0, 4.5, 9.0}}, whole)
+        self.assertEqual(again, [9.0])
+        self.assertEqual(got2[1][0][3.0], got[1][0][3.0])
+
+    def test_a_frame_ffmpeg_failed_to_give_is_decoded_again(self):
+        """A failed decode cached as blank would never match again."""
+        self.run_decode(self.dir.name, {1: {3.0}}, lambda t: [b"p", None, b"p"])
+        again, _ = self.run_decode(self.dir.name, {1: {3.0}}, lambda t: [b"p"] * 3)
+        self.assertEqual(again, [3.0])
+
+    def test_new_black_bars_are_not_served_old_hashes(self):
+        whole = lambda t: [b"p"] * 3  # noqa: E731
+        self.run_decode(self.dir.name, {1: {3.0}}, whole)
+        clips._CLIP_FILES = (clips._CLIP_FILES[0], [(0, 0, 0, 0), (0, 0, 6, 6)])
+        again, _ = self.run_decode(self.dir.name, {1: {3.0}}, whole)
+        self.assertEqual(again, [3.0])

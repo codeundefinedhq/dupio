@@ -199,17 +199,50 @@ def _each(phase, fn, items, jobs, path_of):
         ex.shutdown(wait=False, cancel_futures=True)
 
 
+def _frame_fields(b, t, margins):
+    """framehashes.marshal fields of video b's frames at time t, one per margin: the
+    crop itself, not the margin, so new black bars never reuse old hashes."""
+    return [f"{t:.3f}|{','.join(map(str, picturehash.inset(_CLIP_FILES[1][b], m, GRID)))}" for m in margins]
+
+
 def _decode_each(phase, want, jobs, finish):
-    """Decodes every long video b at the times in want[b], longest video first, in
-    parts over `jobs` threads, and calls finish(b, {time: trio}) once b is done."""
+    """Hashes every long video b's frames at the times in want[b] for every margin and
+    calls finish(b, {margin: {time: trio's hashes}}) once b is done. Times cached in
+    framehashes.marshal are not decoded; the rest go longest video first, in parts
+    over `jobs` threads, each part cached as it ends (a Cancel keeps it)."""
     paths, durs = _CLIP_FILES[0], _CLIPS[2]
-    items, left, frames = [], {}, defaultdict(dict)
+    margins = list(_margins())
+    cache = filecache.FileCache(fpcache.CACHE, "framehashes")
+    items, left, hashed, sts, ready = [], {}, {}, {}, []
     for b in sorted(want, key=lambda b: (-durs[b], b)):
-        runs = exactframes.seek_runs(paths[b], want[b])
+        sts[b] = filecache.state(paths[b])
+        hashed[b] = {m: {} for m in margins}
+        todo = []
+        for t in sorted(want[b]):
+            hits = [cache.get(paths[b], f, sts[b]) for f in _frame_fields(b, t, margins)]
+            if any(h is filecache.MISSING for h in hits):
+                todo.append(t)
+            else:
+                for m, h in zip(margins, hits):
+                    hashed[b][m][t] = h
+        if not todo:
+            ready.append(b)
+            continue
+        runs = exactframes.seek_runs(paths[b], todo)
         parts = [runs[i:i + exactframes.RUNS_PER_FFMPEG] for i in range(0, len(runs), exactframes.RUNS_PER_FFMPEG)]
         left[b] = len(parts)
         items += [(b, part) for part in parts]
     lock, running = threading.Lock(), [0]
+
+    def keep(b, got):
+        at = list(got)
+        by_m = _hash_trios(b, [got[t] for t in at], margins)
+        for k, t in enumerate(at):
+            # a frame ffmpeg failed to give is decoded again next scan, never cached as blank
+            if all(px is not None for px in got[t]):
+                for m, f in zip(margins, _frame_fields(b, t, margins)):
+                    cache.put(paths[b], f, by_m[m][k], sts[b])
+        return {m: dict(zip(at, by_m[m])) for m in margins}
 
     def one(item):
         b, part = item
@@ -219,18 +252,24 @@ def _decode_each(phase, want, jobs, finish):
             # bytes, and a 720p check runs 3.7x faster on 8 of them
             threads = max(1, jobs // running[0])
         try:
-            got = exactframes.frames_by_runs(paths[b], part, threads)
+            got = keep(b, exactframes.frames_by_runs(paths[b], part, threads))
         finally:
             with lock:
                 running[0] -= 1
         with lock:
-            frames[b].update(got)
+            for m in margins:
+                hashed[b][m].update(got[m])
             left[b] -= 1
-            done = frames.pop(b) if not left[b] else None
+            done = hashed.pop(b) if not left[b] else None
         if done is not None:
             finish(b, done)
-    for _ in _each(phase, one, items, jobs, lambda item: paths[item[0]]):
-        pass
+    try:
+        for b in ready:
+            finish(b, hashed.pop(b))
+        for _ in _each(phase, one, items, jobs, lambda item: paths[item[0]]):
+            pass
+    finally:
+        cache.save()
 
 
 def _judge(tasks, phases, jobs, record):
@@ -250,11 +289,7 @@ def _judge(tasks, phases, jobs, record):
             of_b[t[1]].append(t)
             want[t[1]].update(k + t[2] for k, _ in (keys[:cut] if stage == 0 else keys[cut:]))
 
-        def finish(b, frames, stage=stage):
-            # each frame hashed once for every check of b: copies of a clip share its times
-            at = list(frames)
-            by_m = _hash_trios(b, [frames[x] for x in at], list(_margins()))
-            hashed = {m: dict(zip(at, hs)) for m, hs in by_m.items()}
+        def finish(b, hashed, stage=stage):
             for t in of_b[b]:
                 (keys, need, cut), ds = live[t]
                 part = keys[:cut] if stage == 0 else keys[cut:]

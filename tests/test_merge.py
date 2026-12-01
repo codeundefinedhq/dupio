@@ -252,5 +252,50 @@ class BestOffset(unittest.TestCase):
         self.assertEqual(merge.best_offset(ta, ha, tb, mirror, 0.0, True), 0.0)
 
 
+
+class JoinFrameCache(unittest.TestCase):
+    def test_a_join_read_once_is_not_read_again(self):
+        """A merge tried again (cancelled, a failed encode) decoded every join's frames again."""
+        import tempfile
+        import filecache
+        with tempfile.TemporaryDirectory() as root:
+            video = os.path.join(root, "a.mp4")
+            with open(video, "wb") as f:
+                f.write(b"x")
+            reads = []
+
+            def hashed(path, span):
+                reads.append(span)
+                return np.array([1.0, 1.04]), np.array([[5, 6], [7, 2**63 + 1]], np.uint64)
+            with mock.patch.object(merge, "_hashed", hashed):
+                cache = filecache.FileCache(os.path.join(root, "videos.marshal"), "framehashes")
+                merge._cached_hashed(cache, video, (1.0, 6.0))
+                cache.save()
+                again = filecache.FileCache(os.path.join(root, "videos.marshal"), "framehashes")
+                t, h = merge._cached_hashed(again, video, (1.0, 6.0))
+            self.assertEqual(reads, [(1.0, 6.0)])
+            self.assertEqual(t.tolist(), [1.0, 1.04])
+            self.assertEqual(h.tolist(), [[5, 6], [7, 2**63 + 1]])
+
+    def test_nothing_read_is_read_again(self):
+        """A failed ffmpeg run cached as "no frames" would fail that join for good."""
+        import tempfile
+        import filecache
+        with tempfile.TemporaryDirectory() as root:
+            video = os.path.join(root, "a.mp4")
+            with open(video, "wb") as f:
+                f.write(b"x")
+            reads = []
+
+            def hashed(path, span):
+                reads.append(span)
+                return np.array([]), np.zeros((0, 2), np.uint64)
+            with mock.patch.object(merge, "_hashed", hashed):
+                cache = filecache.FileCache(os.path.join(root, "videos.marshal"), "framehashes")
+                merge._cached_hashed(cache, video, (1.0, 6.0))
+                merge._cached_hashed(cache, video, (1.0, 6.0))
+            self.assertEqual(len(reads), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
