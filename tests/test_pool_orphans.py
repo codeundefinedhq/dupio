@@ -13,12 +13,16 @@ import multiprocessing, os, sys, time
 sys.path.insert(0, sys.argv[1])
 from concurrent.futures import ProcessPoolExecutor
 import runtime
+def init(b):
+    global BARRIER
+    BARRIER = b
+    runtime._worker_init()
 def pid(_):
-    time.sleep(0.3)             # every worker gets one job, so all 3 start
-    return os.getpid()
+    BARRIER.wait(30)            # each job waits for the other two: 3 workers, one job each
+    return os.getpid()          # (a sleep let one slow-to-spawn worker run two, on CI)
 if __name__ == "__main__":
-    pool = ProcessPoolExecutor(3, initializer=runtime._worker_init,
-                               mp_context=multiprocessing.get_context(sys.argv[2]))
+    ctx = multiprocessing.get_context(sys.argv[2])
+    pool = ProcessPoolExecutor(3, initializer=init, initargs=(ctx.Barrier(3),), mp_context=ctx)
     print(" ".join(map(str, sorted(set(pool.map(pid, range(3)))))), flush=True)
     time.sleep(60)
 """
