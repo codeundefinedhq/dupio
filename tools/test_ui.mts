@@ -172,7 +172,11 @@ async function drive() {
   let want = fs.readFileSync(EXPECTED, "utf8").trimEnd().split("\n")
   // the expected file holds the macOS words and the sizes this ffmpeg writes: CI
   // machines encode other bytes, so there sizes are not compared
-  const same = (l: string) => l.replace(/Recycle Bin/g, "Trash").replace(process.env.CI ? /\d+(\.\d+)? ([KMG]i?B|B)\b/g : /(?!)/g, "N")
+  const same = (l: string) =>
+    l
+      .replace(/Recycle Bin/g, "Trash")
+      .replace(/Open(Explorer|Files)(?=Copy)/g, "OpenFinder")
+      .replace(process.env.CI ? /\d+(\.\d+)? ([KMG]i?B|B)\b/g : /(?!)/g, "N")
   want = want.map(same)
   got = got.map(same)
   const bad: string[] = []
