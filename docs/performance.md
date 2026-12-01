@@ -91,7 +91,10 @@ A pass that stays slow after caching and the speed work above is an option the u
 
 ## Caches
 
-Every step that reads file contents or runs ffmpeg is cached, so a second scan of an unchanged folder reads almost nothing. Per-file results are dropped the moment the file changes.
+Two rules:
+
+- **Cache as much as possible.** Every step that reads file contents or runs ffmpeg is cached, down to single decoded frames, so a second scan of an unchanged folder reads almost nothing, and a step that was cancelled, failed, or asks again for something already read gets it from the cache. Per-file results are dropped the moment the file changes. What stays uncached is listed below, with why.
+- **Clean per file once a group is done.** When the Trash step leaves a group with a single copy, every per-file cache forgets the trashed files and every answer another file holds about them (a clip check on the kept copy names the video it was checked against). The copy left keeps its own results, which the next scan reuses. A new per-file cache is added to `PER_FILE_CACHES` in `aftertrash.py` (docs/architecture.md, "After the Trash").
 
 | Step                                               | Cache                                        | Key                                                                                                                                    | Measured                                                                                                                             |
 | -------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

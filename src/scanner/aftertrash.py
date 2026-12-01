@@ -15,7 +15,8 @@ PER_FILE_CACHES = ("hashes", "verified", "clipchecks", "soundchecks", "framehash
 
 
 def forget_cached(gone):
-    """Drop the trashed files, and only them, from every per-file cache."""
+    """Drop the trashed files from every per-file cache, with what other files' entries
+    say about them; the files left keep their own results for the next scan."""
     if not gone:
         return
     if os.path.exists(fpcache.CACHE):

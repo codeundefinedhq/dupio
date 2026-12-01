@@ -92,6 +92,23 @@ class AfterTrash(unittest.TestCase):
             self.assertIs(c.get(a, "f", filecache.state(a)), filecache.MISSING, name)
             self.assertEqual(c.get(b, "f", filecache.state(b)), 1, name)
 
+    def test_forgets_what_the_copy_left_says_about_the_trashed_ones(self):
+        """A clip check on the kept copy, naming a trashed video, stayed in the cache for good."""
+        a, b = os.path.join(self.dir, "a"), os.path.join(self.dir, "b")
+        for p in (a, b):
+            open(p, "w").close()
+        c = filecache.FileCache(fpcache.CACHE, "clipchecks")
+        c.put(b, f"{a}|[1]|3.00|0|1", [2.0, 0], filecache.state(b))
+        c.put(b, f"at|{a}|[1]|3.00|0", 3.04, filecache.state(b))
+        c.put(b, f"{b}x|[1]|3.00|0|1", [1.0, 0], filecache.state(b))
+        c.save()
+        aftertrash.forget_cached([a])
+        c = filecache.FileCache(fpcache.CACHE, "clipchecks")
+        st = filecache.state(b)
+        self.assertIs(c.get(b, f"{a}|[1]|3.00|0|1", st), filecache.MISSING)
+        self.assertIs(c.get(b, f"at|{a}|[1]|3.00|0", st), filecache.MISSING)
+        self.assertEqual(c.get(b, f"{b}x|[1]|3.00|0|1", st), [1.0, 0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -162,11 +162,21 @@ CACHE_EVERY seconds: a SIGKILL (the app's 15 s Cancel fallback) lost hours of cl
                 self.dirty.add(p)
 
     def forget(self, paths):
+        """Drops these files, and every other file's answers about them (a clip check's
+        field names its long video): a group trashed down to one copy leaves nothing."""
+        gone = set(paths)
         with self.lock:
             es = self._entries()
-            for p in paths:
+            for p in gone:
                 es.pop(p, None)
                 self.dirty.add(p)
+            for p, e in es.items():
+                if isinstance(e, dict):
+                    dead = [f for f in e if f != "state" and not gone.isdisjoint(f.split("|"))]
+                    for f in dead:
+                        del e[f]
+                    if dead:
+                        self.dirty.add(p)
 
     def save(self):
         with self.lock:
