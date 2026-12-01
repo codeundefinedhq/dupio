@@ -724,12 +724,15 @@ function saveChoices() {
   clearTimeout(saveT)
   saveT = setTimeout(() => {
     if (!report || incomplete) return // not saved results: nothing to save into
-    const ticked: Record<string, boolean> = {}
-    const view: UiSettings = {}
-    eachFile((g, gi, fi, f) => (ticked[f.path] = !!ticks.get(key(gi, fi))))
-    VIEW.forEach((id) => (view[id] = $(id).value))
-    api.saveChoices({ ticks: ticked, view, folds: { all: foldAll, flip: [...folds] } })
+    api.saveChoices(currentChoices())
   }, 400)
+}
+function currentChoices(): Choices {
+  const ticked: Record<string, boolean> = {}
+  const view: UiSettings = {}
+  eachFile((g, gi, fi, f) => (ticked[f.path] = !!ticks.get(key(gi, fi))))
+  VIEW.forEach((id) => (view[id] = $(id).value))
+  return { ticks: ticked, view, folds: { all: foldAll, flip: [...folds] } }
 }
 function restoreTicks(saved: Record<string, boolean>) {
   eachFile((g, gi, fi, f) => {
@@ -1085,8 +1088,20 @@ $("del").onclick = async () => {
     return
   setBusy(true)
   $("del").disabled = true
+  // the ticks of files that stay come back from the saved report: save them now
+  clearTimeout(saveT)
+  await api.saveChoices(currentChoices())
   const res = await api.del(choice)
   setBusy(false)
+  if ("report" in res && res.report) {
+    missing = new Set(res.missing || [])
+    const left = res.report.groups.length
+    show(left ? res.report : null, "")
+    toast(
+      `Moved to the ${TRASH}. ${left ? `${left} group${left === 1 ? "" : "s"} still ${left === 1 ? "has" : "have"} duplicates.` : "No duplicates left."}`,
+    )
+    return
+  }
   report = null
   ticks = new Map()
   $("out").innerHTML = ""

@@ -12,6 +12,7 @@ The brand logo sits at the left of the toolbar, before the folder box (`assets/l
 - **Ticks live in `ticks` (a Map keyed `gi:fi`), not in the checkboxes**: the DOM is redrawn on every re-sort, zoom release and Collapse/Expand all. Ticked = goes to the Trash.
 - File `fi` of a group: the kept copy (or copies) first, then `remove[]` (`fileOf()`).
 - **What you chose is saved** into the report shortly after each change (`saveChoices`) and restored on _Load saved results_: every file's tick, which groups are folded, and the view settings (Sort, Auto-tick match, the sound threshold). The scan options stay as the scan was run. A group you ticked whole comes back whole; if instead the copy you kept went missing since, that group is picked again (keeping one copy), so a deletion elsewhere never turns into trashing every copy.
+- **After Move to Trash** the results stay: the trashed files leave their groups, and a group with no duplicate left goes; the rest keep their ticks and folds (docs/architecture.md, "After the Trash"). The choices are saved at once before the Trash step, not after the usual 400 ms, so the ticks that come back are the ones on screen. When the scanner could not update the saved results, the list clears and asks for a rescan.
 
 ## Auto-tick (`sure()`, `autoGroup()`)
 

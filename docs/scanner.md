@@ -201,7 +201,7 @@ The options are the app's, one for one (_Options_ in the app → flag):
 | `--deep-damage-check`                                  | off                  | Check every frame for damage | decode every frame of each copy about to be kept, not only H.264/HEVC keyframes          |
 | `--all`                                                | off                  | Include hidden files         | include dotfiles, `.git`, `node_modules`                                                 |
 | `--text`                                               |                      |                              | readable text instead of JSON                                                            |
-| `--delete PLAN`                                        |                      | Move to Trash                | apply a saved plan: re-verify, then Trash                                                |
+| `--delete PLAN`                                        |                      | Move to Trash                | apply a saved plan: re-verify, Trash, take the trashed files out of the saved results    |
 
 Fingerprints are cached in `~/.cache/dedupe` (or the folder of `$DEDUPE_CACHE`); damage verdicts in `verified.marshal` beside them.
 

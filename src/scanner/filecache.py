@@ -161,6 +161,13 @@ CACHE_EVERY seconds: a SIGKILL (the app's 15 s Cancel fallback) lost hours of cl
                 del es[p]
                 self.dirty.add(p)
 
+    def forget(self, paths):
+        with self.lock:
+            es = self._entries()
+            for p in paths:
+                es.pop(p, None)
+                self.dirty.add(p)
+
     def save(self):
         with self.lock:
             if not self.dirty:

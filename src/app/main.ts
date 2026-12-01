@@ -194,6 +194,16 @@ function writeJson(file: string, data: unknown) {
   fs.renameSync(tmp, file)
 }
 
+// files deleted or moved since the scan: their groups are shown but disabled
+function missingFiles(root: string, report: Report) {
+  const paths = new Set<string>()
+  for (const g of report.groups) {
+    for (const p of [g.keep].flat()) paths.add(p)
+    for (const r of g.remove) paths.add(typeof r === "string" ? r : r.path)
+  }
+  return [...paths].filter((p) => !fs.existsSync(path.resolve(root, p)))
+}
+
 ipcMain.handle("saved", async (_e, root: string) => {
   const rp = path.join(root, "dedupe-report.json"),
     pp = path.join(root, PLAN_FILE)
@@ -242,15 +252,8 @@ ipcMain.handle("saved", async (_e, root: string) => {
       todo.forEach((m) => m.run(report))
       writeJson(rp, report)
     }
-    // files deleted or moved since the scan: their groups are shown but disabled
-    const paths = new Set<string>()
-    for (const g of report.groups) {
-      for (const p of [g.keep].flat()) paths.add(p)
-      for (const r of g.remove) paths.add(typeof r === "string" ? r : r.path)
-    }
-    const missing = [...paths].filter((p) => !fs.existsSync(path.resolve(root, p)))
     scanned = { root, report }
-    return { report, missing }
+    return { report, missing: missingFiles(root, report) }
   } catch (e) {
     return { error: "cannot read saved results: " + (e as Error).message }
   }
@@ -407,8 +410,20 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
   if (ed.stdout.trim() === "0") return { error: "nothing ticked" }
 
   const r = await run(["--delete", planPath], log)
-  scanned = null // files moved: the report is stale
-  return r.code ? { error: r.last || "delete exited " + r.code } : { ok: true }
+  const root = scanned.root
+  scanned = null
+  if (r.code) return { error: r.last || "delete exited " + r.code }
+  // the scanner took the trashed files out of the saved report and plan; when it
+  // could not, the results on screen are stale and the app asks for a rescan
+  try {
+    if (!JSON.parse(r.out).results_updated) return { ok: true }
+    const report: Report = JSON.parse(fs.readFileSync(path.join(root, "dedupe-report.json"), "utf8"))
+    scanned = { root, report }
+    return { ok: true, report, missing: missingFiles(root, report) }
+  } catch (e) {
+    log("cannot read the updated results: " + (e as Error).message)
+    return { ok: true }
+  }
 })
 
 app.whenReady().then(() => {

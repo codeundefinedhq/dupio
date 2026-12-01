@@ -106,7 +106,9 @@ def main():
     if args.delete is not None:     # the Trash step: no scan
         if not os.path.isfile(args.delete):
             sys.exit(f"no such plan file: {args.delete}")
-        apply_plan(args.delete)
+        updated = apply_plan(args.delete)
+        if args.json:
+            print(json.dumps({"results_updated": updated}))
         return
 
     if not os.path.isdir(args.root):

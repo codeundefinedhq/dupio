@@ -19,6 +19,7 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 | Sharper clips kept and listed as their own group                                                                                        | ✅     |
 | Keeper choice: quality, junk names, the same-folder naming rule (family words count)                                                    | ✅     |
 | Saved plan, re-verified before the Trash (`--delete`)                                                                                   | ✅     |
+| Results kept after the Trash: trashed files and groups left without a duplicate removed, caches forget only the trashed files           | ✅     |
 | Fingerprint cache (`~/.cache/dedupe`)                                                                                                   | ✅     |
 | Damaged copies never kept while a sound copy exists; Damaged badge in the app                                                           | ✅     |
 | .ts recordings joined mid-stream match their stream copies and re-encodes                                                               | ✅     |

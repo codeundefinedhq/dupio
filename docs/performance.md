@@ -118,7 +118,7 @@ Not cached, and why:
 - **Listing the folders**: it is what finds new and changed files.
 - **Whole-library results across a change** (the clip vote, video and image matching): one added, changed or removed file, or a changed setting, runs the step again over everything. The grouping that uses the results (`lead()`) always runs: it asks the damage check, which has its own cache.
 - **The clip vote across a change**: a video's result depends on every other video (a hash bucket shared by more than `BUCKET_CAP` keyframes is ignored, and which ones are depends on the whole library), so one added or changed video votes everything again. Reusing per-video results across a change could miss clips or find wrong ones.
-- **The Trash step's re-verify** (`--delete`): it always re-reads every file. A similar group's kept file is also looked up in the damage cache: a hit costs nothing; a miss (the file changed, or the cache was cleared) reads every frame of it, about 30x a keyframe read. A cache there could let a changed file be trashed, which breaks rule 2.
+- **The Trash step's re-verify** (`--delete`): it always re-reads every file. A similar group's kept file is also looked up in the damage cache: a hit costs nothing; a miss (the file changed, or the cache was cleared) reads every frame of it, about 30x a keyframe read. A cache there could let a changed file be trashed, which breaks rule 2. Afterwards it drops the trashed files, and only them, from every per-file cache (docs/architecture.md, "After the Trash").
 
 ctime is in the key because it moves on every write and no tool can set it back. A file edited in place with its mtime restored (`touch -r`) is still read again; this was tested.
 

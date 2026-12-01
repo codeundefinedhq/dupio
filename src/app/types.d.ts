@@ -95,8 +95,9 @@ interface Api {
   pick(): Promise<string | null>
   scan(root: string, flags: string[], settings: UiSettings): Promise<ScanResult>
   cancel(): Promise<void>
-  /** every group's final split, by group number (edit_plan.py applies it to the plan) */
-  del(choice: Record<number, Split>): Promise<{ ok: true } | { error: string }>
+  /** every group's final split, by group number (edit_plan.py applies it to the plan);
+   * `report`: the results without the trashed files, absent when they need a rescan */
+  del(choice: Record<number, Split>): Promise<{ ok: true; report?: Report; missing?: string[] } | { error: string }>
   reveal(p: string): Promise<void>
   saveChoices(c: Choices): Promise<void>
   saved(root: string): Promise<SavedResult>

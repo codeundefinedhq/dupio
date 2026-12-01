@@ -4,10 +4,10 @@ import json
 import os
 import sys
 
+from aftertrash import drop_trashed, forget_cached
 import fpcache
 import verify
 from exact import digest
-from fpcache import save_cache
 from media import IMAGE_EXT, signature
 from plan import READABLE_PLANS
 from recycle import trash
@@ -16,7 +16,7 @@ from runtime import human, note, plural, warn
 def apply_plan(path):
     """Carry out a saved plan. Every file is re-verified against the hash recorded
     at scan time; anything that changed, moved or vanished is skipped, not guessed.
-    """
+    True when the saved results beside the plan are still current (aftertrash.py)."""
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
@@ -101,11 +101,10 @@ def apply_plan(path):
             freed_of[p] = size
 
     trashed = trash(doomed)
-    # a trashed file's fingerprint is no longer needed; files still on disk
-    # (skipped or failed) keep theirs
-    gone = [os.path.abspath(p) for p in trashed if not os.path.exists(p)]
-    if gone and os.path.exists(fpcache.CACHE):
-        save_cache({}, (), gone)
+    # files still on disk (skipped or failed) keep their cache entries and results
+    gone = sorted({os.path.abspath(p) for p in trashed if not os.path.exists(p)})
+    forget_cached(gone)
+    updated = drop_trashed(path, set(gone))
     freed = sum(freed_of[p] for p in trashed)
     skipped += len(doomed) - len(trashed)
     note(f"Moved {plural(len(trashed), 'file')} to the Trash, freed {human(freed)}")
@@ -113,3 +112,4 @@ def apply_plan(path):
         note(f"Already gone: {missing}")
     if skipped:
         warn(f"{plural(skipped, 'file')} skipped (changed, unreadable, or unverified)")
+    return updated

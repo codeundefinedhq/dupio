@@ -19,6 +19,7 @@ src/scanner/present.py      # showing groups: text lines, links, tags, the JSON 
 src/scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
 src/scanner/plan.py         # dedupe-plan.json and dedupe-report.json
 src/scanner/trashing.py     # the Trash step: re-verify every file, then hand it to recycle.py
+src/scanner/aftertrash.py   # after the Trash: forget trashed files in the caches, take them out of the report and plan
 src/scanner/recycle.py      # moving files to the system Trash or Recycle Bin
 src/scanner/platforms.py    # file locks, low priority and console encoding per system
 src/scanner/edit_plan.py    # writes the app's ticks into dedupe-plan.json before --delete
@@ -168,6 +169,28 @@ Everything that differs between systems sits in a few places:
 - `info` / `keep_info` fields are separated by two spaces: video `resolution codec length size bitrate`, image `resolution format size`. The app splits on that.
 - A `hold` group keeps every file: a sharper clip with its long video, or (with `overlap`) two videos sharing footage. Nothing in it is suggested for removal.
 - `damage` is `null` for a copy never checked: only would-be keepers are read (docs/scanner.md, "Damaged files").
+
+## After the Trash
+
+The results stay on screen; only what was trashed leaves them. `trashing.apply_plan()` hands the files it actually moved (those no longer on disk) to `aftertrash.py`:
+
+- `forget_cached()` drops those paths, and only those, from `videos.marshal` and every per-file cache (`PER_FILE_CACHES`: hashes, verified, clipchecks, soundchecks). Files skipped or still on disk keep their entries. The whole-library caches (`scancache.py`) are left alone: their key covers every input, so a rescan runs those steps again anyway.
+- `drop_trashed()` takes the paths out of `dedupe-plan.json` and `dedupe-report.json` group for group: a group left with fewer than two files goes, and so does a similar group whose lead file (`keep`) went, since the others were measured against it rather than against each other. An exact group that lost its keeper keeps its first remaining copy. Saved ticks of trashed files go; saved folds are renumbered. Both files are written in full before either is swapped in.
+- `--delete` prints `{"results_updated": true|false}`. `false` (no report beside the plan, unreadable, or not matching the plan group for group) changes neither file: the app clears the results and asks for a rescan, as before. `true`: `main.ts` reads the report back and the app shows it with the saved ticks and folds.
+
+```mermaid
+sequenceDiagram
+  participant A as app.ts
+  participant M as main.ts
+  participant P as dedupe.py --delete
+  A->>M: saveChoices (now, not debounced), then del(choice)
+  M->>P: edit_plan.py, then --delete PLAN
+  P->>P: re-verify, trash, forget_cached, drop_trashed
+  P-->>M: {"results_updated": true}
+  M->>M: read dedupe-report.json
+  M-->>A: {ok, report, missing}
+  A->>A: show(report)
+```
 
 ## Plan Format (dedupe-plan.json)
 
