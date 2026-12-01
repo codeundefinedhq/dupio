@@ -2,13 +2,12 @@
 take them out of the saved report and plan, so the results still on screen stay
 valid without a rescan. See docs/architecture.md, "After the Trash"."""
 
-import json
 import os
 
 import filecache
 import fpcache
 from fpcache import save_cache
-from plan import REPORT_FILE
+from plan import REPORT_FILE, load_pair, save_pair
 from runtime import note, plural, warn
 
 # every filecache.FileCache a scan writes; a trashed file's entries are dead weight
@@ -63,14 +62,6 @@ def _counted(g):
     return 0 if g["hold"] or not g["keep_checked"] or g["keep_damage"] else g["reclaimable"]
 
 
-def _write(path, doc):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2)
-        f.write("\n")
-    return tmp
-
-
 def drop_trashed(plan_path, gone):
     """Take the trashed files out of the plan and the report beside it, group
     for group; groups left with one file go. Any doubt (unreadable or
@@ -78,21 +69,14 @@ def drop_trashed(plan_path, gone):
     asks for a rescan. True when both files are current."""
     if not gone:
         return True
-    report_path = os.path.join(os.path.dirname(os.path.abspath(plan_path)), REPORT_FILE)
-    if not os.path.exists(report_path):
+    if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(plan_path)), REPORT_FILE)):
         return False        # the CLI's --text mode: no results on screen to keep
     try:
-        with open(plan_path, encoding="utf-8") as f:
-            plan = json.load(f)
-        with open(report_path, encoding="utf-8") as f:
-            report = json.load(f)
-    except (OSError, ValueError) as e:
+        plan, report, report_path = load_pair(plan_path)
+    except ValueError as e:
         warn(f"results not updated, scan again: {e}")
         return False
     groups = report["groups"]
-    if len(groups) != len(plan["groups"]):
-        warn("results not updated, scan again: the saved report and plan do not match")
-        return False
 
     kept, pkept, renum = [], [], {}
     for i, (g, pg) in enumerate(zip(groups, plan["groups"])):
@@ -112,10 +96,7 @@ def drop_trashed(plan_path, gone):
     if isinstance(folds, dict) and isinstance(folds.get("flip"), list):
         folds["flip"] = [renum[i] for i in folds["flip"] if i in renum]
     try:
-        # both written in full before either is swapped in: the pair stays matched
-        tmps = [(_write(p, d), p) for p, d in ((plan_path, plan), (report_path, report))]
-        for tmp, p in tmps:
-            os.replace(tmp, p)
+        save_pair(plan_path, plan, report_path, report)
     except OSError as e:
         warn(f"results not updated, scan again: {e}")
         return False

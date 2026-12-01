@@ -19,6 +19,7 @@ src/scanner/present.py      # showing groups: text lines, links, tags, the JSON 
 src/scanner/pipeline.py     # the video and image steps of a scan, from fingerprints to groups
 src/scanner/plan.py         # dedupe-plan.json and dedupe-report.json
 src/scanner/trashing.py     # the Trash step: re-verify every file, then hand it to recycle.py
+src/scanner/merge.py        # joining a group of videos sharing footage into one re-encoded video
 src/scanner/aftertrash.py   # after the Trash: forget trashed files in the caches, take them out of the report and plan
 src/scanner/recycle.py      # moving files to the system Trash or Recycle Bin
 src/scanner/platforms.py    # file locks, low priority and console encoding per system
@@ -87,6 +88,7 @@ Every check that guards a removal fails safe: when it cannot answer, the file st
 | `safe_keep()` → plan                 | the kept copy is damaged or was never checked                                           | the plan group removes nothing (like a `hold` group), and it doesn't count toward reclaimable      |
 | `sure()` in the app                  | `keep_damage` set or `keep_checked` false (an old report included)                      | nothing in the group is auto-ticked; the kept copy shows Damaged or Not checked, never Recommended |
 | `--delete`                           | a file changed since the scan                                                           | skipped (re-verified against size, hash or signature)                                              |
+| `--merge`                            | a part changed, a join can't be lined up, the result is short, long or not sound        | that group is not merged; its half-written file goes to the Trash; the parts are never touched     |
 | Cancel                               | a check was interrupted                                                                 | the scan stops; finished verdicts are kept, interrupted ones are never cached                      |
 
 The user can still choose: ticking a copy in the app is their decision and is carried out.
@@ -119,6 +121,8 @@ Everything that differs between systems sits in a few places:
 | `scan(root, flags, settings)`              | runs the scanner; resolves to the report                                                                                        |
 | `cancel()`                                 | stops a running scan: SIGINT to its whole process group (workers and `ffmpeg` too), SIGKILL after 15 s; repeat calls do nothing |
 | `saveChoices({ticks, view, folds})`        | stores `{path: ticked}`, the folded groups and the view settings in the report                                                  |
+| `merge(groups)`                            | joins each listed overlap group into one video; `{report, missing, merged, failed, cancelled}` or `{error}`                     |
+| `mergePreview(groups)`                     | what merge would make of each group (`--merge --preview`), for the dialog; `{groups, failed}` or `{error}`                      |
 | `del(choice)`                              | `{groupIndex: {keep, remove}}` → plan → Trash                                                                                   |
 | `thumb(path)`                              | thumbnail PNG path, cached; newest request first                                                                                |
 | `open(path)`, `reveal(path)`, `copy(text)` | default app, file manager, clipboard                                                                                            |
@@ -137,6 +141,7 @@ Everything that differs between systems sits in a few places:
       "media": "video", // or "image"
       "hold": false, // true: a keep-both group (a sharper clip, or shared footage)
       "overlap": false, // true: videos sharing part of their footage, chained
+      "merged": false, // true: keep is a video merged from the others (clip_at: their place in it)
       "keep": "/abs/x.mp4",
       "keep_info": "640x360  h264  0:40  6.9 MiB  1.4 Mb/s",
       "keep_size": 7182336,

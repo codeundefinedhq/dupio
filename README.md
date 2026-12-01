@@ -26,13 +26,14 @@
 
 Most duplicate finders only catch files with identical bytes. Real libraries are messier: the same video saved from WhatsApp at a lower quality, a photo exported as HEIC and again as PNG, a highlight clip cut from the full recording. Dupio looks at what the files **show**, not only at their bytes.
 
-| It finds                                  | Example                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------ |
-| Identical files (any type)                | `report.pdf` and `report copy.pdf`                                             |
-| The same photo in another size or format  | `beach.heic`, `beach small.png`, `beach mirrored.jpg`                          |
-| The same video re-encoded or converted    | `school play.avi` and `school play.mp4` at a third of the size                 |
-| Trimmed videos and clips of longer videos | `trip highlight.mp4` is a part cut out of `holiday trip.mp4`                   |
-| Damaged copies                            | a video that stops halfway or a photo that loaded only half, flagged `Damaged` |
+| It finds                                  | Example                                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Identical files (any type)                | `report.pdf` and `report copy.pdf`                                                                |
+| The same photo in another size or format  | `beach.heic`, `beach small.png`, `beach mirrored.jpg`                                             |
+| The same video re-encoded or converted    | `school play.avi` and `school play.mp4` at a third of the size                                    |
+| Trimmed videos and clips of longer videos | `trip highlight.mp4` is a part cut out of `holiday trip.mp4`                                      |
+| Damaged copies                            | a video that stops halfway or a photo that loaded only half, flagged `Damaged`                    |
+| Videos that share part of their footage   | `concert part 1.mp4` to `part 3.mp4`, cut from one recording: **Merge** joins them into one video |
 
 ## It never deletes anything
 

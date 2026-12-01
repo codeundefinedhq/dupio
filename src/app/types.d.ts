@@ -33,6 +33,8 @@ interface SimilarGroup {
   /** every copy stays: a sharper clip, or (with overlap) videos sharing footage */
   hold: boolean
   overlap: boolean
+  /** a merged video (keep) and the parts it was made from, all kept until ticked */
+  merged: boolean
   keep: string
   keep_info: string
   keep_size: number
@@ -91,6 +93,43 @@ interface Progress {
   steps: number
 }
 
+type MergeResult =
+  | {
+      report?: Report
+      missing?: string[]
+      /** the groups merged, numbered from 0 */
+      merged: number[]
+      failed: { group: number; why: string }[]
+      cancelled: boolean
+    }
+  | { error: string }
+
+/** what merging one group would make (merge.py preview_group): seconds of the merged video */
+interface MergePreview {
+  group: number
+  out: string
+  w: number
+  h: number
+  fps: number
+  sound: boolean
+  /** the merged video stays HDR (every part used is this kind); null: SDR */
+  hdr: "PQ" | "HLG" | null
+  length: number
+  used: { part: number; from: number; to: number }[]
+  parts: {
+    path: string
+    start: number
+    end: number
+    w: number
+    h: number
+    audio: boolean
+    flipped: boolean
+    hdr: "PQ" | "HLG" | null
+    /** why every frame of it was not proven sound; such a part is left out */
+    damage: string | null
+  }[]
+}
+
 interface Api {
   /** Node's process.platform: darwin, linux or win32 */
   platform: string
@@ -100,6 +139,11 @@ interface Api {
   /** every group's final split, by group number (edit_plan.py applies it to the plan);
    * `report`: the results without the trashed files, absent when they need a rescan */
   del(choice: Record<number, Split>): Promise<{ ok: true; report?: Report; missing?: string[] } | { error: string }>
+  /** joins each listed overlap group (numbers from 0) into one video; `report`: the
+   * results as saved after it, also after a Cancel (finished merges stay) */
+  merge(groups: number[]): Promise<MergeResult>
+  /** what merge() would make of each group, nothing written; groups numbered from 1 in the answer */
+  mergePreview(groups: number[]): Promise<{ groups: MergePreview[]; failed: { group: number; why: string }[] } | { error: string }>
   reveal(p: string): Promise<void>
   saveChoices(c: Choices): Promise<void>
   saved(root: string): Promise<SavedResult>

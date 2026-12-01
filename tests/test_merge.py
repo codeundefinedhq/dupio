@@ -1,0 +1,256 @@
+import os
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "scanner"))
+import merge  # noqa: E402
+
+
+class Segments(unittest.TestCase):
+    def test_each_join_mid_way_and_lined_up_to_the_frame(self):
+        # 0-60, ~25-85, ~50-110: the scan's places are off by a little
+        calls = []
+
+        def align(i, j, cut, rough):
+            calls.append((i, j, cut, rough))
+            return {1: 25.04, 2: 24.96}[j]
+        segs, pos = merge.segments([(0.0, False), (26.0, False), (51.0, False)], [60.0, 60.0, 60.0], align)
+        self.assertEqual(calls[0], (0, 1, 43.0, 26.0))
+        self.assertEqual(segs[0], (0, 0.0, 43.0))
+        self.assertEqual(segs[1][0], 1)
+        self.assertAlmostEqual(segs[1][1], 43.0 - 25.04)
+        self.assertEqual(pos, {0: 0.0, 1: 25.04, 2: 25.04 + 24.96})
+        self.assertEqual(segs[-1][2], 60.0)
+
+    def test_a_part_already_covered_is_skipped(self):
+        segs, pos = merge.segments([(0.0, False), (10.0, False), (40.0, False)], [60.0, 30.0, 60.0],
+                                   lambda i, j, cut, rough: rough)
+        self.assertEqual([s[0] for s in segs], [0, 2])
+        self.assertEqual(pos[1], 10.0)
+
+    def test_the_sharper_part_plays_wherever_it_has_footage(self):
+        # a long 640x360 part 0-100 with a sharper 1280x720 part at 30-60 inside it
+        segs, pos = merge.segments([(0.0, False), (30.0, False)], [100.0, 30.0],
+                                   lambda i, j, cut, rough: rough, [(True, 1), (True, 4)])
+        self.assertEqual([s[0] for s in segs], [0, 1, 0])
+        self.assertEqual(segs[0], (0, 0.0, 34.0))
+        self.assertEqual(segs[1], (1, 4.0, 26.0))
+        self.assertEqual(segs[2], (0, 56.0, 100.0))
+        self.assertEqual(pos, {0: 0.0, 1: 30.0})
+
+    def test_a_damaged_part_plays_only_where_nothing_else_has_footage(self):
+        segs, _ = merge.segments([(0.0, False), (20.0, False)], [60.0, 60.0],
+                                 lambda i, j, cut, rough: rough, [(False, 4), (True, 1)])
+        self.assertEqual(segs, [(0, 0.0, 24.0), (1, 4.0, 60.0)])
+
+    def test_a_sharper_stretch_too_short_to_join_is_not_used(self):
+        segs, _ = merge.segments([(0.0, False), (30.0, False)], [100.0, 5.0],
+                                 lambda i, j, cut, rough: rough, [(True, 1), (True, 4)])
+        self.assertEqual(segs, [(0, 0.0, 100.0)])
+
+    def test_no_match_at_a_join_fails_the_merge(self):
+        with self.assertRaises(merge.MergeFailed):
+            merge.segments([(0.0, False), (30.0, False)], [60.0, 60.0], lambda *a: None)
+
+
+SDR_PART = {"w": 640, "h": 360, "fps": 25.0, "audio": True, "dur": 60.0,
+            "colour": (None, None, None), "created": None, "full_range": False, "interlaced": False}
+HLG_PART = dict(SDR_PART, colour=("arib-std-b67", "bt2020", "bt2020nc"))
+PQ_PART = dict(SDR_PART, colour=("smpte2084", "bt2020", "bt2020nc"))
+FFMPEG_8 = {"encoder=libx265": "Encoder libx265 [libx265 H.265 / HEVC]:", "filter=scale": "intent"}
+
+
+class Colour(unittest.TestCase):
+    SEGS = [(0, 0.0, 30.0), (1, 10.0, 40.0)]
+
+    def chains(self, parts, ffmpeg=FFMPEG_8):
+        with mock.patch.object(merge, "_ffmpeg_help", lambda topic: ffmpeg.get(topic, "")):
+            cmd = merge.command(["a", "b"], parts, self.SEGS, [False, False], "out.mp4")
+        return cmd, cmd[cmd.index("-filter_complex") + 1].split(";")
+
+    def test_an_hdr_part_beside_an_sdr_one_is_converted_to_sdr(self):
+        """An HLG or PQ part was squeezed into 8 bits as it was: its stretch played washed out."""
+        for part in (HLG_PART, PQ_PART):
+            cmd, ch = self.chains([SDR_PART, part])
+            self.assertNotIn("out_transfer", ch[0])
+            self.assertIn("out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709", ch[2])
+            self.assertIn("libx264", cmd)
+
+    def test_parts_all_of_one_hdr_kind_stay_hdr(self):
+        cmd, ch = self.chains([HLG_PART, HLG_PART])
+        self.assertNotIn("out_transfer", ";".join(ch))
+        self.assertIn("format=yuv420p10le", ch[0])
+        self.assertEqual(cmd[cmd.index("-c:v") + 1], "libx265")
+        self.assertEqual(cmd[cmd.index("-color_trc") + 1], "arib-std-b67")
+
+    def test_pq_beside_hlg_meets_in_sdr(self):
+        cmd, ch = self.chains([PQ_PART, HLG_PART])
+        self.assertIn("out_transfer=bt709", ch[0])
+        self.assertIn("out_transfer=bt709", ch[2])
+
+    def test_without_libx265_hdr_parts_are_converted(self):
+        cmd, ch = self.chains([HLG_PART, HLG_PART], {"filter=scale": "intent"})
+        self.assertIn("libx264", cmd)
+        self.assertIn("out_transfer=bt709", ch[0])
+
+    def test_an_ffmpeg_that_cannot_convert_hdr_refuses_the_merge(self):
+        with self.assertRaises(merge.MergeFailed):
+            self.chains([SDR_PART, HLG_PART], {})
+
+    def test_sdr_parts_are_left_as_they_are(self):
+        cmd, ch = self.chains([SDR_PART, SDR_PART], {})
+        self.assertNotIn("out_transfer", ";".join(ch))
+
+    def test_the_first_part_s_recording_date_is_kept(self):
+        """ffmpeg drops creation_time: the merged video was filed under the day it was made."""
+        cmd, _ = self.chains([dict(SDR_PART, created="2019-06-01T10:00:00.000000Z"), SDR_PART])
+        self.assertIn("creation_time=2019-06-01T10:00:00.000000Z", cmd)
+        cmd, _ = self.chains([SDR_PART, SDR_PART])
+        self.assertNotIn("creation_time", " ".join(cmd))
+
+    def test_an_iphone_s_place_and_camera_are_kept(self):
+        """The .mp4 muxer dropped com.apple.quicktime.* tags unless told to keep them."""
+        cmd, _ = self.chains([SDR_PART, SDR_PART])
+        self.assertIn("use_metadata_tags", cmd[cmd.index("-movflags") + 1])
+
+
+class DamagedParts(unittest.TestCase):
+    def group(self, n, report_damage=None):
+        places = [[0.0, 35.0], [12.0, 47.0], [25.0, 60.0]][:n]
+        names = "abc"[:n]
+        g = {"keep": "a", "keep_place": places[0], "keep_damage": None, "keep_size": 1, "keep_info": "",
+             "remove": [{"path": x, "place": pl, "mirrored": False, "damage": report_damage if x == "b" else None,
+                         "size": 1, "info": ""} for x, pl in zip(names[1:], places[1:])]}
+        pg = {"sig": {os.path.abspath(x): ["s"] for x in names}}
+        info = {x: dict(SDR_PART, dur=35.0, w=1280 if x == "b" else 640, h=720 if x == "b" else 360) for x in names}
+        return g, pg, info
+
+    def merge(self, n, deep_verdict):
+        g, pg, info = self.group(n)
+        encoded = []
+        with mock.patch.object(merge, "facts", lambda p: info[os.path.basename(p)]), \
+                mock.patch.object(merge, "signature", lambda p: ["s"]), \
+                mock.patch.object(merge.verify, "check", lambda vs, *a, **k: {
+                    v["path"]: deep_verdict for v in vs if os.path.basename(v["path"]) == "b"}), \
+                mock.patch.object(merge, "_aligner", lambda *a: lambda i, j, cut, rough: rough), \
+                mock.patch.object(merge, "_encode", lambda cmd, *a: encoded.append(cmd) or (_ for _ in ()).throw(merge.MergeFailed("stop"))):
+            with self.assertRaises(merge.MergeFailed) as e:
+                merge.merge_group(g, pg, "Merging")
+        return str(e.exception), encoded
+
+    def test_a_part_damaged_between_keyframes_is_not_merged_in(self):
+        """The scan's keyframe read passed it, ffmpeg concealed its broken frames and the
+        clean re-encode passed the merged file's own check: the damage was baked in."""
+        why, encoded = self.merge(2, "concealing 3350 DC errors in P frame")
+        self.assertIn("b is damaged (concealing 3350 DC errors in P frame)", why)
+        self.assertEqual(encoded, [])
+
+    def test_a_damaged_part_the_sound_ones_cover_is_left_out(self):
+        why, encoded = self.merge(3, "concealing errors")
+        self.assertEqual(why, "stop")
+        inputs = [encoded[0][k + 1] for k, x in enumerate(encoded[0]) if x == "-i"]
+        self.assertEqual([os.path.basename(x) for x in inputs], ["a", "c"])
+
+    def test_the_preview_already_refuses_a_part_the_scan_found_damaged(self):
+        g, pg, info = self.group(2, report_damage="cut short")
+        with mock.patch.object(merge, "facts", lambda p: info[os.path.basename(p)]), \
+                mock.patch.object(merge, "signature", lambda p: ["s"]), \
+                mock.patch.object(merge.verify, "check", lambda *a, **k: {}):
+            with self.assertRaises(merge.MergeFailed):
+                merge.preview_group(g, pg)
+
+
+class PartsMeetOnOneGround(unittest.TestCase):
+    SEGS = [(0, 0.0, 30.0), (1, 10.0, 40.0)]
+
+    def cmd(self, a, b):
+        with mock.patch.object(merge, "_ffmpeg_help", lambda topic: FFMPEG_8.get(topic, "")):
+            c = merge.command(["a", "b"], [a, b], self.SEGS, [False, False], "out.mp4")
+        return c, c[c.index("-filter_complex") + 1].split(";")
+
+    def test_a_dvd_part_plays_at_its_shape(self):
+        """720x576 at 64:45 pixels was fitted as square pixels: the picture came out squashed."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "a.mpg")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=720x576:r=25:d=1",
+                            "-vf", "setsar=64/45", "-c:v", "mpeg2video", f], check=True)
+            self.assertEqual((merge.facts(f)["w"], merge.facts(f)["h"]), (1024, 576))
+        _, ch = self.cmd(SDR_PART, SDR_PART)
+        self.assertIn("reset_sar=1", ch[0])
+
+    def test_an_interlaced_part_is_deinterlaced(self):
+        _, ch = self.cmd(dict(SDR_PART, interlaced=True), SDR_PART)
+        self.assertTrue(ch[0].startswith("[0:v:0]bwdif="))
+        self.assertNotIn("bwdif", ch[2])
+
+    def test_a_bt601_or_full_range_part_is_converted_and_the_result_tagged(self):
+        """The merged video took the first part's BT.601 tag: the BT.709 part's stretch shifted colour."""
+        for odd in (dict(SDR_PART, colour=("smpte170m", "smpte170m", "smpte170m")), dict(SDR_PART, full_range=True)):
+            cmd, ch = self.cmd(odd, dict(SDR_PART, colour=("bt709", "bt709", "bt709")))
+            self.assertIn("out_color_matrix=bt709:out_range=tv", ch[0])
+            self.assertEqual(cmd[cmd.index("-colorspace") + 1], "bt709")
+
+    def test_untagged_parts_are_left_as_they_are(self):
+        cmd, ch = self.cmd(SDR_PART, SDR_PART)
+        self.assertNotIn("out_color_matrix", ";".join(ch))
+        self.assertNotIn("-colorspace", cmd)
+
+    def test_a_part_read_from_its_start_is_not_seeked(self):
+        """`-ss 0` in an FLV landed 1.5 s in: the merged video lost its start and repeated a stretch."""
+        cmd, _ = self.cmd(SDR_PART, SDR_PART)
+        self.assertEqual(cmd[cmd.index("-i") - 2:cmd.index("-i")], ["-t", "30.000"])
+        self.assertEqual(cmd.count("-ss"), 1)
+
+
+class Preview(unittest.TestCase):
+    def test_says_what_merging_makes_without_encoding(self):
+        info = {"a": dict(SDR_PART, audio=True), "b": dict(HLG_PART, w=1280, h=720, fps=30.0, audio=False)}
+        g = {"keep": "a", "keep_place": [0.0, 60.0], "keep_damage": None,
+             "remove": [{"path": "b", "place": [40.0, 100.0], "mirrored": True, "damage": None}]}
+        pg = {"sig": {os.path.abspath(p): ["s"] for p in info}}
+        with mock.patch.object(merge, "facts", lambda p: info[os.path.basename(p)]), \
+                mock.patch.object(merge, "signature", lambda p: ["s"]), \
+                mock.patch.object(merge.verify, "check", lambda *a, **k: {}):
+            m = merge.preview_group(g, pg)
+        self.assertEqual((m["w"], m["h"], m["fps"], m["sound"], m["length"]), (1280, 720, 30.0, True, 100.0))
+        # b is sharper: it takes over 4 s into the shared 40-60, not mid-way
+        self.assertEqual(m["used"], [{"part": 0, "from": 0.0, "to": 44.0}, {"part": 1, "from": 44.0, "to": 100.0}])
+        self.assertEqual([(p["start"], p["flipped"]) for p in m["parts"]], [(0.0, False), (40.0, True)])
+        self.assertEqual((m["hdr"], [p["hdr"] for p in m["parts"]]), (None, [None, "HLG"]))
+
+    def test_a_changed_part_cannot_merge(self):
+        g = {"keep": "a", "keep_place": [0.0, 60.0], "remove": []}
+        with self.assertRaises(merge.MergeFailed):
+            merge.preview_group(g, {"sig": {}})
+
+
+class Target(unittest.TestCase):
+    def test_never_overwrites_an_earlier_merge(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            first = os.path.join(d, "a.mov")
+            self.assertEqual(merge.target(first), os.path.join(d, "a (merged).mp4"))
+            open(os.path.join(d, "a (merged).mp4"), "w").close()
+            self.assertEqual(merge.target(first), os.path.join(d, "a (merged) 2.mp4"))
+
+
+class BestOffset(unittest.TestCase):
+    def test_finds_the_offset_to_the_frame_and_through_a_mirror(self):
+        rng = np.random.default_rng(1)
+        h = rng.integers(0, 2**63, size=(200, 2), dtype=np.uint64)
+        ta = np.arange(100, 150) * 0.04
+        tb = np.arange(0, 200) * 0.04
+        ha = h[100:150]
+        self.assertEqual(merge.best_offset(ta, ha, tb, h, 0.5, False), 0.0)
+        self.assertIsNone(merge.best_offset(ta, ha, tb, h, 10.0, False, tol=1.0))
+        mirror = h[:, ::-1].copy()
+        self.assertEqual(merge.best_offset(ta, ha, tb, mirror, 0.0, True), 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

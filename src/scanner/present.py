@@ -75,7 +75,7 @@ def exact_json(plan):
 
 def video_json(plan):
     return [{"kind": "similar", "media": "image" if k.get("image") else "video",
-             "hold": bool(k.get("hold")), "overlap": bool(k.get("overlap")),
+             "hold": bool(k.get("hold")), "overlap": bool(k.get("overlap")), "merged": False,
              "keep": k["path"], "keep_info": describe(k), "keep_size": k["size"],
              "keep_damage": k.get("damage"), "keep_checked": bool(k.get("checked")),
              "keep_place": k.get("place"),

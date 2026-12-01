@@ -491,7 +491,7 @@ function tile(gi: number, fi: number) {
   return `<div class="f ${gone ? "gone" : ""}" data-path="${esc(p)}" data-g="${gi}" data-f="${fi}" ${gone ? "" : 'tabindex="0"'}>
     <div class="thumb" ${gone ? "" : `data-thumb="${esc(p)}" title="Click to open"`}><span class="ico">${gone ? "Missing" : ICON(p)}</span>
       ${gone ? "" : `<label class="pick"><input type="checkbox" class="rm" data-g="${gi}" data-f="${fi}" ${off ? "disabled" : ""}><span class="pk-keep">✓ Keep</span><span class="pk-trash">🗑 Trash</span></label>`}
-      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.hold && !sim.overlap ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}${place ? `<span class="badge b-dist" title="Where this video sits in the footage the group shares, in seconds from the earliest start">at ${place[0].toFixed(0)}–${place[1].toFixed(0)}s</span>` : ""}</div>${cb}${dist}</div>
+      <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.merged ? '<span class="badge b-ok" title="Made from the other videos in this group. Only this keeps it and ticks them for the Trash">Merged</span>' : ""}${f.best && sim?.hold && !sim.overlap && !sim.merged ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}${place ? `<span class="badge b-dist" title="Where this video sits in the footage the group shares, in seconds from the earliest start">at ${place[0].toFixed(0)}–${place[1].toFixed(0)}s</span>` : ""}</div>${cb}${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
       ${place && sim ? timeline(sim, place) : ""}
@@ -665,13 +665,15 @@ function groupHTML(gi: number, pos: number, est: Est | null) {
   const exact = g.kind === "exact"
   const title = exact
     ? "Identical files"
-    : g.overlap
-      ? "Videos that share part of their footage · all kept"
-      : g.hold
-        ? "Sharper clip of a longer video · both kept"
-        : g.remove.some((r) => r.clip_at)
-          ? "Clips cut from a longer video"
-          : `Similar ${g.media}s`
+    : g.merged
+      ? "Merged into one video · the parts stay until you trash them"
+      : g.overlap
+        ? "Videos that share part of their footage · all kept"
+        : g.hold
+          ? "Sharper clip of a longer video · both kept"
+          : g.remove.some((r) => r.clip_at)
+            ? "Clips cut from a longer video"
+            : `Similar ${g.media}s`
   const off = groupOff(gi)
   const why = "Nothing to clean up: fewer than two of these copies still exist."
   const files = [...Array(nFiles(g)).keys()].map((fi) => tile(gi, fi))
@@ -680,7 +682,7 @@ function groupHTML(gi: number, pos: number, est: Est | null) {
   return `<section class="g ${off ? "off" : ""} ${fold ? "collapsed" : ""}" data-g="${gi}"${guess}>${off ? `<div class="offnote">${why}</div>` : ""}
     <h3><button class="fold" data-ga="fold" aria-expanded="${!fold}" title="Collapse or expand this group">▾</button>#${pos + 1} ${title} <small>· ${nFiles(g)} files · frees up to ${human(g.reclaimable)} · match ${Math.round(groupConf(g) * 100)}%</small>
       <span class="wipetag">Whole group goes to ${TRASH}</span>
-      ${off ? "" : `<span class="gacts"><button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
+      ${off ? "" : `<span class="gacts">${!exact && g.overlap ? `<button data-ga="merge" title="Join these videos into one new video, re-encoded, beside the first. Shows what it will make first">Merge</button>` : ""}${!exact && g.merged ? `<button data-ga="trashparts" title="Keep the merged video and move the videos it was made from to the ${TRASH}">Trash parts</button>` : ""}<button data-ga="auto" title="Keep the recommended copy, trash the rest">Auto</button><button data-ga="none" title="Trash nothing in this group">Skip</button><button data-ga="all" class="danger" title="Trash every copy in this group">Trash all</button></span>`}</h3>
     <div class="files">${files.join("")}</div></section>`
 }
 
@@ -814,6 +816,7 @@ function updateSum() {
   $("foot").hidden = !report
   if (!report) {
     $("del").disabled = true
+    $("mergeall").hidden = true
     return
   }
   let all = 0,
@@ -834,6 +837,10 @@ function updateSum() {
     (wiped ? ` · <b class="wipesum" title="Click to go to each one in turn">${wiped} group${wiped === 1 ? "" : "s"} fully trashed</b>` : "")
   $("del").textContent = n ? `Move ${n} file${n === 1 ? "" : "s"} to ${TRASH}` : `Move to ${TRASH}`
   $("del").disabled = busy || !!incomplete || !n
+  const m = mergeable().length
+  $("mergeall").hidden = !m
+  $("mergeall").textContent = `Merge all (${m})`
+  $("mergeall").disabled = busy
 }
 
 function changed(gi: number) {
@@ -1031,6 +1038,12 @@ $("out").addEventListener("click", (e) => {
   if (ga) {
     const gi = +(up(e, ".g")?.dataset.g ?? 0),
       g = shown().groups[gi]
+    if (ga === "merge") return askMerge([gi])
+    if (ga === "trashparts") {
+      const n = nFiles(g) - 1
+      if (confirm(`Move the ${n} videos this one was merged from to the ${TRASH}?\n\nThe merged video stays.`)) trashParts([gi])
+      return
+    }
     if (ga === "auto") autoGroup(gi)
     if (ga === "none" || ga === "all") for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), ga === "all" && usable(gi, fi))
     return changed(gi)
@@ -1069,6 +1082,131 @@ $("out").addEventListener("click", (e) => {
   }
 })
 
+// overlap groups that can be merged now: the ones shown whole
+const mergeable = () =>
+  report && !incomplete ? report.groups.flatMap((g, gi) => (g.kind === "similar" && g.overlap && !groupOff(gi) ? [gi] : [])) : []
+$("mergeall").onclick = () => askMerge(mergeable())
+
+const MERGE_OPEN = 2 // more groups than this start folded in the merge dialog: one line each
+const mergeDlg = document.getElementById("mergedlg") as HTMLDialogElement
+const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p
+function secs(s: number) {
+  const t = Math.round(s)
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`
+}
+// one group in the merge dialog: the merged video's bar coloured by the part each
+// stretch comes from, then every part with its place on that bar
+function previewHTML(m: MergePreview, many: boolean, open: boolean) {
+  const pct = (s: number) => ((100 * s) / m.length).toFixed(2) + "%"
+  const span = (a: number, b: number, cls: string, tip = "") =>
+    `<i class="${cls}" style="--a:${pct(a)};--w:${pct(b - a)}"${tip ? ` title="${esc(tip)}"` : ""}></i>`
+  const rows = m.parts.map((p, k) => {
+    const used = m.used.filter((u) => u.part === k)
+    const notes = [
+      !used.length && (p.damage ? `damaged, left out (${p.damage})` : "not used: the others hold all of it"),
+      p.flipped && "mirrored: flipped back",
+      used.length && m.sound && !p.audio && "no sound: silent where used",
+      used.length && (p.w !== m.w || p.h !== m.h) && `${p.w}×${p.h}: scaled to fit`,
+      used.length && p.hdr && !m.hdr && `HDR (${p.hdr}): converted to SDR`,
+    ].filter(Boolean)
+    return `<div class="mrow p${k % 6}"><span class="mthumb" data-mthumb="${esc(p.path)}"></span>
+      <div class="mtxt"><b title="${esc(p.path)}">${esc(baseName(p.path))}</b>
+        <small>${secs(p.end - p.start)} at ${secs(p.start)}–${secs(p.end)}${notes.map((n) => ` · <em>${n}</em>`).join("")}</small>
+        <div class="tl mtl">${span(p.start, p.end, "all")}${used.map((u) => span(u.from, u.to, "u")).join("")}</div></div></div>`
+  })
+  const bar = m.used.map((u) => span(u.from, u.to, `p${u.part % 6}`, `${baseName(m.parts[u.part].path)}: ${secs(u.from)}–${secs(u.to)}`))
+  return `<details class="mg" ${open ? "open" : ""}><summary class="mhead">${many ? `<input type="checkbox" data-mg="${m.group - 1}" checked>` : `<input type="hidden" data-mg="${m.group - 1}">`}
+      <b title="${esc(m.out)}">${esc(baseName(m.out))}</b>
+      <small>${secs(m.length)} · ${m.w}×${m.h} · ${+m.fps.toFixed(2)} fps${m.hdr ? ` · HDR (${m.hdr})` : ""} · ${m.sound ? "sound" : "no sound"}</small></summary>
+    <div class="tl mres">${bar.join("")}</div>${rows.join("")}</details>`
+}
+// groups going: every checked box, and the one group of a single merge (no box)
+const mergePicked = () =>
+  $$("#mbody [data-mg]")
+    .filter((el) => (el as HTMLInputElement).type === "hidden" || (el as HTMLInputElement).checked)
+    .map((el) => +(el.dataset.mg ?? -1))
+function mergeCount() {
+  const n = mergePicked().length
+  $("mgo").disabled = !n
+  $("mgo").textContent = n > 1 ? `Merge ${n} groups` : "Merge"
+}
+let asking = false
+async function askMerge(gs: number[]) {
+  if (busy || asking || !gs.length) return
+  asking = true
+  const res = await api.mergePreview(gs)
+  asking = false
+  if ("error" in res) return toast(res.error)
+  const many = gs.length > 1
+  $("mtitle").textContent = many
+    ? `Merge ${gs.length} groups, each into one video`
+    : `Merge ${res.groups[0]?.parts.length ?? "these"} videos into one`
+  $("mbody").innerHTML =
+    res.groups.map((m) => previewHTML(m, many, res.groups.length <= MERGE_OPEN)).join("") +
+    res.failed.map((f) => `<section class="mg off"><b>Group ${f.group}</b> <small>Cannot merge: ${esc(f.why)}</small></section>`).join("")
+  mergeCount()
+  for (const el of $$("[data-mthumb]", $("mbody"))) {
+    const p = el.dataset.mthumb ?? ""
+    if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p))
+    thumbOf.get(p)?.then((t) => {
+      if (t) el.style.backgroundImage = `url("file://${encodeURI(t)}")`
+    })
+  }
+  mergeDlg.returnValue = ""
+  mergeDlg.showModal()
+}
+$("mbody").onchange = mergeCount
+// the parts go only when the user ticked this box in the dialog; it is remembered
+// for the next merge, never on by default
+try {
+  $("mtrash").checked = localStorage.getItem("mergeTrash") === "1"
+} catch (e) {
+  console.warn("cannot read the remembered merge setting", e)
+}
+$("mtrash").onchange = () => {
+  try {
+    localStorage.setItem("mergeTrash", $("mtrash").checked ? "1" : "0")
+  } catch (e) {
+    console.warn("cannot remember the merge setting", e)
+  }
+}
+mergeDlg.onclose = () => {
+  if (mergeDlg.returnValue === "go") mergeGroups(mergePicked(), $("mtrash").checked)
+}
+async function mergeGroups(gs: number[], thenTrash: boolean) {
+  if (busy) return
+  setBusy(true)
+  // the saved report is rewritten by the scanner: what is on screen goes into it first
+  clearTimeout(saveT)
+  await api.saveChoices(currentChoices())
+  const res = await api.merge(gs)
+  setBusy(false)
+  if ("error" in res) return toast(res.error)
+  if (res.report) {
+    missing = new Set(res.missing || [])
+    show(res.report, "")
+  }
+  const why = res.failed.length ? ` · ${res.failed.length} not merged: ${res.failed[0].why}` : ""
+  const n = res.merged.length
+  toast((res.cancelled ? "Merging cancelled" : `Merged ${n} group${n === 1 ? "" : "s"}`) + why)
+  // Cancel removes nothing, even the parts of merges that finished before it
+  if (thenTrash && n && !res.cancelled) await trashParts(res.merged)
+}
+
+// merged groups: the merged video stays and its parts go, through the usual Trash
+// step (each part re-checked against the scan); every other group is sent whole as
+// kept, since a group left out of the choice keeps the plan's own removals
+async function trashParts(gis: number[]) {
+  if (busy) return
+  const choice: Record<number, Split> = {}
+  shown().groups.forEach((g, gi) => {
+    const paths = Array.from({ length: nFiles(g) }, (_, fi) => fileOf(g, fi).path)
+    const go = gis.includes(gi) && g.kind === "similar" && g.merged
+    choice[gi] = go ? { keep: paths.slice(0, 1), remove: paths.slice(1) } : { keep: paths, remove: [] }
+  })
+  await trashChoice(choice)
+}
+
 $("del").onclick = async () => {
   // send every group's final split: what stays and what goes to the Trash
   let n = 0
@@ -1091,6 +1229,10 @@ $("del").onclick = async () => {
     )
   )
     return
+  await trashChoice(choice)
+}
+
+async function trashChoice(choice: Record<number, Split>) {
   setBusy(true)
   $("del").disabled = true
   // the ticks of files that stay come back from the saved report: save them now

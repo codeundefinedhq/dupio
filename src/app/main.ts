@@ -181,10 +181,12 @@ const MIGRATIONS: { needs: (report: Report) => boolean; run: (report: Report) =>
     // shared footage: older scans never looked for it, and later ones gave each
     // second video only the stretch of the first it held; now every video has
     // its place on one timeline, worked out here from the lengths in the info lines
-    needs: (report) => similar(report).some((g) => g.overlap == null || g.keep_place === undefined || g.remove.some((r) => r.place === undefined)),
+    needs: (report) =>
+      similar(report).some((g) => g.overlap == null || g.merged == null || g.keep_place === undefined || g.remove.some((r) => r.place === undefined)),
     run: (report) =>
       similar(report).forEach((g) => {
         g.overlap ??= false
+        g.merged ??= false
         g.keep_place ??= null
         for (const r of g.remove as (Removal & { shared?: [number, number] | null })[]) {
           r.place ??= null
@@ -446,6 +448,39 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
   } catch (e) {
     log("cannot read the updated results: " + (e as Error).message)
     return { ok: true }
+  }
+})
+
+// joins overlap groups into one video each (merge.py); the scanner saves the report
+// after every finished merge, so it is read back whatever happened, a Cancel included
+ipcMain.handle("merge", async (_e, groups: number[]): Promise<MergeResult> => {
+  if (proc) return { error: "already running" }
+  if (!scanned) return { error: "scan first" }
+  const root = scanned.root
+  const r = await run(["--merge", path.join(path.resolve(root), PLAN_FILE), "--groups", groups.map((g) => g + 1).join(",")], log)
+  scanned = null
+  let res: { merged: { group: number }[]; failed: { group: number; why: string }[] } = { merged: [], failed: [] }
+  try {
+    if (!r.cancelled && !r.code) res = JSON.parse(r.out)
+    const report: Report = JSON.parse(fs.readFileSync(path.join(root, "dedupe-report.json"), "utf8"))
+    scanned = { root, report }
+    if (r.code && !r.cancelled) return { error: r.last || "merge exited " + r.code }
+    return { report, missing: missingFiles(root, report), merged: res.merged.map((m) => m.group - 1), failed: res.failed, cancelled: r.cancelled }
+  } catch (e) {
+    return { error: "cannot read the results after merging: " + (e as Error).message }
+  }
+})
+
+ipcMain.handle("mergePreview", async (_e, groups: number[]) => {
+  if (proc) return { error: "already running" }
+  if (!scanned) return { error: "scan first" }
+  const plan = path.join(path.resolve(scanned.root), PLAN_FILE)
+  const r = await run(["--merge", plan, "--preview", "--groups", groups.map((g) => g + 1).join(",")], log)
+  if (r.code) return { error: r.last || "preview exited " + r.code }
+  try {
+    return JSON.parse(r.out)
+  } catch (e) {
+    return { error: "cannot read the preview: " + (e as Error).message }
   }
 })
 

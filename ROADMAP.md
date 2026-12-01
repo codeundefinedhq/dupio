@@ -24,6 +24,7 @@ A duplicate finder for macOS, Linux and Windows. It finds identical files, and v
 | Damaged copies never kept while a sound copy exists; Damaged badge in the app                                                              | ✅     |
 | .ts recordings joined mid-stream match their stream copies and re-encodes                                                                  | ✅     |
 | Partial overlaps (0–100 s and 50–150 s of one recording) listed together, all kept, chained through any number of videos (with Find clips) | ✅     |
+| Merge a group of videos sharing footage into one re-encoded video, per group or all at once; parts kept until trashed                      | ✅     |
 | Damage only in the soundtrack is caught (the first audio track is decoded too)                                                             | ✅     |
 | Damage hidden in h264/HEVC non-keyframes caught with `--deep-damage-check` (off by default: about 30x slower on those files)               | ✅     |
 | A WMV packet ASF drops silently is not caught                                                                                              | ⬜     |

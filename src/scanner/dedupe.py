@@ -38,6 +38,7 @@ from present import exact_json, video_doc, video_json, video_print
 from runtime import (NUMPY_MISSING, PROGRESS, counted, crash_line, found_groups, human, note, plan_steps, plural,
                      pmap, shutil_which, begin_step, warn)
 from similar import safe_keep
+from merge import merge_groups, preview_groups
 from trashing import apply_plan
 
 def main():
@@ -85,6 +86,13 @@ def main():
     ap.add_argument("--delete", metavar="PLAN.json",
                     help="move the copies a saved plan marks to the Trash, after checking "
                          "each file against the scan; nothing is scanned")
+    ap.add_argument("--merge", metavar="PLAN.json",
+                    help="join each group of videos sharing footage (--groups) into one "
+                         "re-encoded video beside its first; the parts are kept; nothing is scanned")
+    ap.add_argument("--groups", default="",
+                    help="with --merge: group numbers from 1, comma-separated, as listed")
+    ap.add_argument("--preview", action="store_true",
+                    help="with --merge: print what each merge would make, and merge nothing")
     args = ap.parse_args()
     cores = os.cpu_count() or 4
     args.jobs = max(2, cores // 4) if args.gentle else cores
@@ -102,6 +110,16 @@ def main():
     args.min_video_bytes = int(args.min_video_size * 1024 * 1024)
     args.min_image_bytes = int(args.min_image_size * 1024)
     args.json = not args.text           # JSON is the default output
+
+    if args.merge is not None:      # merging videos that share footage: no scan
+        try:
+            wanted = [int(x) - 1 for x in args.groups.split(",") if x.strip()]
+            result = (preview_groups if args.preview else merge_groups)(args.merge, wanted)
+        except ValueError as e:
+            sys.exit(f"cannot merge: {e}")
+        if args.json:
+            print(json.dumps(result))
+        return
 
     if args.delete is not None:     # the Trash step: no scan
         if not os.path.isfile(args.delete):

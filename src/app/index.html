@@ -20,6 +20,12 @@
         --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
         --warnbg: #fff8e6;
         --warnline: #f0d48a;
+        --part0: #2f6fed;
+        --part1: #e8833a;
+        --part2: #2f9e8f;
+        --part3: #b54fd1;
+        --part4: #d4a514;
+        --part5: #d1497a;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -33,6 +39,12 @@
           --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
           --warnbg: #3a3120;
           --warnline: #6b5a2e;
+          --part0: #5b8ff5;
+          --part1: #f09a55;
+          --part2: #45b8a7;
+          --part3: #c574e0;
+          --part4: #e3bb3a;
+          --part5: #e06c95;
         }
       }
       * {
@@ -634,6 +646,165 @@
         border-radius: 3px;
         background: var(--accent);
       }
+      #mergedlg {
+        width: min(720px, calc(100vw - 48px));
+        max-height: calc(100vh - 64px);
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+      }
+      #mergedlg::backdrop {
+        background: rgba(0, 0, 0, 0.35);
+      }
+      #mergedlg form {
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100vh - 66px);
+      }
+      #mergedlg h2 {
+        margin: 0;
+        padding: 18px 20px 6px;
+        font-size: 17px;
+      }
+      #mbody {
+        overflow: auto;
+        padding: 6px 20px;
+      }
+      .mg {
+        margin: 0 0 12px;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg);
+      }
+      .mg.off {
+        color: var(--muted);
+      }
+      .mhead {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 14px;
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+      }
+      .mg[open] > .mhead {
+        margin-bottom: 4px;
+      }
+      .mhead::-webkit-details-marker {
+        display: none;
+      }
+      .mhead::before {
+        content: "▾";
+        width: 22px;
+        height: 22px;
+        line-height: 22px;
+        text-align: center;
+        border-radius: 5px;
+        font-size: 12px;
+        color: var(--muted);
+        transition: transform 0.15s;
+      }
+      .mhead:hover::before {
+        background: var(--chip);
+        color: var(--text);
+      }
+      .mg:not([open]) .mhead::before {
+        transform: rotate(-90deg);
+      }
+      .mg small,
+      .mnote {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mg em {
+        font-style: normal;
+        color: var(--text);
+      }
+      .tl.mres {
+        height: 14px;
+        margin: 8px 0 10px;
+        border-radius: 4px;
+      }
+      .tl.mres i {
+        border-radius: 0;
+        background: var(--c);
+      }
+      .mrow {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin: 6px 0;
+      }
+      .mthumb {
+        flex: none;
+        width: 64px;
+        height: 40px;
+        border-radius: 5px;
+        border-left: 4px solid var(--c);
+        background: var(--chip) center / cover no-repeat;
+      }
+      .mtxt {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .mtxt b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+      }
+      .tl.mtl i.all {
+        background: color-mix(in srgb, var(--c) 30%, transparent);
+      }
+      .tl.mtl i.u {
+        background: var(--c);
+      }
+      .p0 {
+        --c: var(--part0);
+      }
+      .p1 {
+        --c: var(--part1);
+      }
+      .p2 {
+        --c: var(--part2);
+      }
+      .p3 {
+        --c: var(--part3);
+      }
+      .p4 {
+        --c: var(--part4);
+      }
+      .p5 {
+        --c: var(--part5);
+      }
+      .mfoot {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 20px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .mfoot .mnote {
+        flex: 1;
+      }
+      .mtrash {
+        display: block;
+        margin-top: 6px;
+        color: var(--text);
+        font-size: 13px;
+      }
+      .mtrash small {
+        display: block;
+        margin-left: 22px;
+      }
       .badge {
         display: inline-block;
         padding: 1px 7px;
@@ -1200,8 +1371,35 @@
       /></label>
       <span class="spacer"></span>
       <span class="hint">Files go to the Trash and can be put back.</span>
+      <button
+        class="btn"
+        id="mergeall"
+        hidden
+        title="Join every group of videos sharing footage into one new video each, re-encoded. The videos stay"
+      >
+        Merge all
+      </button>
       <button class="btn trashbtn" id="del" disabled>Move to Trash</button>
     </footer>
+
+    <dialog id="mergedlg" closedby="any">
+      <form method="dialog">
+        <h2 id="mtitle"></h2>
+        <div id="mbody"></div>
+        <div class="mfoot">
+          <div class="mnote">
+            Re-encoded into a new video beside the first part. Where parts overlap, the sharpest plays; each cut is lined up to the frame while
+            merging.
+            <label class="mtrash"
+              ><input id="mtrash" type="checkbox" /> Move the parts to the Trash once merged
+              <small>only after the merged video is made and checks out sound</small></label
+            >
+          </div>
+          <button class="btn" value="">Cancel</button>
+          <button class="btn primary" id="mgo" value="go" autofocus>Merge</button>
+        </div>
+      </form>
+    </dialog>
 
     <script src="../../out/app.js"></script>
   </body>
