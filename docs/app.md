@@ -29,7 +29,7 @@ Never tick unless sure:
 
 - Click the tile to toggle Keep/Trash; click the **thumbnail** to open the file in its default app; Space toggles, Enter opens, ←/→ move between tiles (folded groups skipped).
 - **Chips** on the thumbnail, small text, informational only; the Keep/Trash pill is top-left. Top-right: match %. Bottom-left: diff (picture difference in bits), shown only when above 0.0, since 0.0 says nothing the match % doesn't. Bottom-right: Damaged, Not proven sound or Not checked (the reason in its tooltip), Recommended (never on a copy not proven sound), Full video, Sharper, sound, and the clip's place in the longer video (`clip 10–22s`).
-- **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. When sizes round to the same text, more digits are shown until they differ.
+- **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. Sizes are drawn from bytes, at most 3 digits before the point (999 KB, then 1.0 MB); when they round to the same text, up to 3 decimals are shown until they differ, and exact bytes only if even that does not.
 
 ## Toolbar and Footer
 

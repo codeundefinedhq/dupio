@@ -121,8 +121,9 @@ def pmap_jobs(fn, paths, jobs):
 
 
 def human(n):
+    """At most 3 digits before the point: 1000 KiB shows as 1.0 MiB."""
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if abs(n) < 1024 or unit == "TiB":
+        if abs(n) < 1000 or unit == "TiB":
             return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
         n /= 1024
 INTERRUPTED = "interrupted"     # an ffmpeg was killed by a signal: don't cache

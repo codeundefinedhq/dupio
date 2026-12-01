@@ -18,14 +18,15 @@ if (api.platform === "win32") {
   $("del").textContent = `Move to ${TRASH}`
   document.querySelector(".hint")!.textContent = `Files go to the ${TRASH} and can be put back.`
 }
-const human = (n: number) => {
+// at most 3 digits before the point: 1000 KB shows as 1.0 MB, not 1000.0 KB
+const human = (n: number, decimals = 1) => {
   const u = ["B", "KB", "MB", "GB", "TB"]
   let i = 0
-  while (n >= 1024 && i < 4) {
+  while (n >= 1000 && i < 4) {
     n /= 1024
     i++
   }
-  return (i ? n.toFixed(1) : n) + " " + u[i]
+  return (i ? n.toFixed(decimals) : n) + " " + u[i]
 }
 const ICON = (p: string) =>
   /\.(mp4|m4v|mov|mkv|avi|wmv|asf|flv|f4v|webm|mpe?g|3gp|3g2|ts|mts|m2ts|m2t|vob|ogv|mxf)$/i.test(p)
@@ -400,17 +401,12 @@ function parts(info: string | undefined, path: string, video: boolean) {
   if (video && a.length === 5) a.push(extOf(path))
   return a
 }
-// exact size, for when two copies round to the same "1.7 MiB": the coarsest
-// format that still tells the group's different sizes apart
-const SIZE_FMT = [
-  (b: number) => (b / 1048576).toFixed(2) + " MiB",
-  (b: number) => (b / 1024).toFixed(1) + " KiB",
-  (b: number) => b.toLocaleString() + " bytes",
-]
-function sizeFmt(g: SimilarGroup) {
-  const s = sizesOf(g),
-    n = new Set(s).size
-  return SIZE_FMT.find((f) => new Set(s.map(f)).size === n) || SIZE_FMT[2]
+// for when two copies round to the same "1.8 MB": per size, the fewest decimals
+// that tell it apart from the group's other sizes; exact bytes only as the last resort
+function sizeText(g: SimilarGroup, b: number) {
+  const others = sizesOf(g).filter((o) => o !== b)
+  for (const d of [1, 2, 3]) if (others.every((o) => human(o, d) !== human(b, d))) return human(b, d)
+  return b.toLocaleString() + " bytes"
 }
 const sizesOf = (g: SimilarGroup) => [g.keep_size, ...g.remove.map((r) => r.size)]
 const diffCache: WeakMap<Group, Set<number>> = new WeakMap()
@@ -449,8 +445,9 @@ function infoHTML(g: SimilarGroup, info: string, path: string, bytes: number) {
   return idx
     .map((i) => {
       let v = p[i]
+      // the size is drawn from bytes, in the same units as everywhere else in the app
+      if (names?.[i] === "Size") v = dif.has(i) ? sizeText(g, bytes) : human(bytes)
       if (!dif.has(i) || !names) return `<span>${esc(v)}</span>` // span: a value never splits over two lines
-      if (names[i] === "Size") v = sizeFmt(g)(bytes)
       return `<span class="dif" title="${names[i]} differs between the copies in this group">${esc(v)}</span>`
     })
     .join(" · ")
