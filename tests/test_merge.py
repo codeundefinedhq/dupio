@@ -58,9 +58,10 @@ class Segments(unittest.TestCase):
 
 
 SDR_PART = {"w": 640, "h": 360, "fps": 25.0, "audio": True, "dur": 60.0,
-            "colour": (None, None, None), "created": None, "full_range": False, "interlaced": False, "channels": 2}
-HLG_PART = dict(SDR_PART, colour=("arib-std-b67", "bt2020", "bt2020nc"))
-PQ_PART = dict(SDR_PART, colour=("smpte2084", "bt2020", "bt2020nc"))
+            "colour": (None, None, None), "created": None, "full_range": False, "interlaced": False, "channels": 2,
+            "bits": 8}
+HLG_PART = dict(SDR_PART, colour=("arib-std-b67", "bt2020", "bt2020nc"), bits=10)
+PQ_PART = dict(SDR_PART, colour=("smpte2084", "bt2020", "bt2020nc"), bits=10)
 FFMPEG_8 = {"encoder=libx265": "Encoder libx265 [libx265 H.265 / HEVC]:", "filter=scale": "intent"}
 
 
@@ -72,13 +73,36 @@ class Colour(unittest.TestCase):
             cmd = merge.command(["a", "b"], parts, self.SEGS, [False, False], "out.mp4")
         return cmd, cmd[cmd.index("-filter_complex") + 1].split(";")
 
-    def test_an_hdr_part_beside_an_sdr_one_is_converted_to_sdr(self):
-        """An HLG or PQ part was squeezed into 8 bits as it was: its stretch played washed out."""
-        for part in (HLG_PART, PQ_PART):
+    def test_an_hdr_part_keeps_the_merged_video_hdr(self):
+        """HDR beside SDR came out SDR: the better part lost its HDR to the lesser one."""
+        for part, trc in ((HLG_PART, "arib-std-b67"), (PQ_PART, "smpte2084")):
             cmd, ch = self.chains([SDR_PART, part])
-            self.assertNotIn("out_transfer", ch[0])
-            self.assertIn("out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709", ch[2])
-            self.assertIn("libx264", cmd)
+            self.assertIn(f"in_transfer=bt709:in_primaries=smpte170m:in_color_matrix=bt601:out_transfer={trc}", ch[0])
+            self.assertNotIn("out_transfer", ch[2])
+            self.assertEqual(cmd[cmd.index("-c:v") + 1], "libx265")
+            self.assertEqual(cmd[cmd.index("-color_trc") + 1], trc)
+
+    def test_an_untagged_hd_part_is_taken_as_bt709_on_its_way_up(self):
+        _, ch = self.chains([dict(SDR_PART, w=1280, h=720), HLG_PART])
+        self.assertIn("in_primaries=bt709:in_color_matrix=bt709:", ch[0])
+
+    def test_a_10_bit_part_keeps_the_merged_video_10_bit(self):
+        """ffmpeg ignored -color_trc and -color_primaries: the result had no transfer or primaries."""
+        cmd, ch = self.chains([SDR_PART, dict(SDR_PART, bits=10, colour=("bt709", "bt709", "bt709"))])
+        self.assertIn("setparams=color_trc=bt709:color_primaries=bt709:colorspace=bt709:range=tv,format=yuv420p10le", ch[0])
+        self.assertEqual(cmd[cmd.index("-c:v") + 1], "libx265")
+        self.assertEqual(cmd[cmd.index("-color_trc") + 1], "bt709")
+
+    def test_surround_sound_is_kept(self):
+        """A 5.1 part was mixed down to stereo."""
+        cmd, ch = self.chains([dict(SDR_PART, channels=6), dict(SDR_PART, audio=False, channels=0)])
+        self.assertIn("aformat=channel_layouts=5.1", ch[1])
+        self.assertIn("anullsrc=r=48000:cl=5.1", cmd)
+        self.assertEqual(cmd[cmd.index("-b:a") + 1], "384k")
+
+    def test_without_colour_management_parts_of_one_hdr_kind_stay_hdr(self):
+        cmd, ch = self.chains([HLG_PART, HLG_PART], {"encoder=libx265": FFMPEG_8["encoder=libx265"]})
+        self.assertEqual(cmd[cmd.index("-color_trc") + 1], "arib-std-b67")
 
     def test_parts_all_of_one_hdr_kind_stay_hdr(self):
         cmd, ch = self.chains([HLG_PART, HLG_PART])
@@ -87,10 +111,11 @@ class Colour(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-c:v") + 1], "libx265")
         self.assertEqual(cmd[cmd.index("-color_trc") + 1], "arib-std-b67")
 
-    def test_pq_beside_hlg_meets_in_sdr(self):
+    def test_pq_beside_hlg_meets_in_hlg(self):
         cmd, ch = self.chains([PQ_PART, HLG_PART])
-        self.assertIn("out_transfer=bt709", ch[0])
-        self.assertIn("out_transfer=bt709", ch[2])
+        self.assertIn("out_transfer=arib-std-b67", ch[0])
+        self.assertNotIn("out_transfer", ch[2])
+        self.assertEqual(cmd[cmd.index("-color_trc") + 1], "arib-std-b67")
 
     def test_without_libx265_hdr_parts_are_converted(self):
         cmd, ch = self.chains([HLG_PART, HLG_PART], {"filter=scale": "intent"})
@@ -209,12 +234,31 @@ class PartsMeetOnOneGround(unittest.TestCase):
 
 class Lost(unittest.TestCase):
     def test_what_the_merged_video_does_not_hold_of_a_part(self):
-        hlg = HLG_PART["colour"]
-        self.assertEqual(merge.lost(SDR_PART, None), [])
-        self.assertEqual(merge.lost(HLG_PART, hlg), [])
-        self.assertEqual(merge.lost(HLG_PART, None), ["its HDR (HLG) became SDR"])
-        self.assertEqual(merge.lost(PQ_PART, hlg), ["its HDR (PQ) became SDR"])
-        self.assertEqual(merge.lost(dict(SDR_PART, channels=6), None), ["its 6-channel sound became stereo"])
+        hdr = {"hdr": HLG_PART["colour"], "deep": True, "layout": ("5.1", "384k")}
+        sdr = {"hdr": None, "deep": False, "layout": ("stereo", "192k")}
+        self.assertEqual(merge.lost(SDR_PART, sdr), [])
+        self.assertEqual(merge.lost(HLG_PART, hdr), [])
+        self.assertEqual(merge.lost(PQ_PART, hdr), [])
+        self.assertEqual(merge.lost(dict(SDR_PART, channels=6), hdr), [])
+        self.assertEqual(merge.lost(HLG_PART, sdr), ["its HDR (HLG) became SDR", "its 10-bit colour became 8-bit"])
+        self.assertEqual(merge.lost(dict(SDR_PART, channels=6), sdr), ["its 6-channel sound became stereo"])
+
+
+class Quality(unittest.TestCase):
+    def test_the_better_part_ranks_higher(self):
+        q = lambda x, t=0: merge.quality(x, False, t)  # noqa: E731
+        self.assertGreater(q(dict(SDR_PART, w=1280, h=720)), q(HLG_PART))     # pixels first
+        self.assertGreater(q(HLG_PART), q(SDR_PART))                          # then HDR
+        self.assertGreater(q(dict(SDR_PART, bits=10)), q(SDR_PART))           # then bits
+        self.assertGreater(q(dict(SDR_PART, fps=60.0)), q(dict(SDR_PART, fps=30.0)))
+        self.assertEqual(q(dict(SDR_PART, fps=25.0)), q(dict(SDR_PART, fps=30.0)))
+        self.assertGreater(q(SDR_PART, 1), q(SDR_PART, 0))                    # then a clearly higher bitrate
+        self.assertLess(merge.quality(SDR_PART, True, 5), q(SDR_PART))        # a damaged part is last
+
+    def test_bitrates_a_few_percent_apart_share_a_tier(self):
+        """Ranking by the bitrate itself moved every join of one encode's copies off mid-way."""
+        self.assertEqual(merge.tiers([1.0, 1.04, 0.97]), [0, 0, 0])
+        self.assertEqual(merge.tiers([1.0, 2.0, 1.1, 4.0]), [0, 1, 0, 2])
 
 
 class Preview(unittest.TestCase):
@@ -232,7 +276,7 @@ class Preview(unittest.TestCase):
         # b is sharper: it takes over 4 s into the shared 40-60, not mid-way
         self.assertEqual(m["used"], [{"part": 0, "from": 0.0, "to": 44.0}, {"part": 1, "from": 44.0, "to": 100.0}])
         self.assertEqual([(p["start"], p["flipped"]) for p in m["parts"]], [(0.0, False), (40.0, True)])
-        self.assertEqual((m["hdr"], [p["hdr"] for p in m["parts"]]), (None, [None, "HLG"]))
+        self.assertEqual((m["hdr"], [p["hdr"] for p in m["parts"]]), ("HLG", [None, "HLG"]))
 
     def test_a_changed_part_cannot_merge(self):
         g = {"keep": "a", "keep_place": [0.0, 60.0], "remove": []}

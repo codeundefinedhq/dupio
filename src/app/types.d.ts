@@ -115,8 +115,12 @@ interface MergePreview {
   h: number
   fps: number
   sound: boolean
-  /** the merged video stays HDR (every part used is this kind); null: SDR */
+  /** the merged video is HDR of this kind (a part used is HDR); null: SDR */
   hdr: "PQ" | "HLG" | null
+  /** 10-bit colour (HDR, or a part used is 10-bit) */
+  deep: boolean
+  /** its sound: the widest any part used has; null: no sound */
+  layout: "stereo" | "5.1" | "7.1" | null
   length: number
   used: { part: number; from: number; to: number }[]
   parts: {

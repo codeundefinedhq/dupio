@@ -4,6 +4,7 @@ The parts are never touched. See docs/scanner.md, "Merging videos that share foo
 
 import functools
 import json
+import math
 import os
 import re
 import subprocess
@@ -24,13 +25,15 @@ ALIGN_TOL = 5.0        # seconds the scan's place may be off (media.CLIP_TOLERAN
 JOIN_MARGIN = ALIGN_SPAN + 1.0  # seconds a better part's join sits inside the shared stretch
 LENGTH_SLACK = 0.5     # seconds the merged video may differ from the parts it was made of
 MAXD = 12              # picture distance for a matching frame (the --video-distance default)
-SDR = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
+H264 = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
 # 10-bit: HDR squeezed into 8 bits bands in skies and shadows. hvc1: QuickTime and
 # Photos refuse HEVC tagged hev1, ffmpeg's default
-HDR_ENCODE = ["-c:v", "libx265", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p10le",
-              "-tag:v", "hvc1", "-x265-params", "log-level=error"]
+HEVC10 = ["-c:v", "libx265", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p10le",
+          "-tag:v", "hvc1", "-x265-params", "log-level=error"]
 TO_SDR = "out_transfer=bt709:out_primaries=bt709:out_color_matrix=bt709"
-AUDIO = ["-c:a", "aac", "-b:a", "192k"]
+HDR_TAGS = {"HLG": ("arib-std-b67", "bt2020", "bt2020nc"), "PQ": ("smpte2084", "bt2020", "bt2020nc")}
+LAYOUTS = ((2, "stereo", "192k"), (6, "5.1", "384k"), (8, "7.1", "512k"))   # channels, layout, AAC rate
+RATE_STEP = 1.5     # a part's bitrate counts as higher only this many times above another's
 # use_metadata_tags: without it the .mp4 drops an iPhone's place, make and model
 # (com.apple.quicktime.*); the brand keys it would copy as tags are blanked
 MUX = ["-movflags", "+faststart+use_metadata_tags", "-metadata", "major_brand=", "-metadata", "minor_version=",
@@ -50,7 +53,7 @@ def facts(path):
     """Display size (pixel shape and rotation applied), frame rate, colour, range,
     interlacing, audio, length and recording date of one video."""
     r = _run(["ffprobe", "-v", "error", "-show_entries",
-              "stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,field_order,channels,"
+              "stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,field_order,channels,pix_fmt,"
               "color_transfer,color_primaries,color_space,color_range"
               ":stream_side_data=rotation:stream_tags=rotate:format=duration:format_tags=creation_time",
               "-of", "json", path], 60)
@@ -72,6 +75,7 @@ def facts(path):
         return {"w": w, "h": h, "fps": fps if 1 <= fps <= 240 else 30.0,
                 "colour": (st.get("color_transfer"), st.get("color_primaries"), st.get("color_space")),
                 "full_range": st.get("color_range") == "pc",
+                "bits": int(m.group(1)) if (m := re.search(r"p(\d+)", st.get("pix_fmt") or "")) else 8,
                 "interlaced": st.get("field_order") in ("tt", "bb", "tb", "bt"),
                 "audio": any(s.get("codec_type") == "audio" for s in doc["streams"]),
                 "channels": max((int(s.get("channels") or 0) for s in doc["streams"] if s.get("codec_type") == "audio"),
@@ -218,14 +222,27 @@ def _ffmpeg_help(topic):
     return r.stdout.decode(errors="replace") if r is not None and r.returncode == 0 else ""
 
 
-def colour(info, segs):
-    """(transfer, primaries, matrix) of an HDR merged video, or None for SDR: HDR is
-    kept only when every part used has the same HDR colour (and libx265 is there);
-    otherwise every HDR part is converted to SDR, the one ground all parts share."""
-    used = {info[i]["colour"] for i, _, _ in segs}
-    if len(used) == 1 and hdr(info[segs[0][0]]) and "Encoder libx265" in _ffmpeg_help("encoder=libx265"):
-        return used.pop()
-    return None
+def form(info, segs):
+    """What the merged video keeps: the best any part used has. {"hdr": colour tags
+    or None, "deep": 10-bit, "layout": (sound layout, AAC rate)}. HDR when a part is
+    HDR (HLG when kinds mix: Apple devices play it natively), 10-bit when a part is,
+    the widest sound. Without libx265, or without colour management where parts must
+    be converted, it falls back to 8-bit SDR, and lost() names what each part lost."""
+    used = [info[i] for i in sorted({i for i, _, _ in segs})]
+    hevc = "Encoder libx265" in _ffmpeg_help("encoder=libx265")
+    kinds = {hdr(x) for x in used} - {None}
+    tags = HDR_TAGS["HLG" if "HLG" in kinds else "PQ"] if kinds and hevc else None
+    if tags and any(x["colour"] != tags for x in used) and not _manages_colour():
+        tags = None
+    ch = max((x["channels"] for x in used if x["audio"]), default=0)
+    layout = next(((name, rate) for n, name, rate in LAYOUTS if ch <= n), LAYOUTS[-1][1:])
+    return {"hdr": tags, "deep": bool(tags) or (hevc and any(x["bits"] > 8 for x in used)), "layout": layout}
+
+
+def _manages_colour():
+    # only a scale filter with colour management (its `intent` option) maps between
+    # HDR and SDR; without it the converted stretches come out washed out (tested, ffmpeg 8.1)
+    return "intent" in _ffmpeg_help("filter=scale")
 
 
 def output(info, segs):
@@ -236,20 +253,31 @@ def output(info, segs):
             any(info[i]["audio"] for i, _, _ in segs))
 
 
-def _to_sdr(info, segs, keep):
+def _convert(info, segs, f):
     """The scale options turning each part used into the merged video's colour."""
-    if keep:
-        return {}
-    conv = {i: ":" + TO_SDR + ":out_range=tv" for i, _, _ in segs if hdr(info[i]) or info[i]["colour"][1] == "bt2020"}
-    # only a scale filter with colour management (its `intent` option) maps HDR to
-    # SDR; without it the HDR stretches come out washed out (tested, ffmpeg 8.1)
-    if conv and "intent" not in _ffmpeg_help("filter=scale"):
-        raise MergeFailed("a part is HDR and this ffmpeg cannot convert HDR colours: update ffmpeg")
-    # an untagged part is left as it is: ffmpeg would read it as BT.601 and shift an HD one
-    for i, _, _ in segs:
-        if i not in conv and (_tagged(info[i]) or info[i]["full_range"]):
+    conv, needs = {}, False
+    for i in sorted({i for i, _, _ in segs}):
+        x = info[i]
+        if f["hdr"]:
+            if x["colour"] != f["hdr"]:
+                conv[i] = f":{_assumed(x)}out_transfer={f['hdr'][0]}:out_primaries=bt2020:out_color_matrix=bt2020nc:out_range=tv"
+                needs = True
+        elif hdr(x) or x["colour"][1] == "bt2020":
+            conv[i], needs = ":" + TO_SDR + ":out_range=tv", True
+        elif _tagged(x) or x["full_range"]:
+            # an untagged part is left as it is: ffmpeg would read it as BT.601 and shift an HD one
             conv[i] = ":out_color_matrix=bt709:out_range=tv"
+    if needs and not _manages_colour():
+        raise MergeFailed("a part is HDR and this ffmpeg cannot convert HDR colours: update ffmpeg")
     return conv
+
+
+def _assumed(x):
+    """An untagged SDR part's colour as players take it: BT.709 from 720 lines, BT.601 below."""
+    if _tagged(x):
+        return ""
+    return ("in_transfer=bt709:in_primaries=bt709:in_color_matrix=bt709:" if x["h"] >= 720
+            else "in_transfer=bt709:in_primaries=smpte170m:in_color_matrix=bt601:")
 
 
 def _tagged(info):
@@ -259,8 +287,13 @@ def _tagged(info):
 def command(paths, info, segs, mirrored, out):
     """The one ffmpeg run that re-encodes the segments into `out`."""
     w, h, fps, sound = output(info, segs)
-    keep = colour(info, segs)
-    conv = _to_sdr(info, segs, keep)
+    f = form(info, segs)
+    conv = _convert(info, segs, f)
+    layout, rate = f["layout"]
+    tags = f["hdr"] or (("bt709",) * 3 if conv or f["deep"] else None)
+    # set on the frames too: ffmpeg writes the frames' own colour, not -color_trc and
+    # the rest, so a converted SDR result came out with no transfer or primaries
+    stamp = f"setparams=color_trc={tags[0]}:color_primaries={tags[1]}:colorspace={tags[2]}:range=tv," if tags else ""
     args, chains, n = ["ffmpeg", "-nostdin", "-v", "error", "-y"], [], 0
     for k, (i, a, b) in enumerate(segs):
         # no -ss from a part's start: in an FLV whose streams start a little after 0,
@@ -273,29 +306,26 @@ def command(paths, info, segs, mirrored, out):
         # reset_sar: without it a DVD part's 64:45 pixels came out square, the picture squashed
         chains.append(f"[{v}:v:0]{weave}{flip}scale={w}:{h}:force_original_aspect_ratio=decrease:reset_sar=1"
                       f"{conv.get(i, '')},"
-                      f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps:.3f},"
-                      f"format={'yuv420p10le' if keep else 'yuv420p'}[v{k}]")
+                      f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps:.3f},{stamp}"
+                      f"format={'yuv420p10le' if f['deep'] else 'yuv420p'}[v{k}]")
         if sound:
             if info[i]["audio"]:
                 src = f"[{v}:a:0]"
             else:
-                args += ["-f", "lavfi", "-t", f"{b - a:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+                args += ["-f", "lavfi", "-t", f"{b - a:.3f}", "-i", f"anullsrc=r=48000:cl={layout}"]
                 src = f"[{n}:a]"
                 n += 1
-            chains.append(f"{src}aresample=48000,aformat=channel_layouts=stereo[a{k}]")
+            chains.append(f"{src}aresample=48000,aformat=channel_layouts={layout}[a{k}]")
     joined = "".join(f"[v{k}]" + (f"[a{k}]" if sound else "") for k in range(len(segs)))
     chains.append(f"{joined}concat=n={len(segs)}:v=1:a={int(sound)}[v]" + ("[a]" if sound else ""))
     args += ["-filter_complex", ";".join(chains), "-map", "[v]"] + (["-map", "[a]"] if sound else [])
-    if keep:
-        video = HDR_ENCODE + ["-color_trc", keep[0], "-color_primaries", keep[1], "-colorspace", keep[2]]
-    elif conv:      # else ffmpeg tags it as the first part, whatever the others were
-        video = SDR + ["-color_trc", "bt709", "-color_primaries", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
-    else:
-        video = SDR
+    video = HEVC10 if f["deep"] else H264
+    if tags:        # else ffmpeg tags it as the first part, whatever the others were
+        video = video + ["-color_trc", tags[0], "-color_primaries", tags[1], "-colorspace", tags[2], "-color_range", "tv"]
     # ffmpeg copies the first input's tags but never its creation_time: Photos would
     # file the merged video under the day it was made
     born = info[segs[0][0]]["created"]
-    return args + video + AUDIO + MUX + (["-metadata", f"creation_time={born}"] if born else []) + \
+    return args + video + ["-c:a", "aac", "-b:a", rate] + MUX + (["-metadata", f"creation_time={born}"] if born else []) + \
         ["-progress", "pipe:1", "-nostats", out]
 
 
@@ -329,10 +359,24 @@ def target(first, folder=None):
     return out
 
 
-def quality(info, damaged):
-    """Sortable: a sound copy first, then more pixels. Not the bitrate: copies of one
-    encode differ by a few percent, and that alone moved every join off mid-way."""
-    return (not damaged, info["w"] * info["h"])
+def quality(info, damaged, rate_tier):
+    """Sortable, the better part higher: sound (not damaged), then more pixels, HDR,
+    more bits, a clearly higher frame rate (24-30, 48-60, 100+), then a clearly higher
+    bitrate (tiers()): copies of one encode differ by a few percent, and ranking by the
+    bitrate itself moved every join off mid-way."""
+    return (not damaged, info["w"] * info["h"], bool(hdr(info)), info["bits"],
+            int(math.log2(max(info["fps"], 20) / 20)), rate_tier)
+
+
+def tiers(values, step=RATE_STEP):
+    """Each value's tier: a value counts as higher only `step` times above the lowest
+    of the tier below, so values a few percent apart always share one."""
+    out, tier, base = [0] * len(values), -1, 0.0
+    for k in sorted(range(len(values)), key=values.__getitem__):
+        if tier < 0 or values[k] > base * step:
+            tier, base = tier + 1, values[k]
+        out[k] = tier
+    return out
 
 
 def _parts(g, pg):
@@ -354,7 +398,10 @@ def _parts(g, pg):
     # file's own check cannot see damage carried over from a part. Cached
     why = verify.check([{"path": p} for p in paths], fpcache.CACHE, len(paths), progress, deep=True)
     damaged = [why.get(p) or d for p, d in zip(paths, [g["keep_damage"]] + [r["damage"] for r in g["remove"]])]
-    rank = [quality(i, bool(d)) for i, d in zip(info, damaged)]
+    # bits per pixel per second: a bigger picture needs more of them for the same detail
+    sizes = [g.get("keep_size") or 0] + [r.get("size") or 0 for r in g["remove"]]
+    rates = tiers([n * 8 / max(i["dur"], 0.1) / max(i["w"] * i["h"], 1) for n, i in zip(sizes, info)])
+    rank = [quality(i, bool(d), t) for i, d, t in zip(info, damaged, rates)]
     return paths, info, [m != turn for _, _, m in files], [(pl[0], m) for _, pl, m in files], damaged, rank
 
 
@@ -367,14 +414,14 @@ def preview_group(g, pg, folder=None):
     segs, pos = segments(places, [i["dur"] for i in info], lambda i, j, cut, rough: rough, rank)
     _refuse_damaged(paths, damaged, segs)
     w, h, fps, sound = output(info, segs)
-    keep = colour(info, segs)
-    _to_sdr(info, segs, keep)
+    f = form(info, segs)
+    _convert(info, segs, f)
     used, t = [], 0.0
     for i, a, b in segs:
         used.append({"part": i, "from": round(t, 2), "to": round(t + b - a, 2)})
         t += b - a
     return {"out": target(paths[0], folder), "w": w, "h": h, "fps": round(fps, 3), "sound": sound,
-            "hdr": keep and HDR[keep[0]],
+            "hdr": f["hdr"] and HDR[f["hdr"][0]], "deep": f["deep"], "layout": f["layout"][0] if sound else None,
             "length": round(t, 2), "used": used,
             "parts": [{"path": g["keep"] if k == 0 else g["remove"][k - 1]["path"],
                        "start": round(pos[k], 2), "end": round(pos[k] + info[k]["dur"], 2),
@@ -383,14 +430,17 @@ def preview_group(g, pg, folder=None):
                        "flipped": mirrored[k]} for k in range(len(paths))]}
 
 
-def lost(info, kept):
-    """What the merged video does not hold of one part (`kept`: its colour, None
-    for SDR): such a part is never ticked for the Trash for the user."""
+def lost(info, f):
+    """What the merged video (form() `f`) does not hold of one part: such a part is
+    never ticked for the Trash for the user."""
     kind, out = hdr(info), []
-    if kind and (kept is None or kept[0] != info["colour"][0]):
+    if kind and not f["hdr"]:
         out.append(f"its HDR ({kind}) became SDR")
-    if info["channels"] > 2:
-        out.append(f"its {info['channels']}-channel sound became stereo")
+    if info["bits"] > 8 and not f["deep"]:
+        out.append(f"its {info['bits']}-bit colour became 8-bit")
+    room = next(n for n, name, _ in LAYOUTS if name == f["layout"][0])
+    if info["channels"] > room:
+        out.append(f"its {info['channels']}-channel sound became {f['layout'][0]}")
     return out
 
 
@@ -414,7 +464,7 @@ def merge_group(g, pg, phase, folder=None):
         cache.save()
     _refuse_damaged(paths, damaged, segs)
     total = sum(b - a for _, a, b in segs)
-    codec = "hevc" if colour(info, segs) else "h264"
+    codec = "hevc" if form(info, segs)["deep"] else "h264"
     out = target(paths[0], folder)
     tmp = out + ".part.mp4"
     try:
@@ -430,8 +480,8 @@ def merge_group(g, pg, phase, folder=None):
         if os.path.exists(tmp):
             trash([tmp])            # never unlinked, even a half-written file of ours
         raise
-    kept = colour(info, segs)
-    return merged_groups(g, pg, out, [(pos[k], pos[k] + info[k]["dur"], mirrored[k], damaged[k], lost(info[k], kept))
+    f = form(info, segs)
+    return merged_groups(g, pg, out, [(pos[k], pos[k] + info[k]["dur"], mirrored[k], damaged[k], lost(info[k], f))
                                       for k in range(len(paths))], codec)
 
 

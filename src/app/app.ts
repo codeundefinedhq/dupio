@@ -1139,7 +1139,7 @@ function previewHTML(m: MergePreview, many: boolean, open: boolean) {
   const bar = m.used.map((u) => span(u.from, u.to, `p${u.part % 6}`, `${baseName(m.parts[u.part].path)}: ${secs(u.from)}–${secs(u.to)}`))
   return `<details class="mg" ${open ? "open" : ""}><summary class="mhead">${many ? `<input type="checkbox" data-mg="${m.group - 1}" checked>` : `<input type="hidden" data-mg="${m.group - 1}">`}
       <b title="${esc(m.out)}">${esc(baseName(m.out))}</b>
-      <small>${secs(m.length)} · ${m.w}×${m.h} · ${+m.fps.toFixed(2)} fps${m.hdr ? ` · HDR (${m.hdr})` : ""} · ${m.sound ? "sound" : "no sound"}</small></summary>
+      <small>${secs(m.length)} · ${m.w}×${m.h} · ${+m.fps.toFixed(2)} fps${m.hdr ? ` · HDR (${m.hdr})` : m.deep ? " · 10-bit" : ""} · ${m.layout && m.layout !== "stereo" ? `${m.layout} sound` : m.sound ? "sound" : "no sound"}</small></summary>
     ${whereHTML(m)}<div class="tl mres">${bar.join("")}</div>${rows.join("")}</details>`
 }
 // groups going: every checked box, and the one group of a single merge (no box)
