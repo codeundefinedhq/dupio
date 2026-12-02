@@ -50,7 +50,7 @@ def facts(path):
     """Display size (pixel shape and rotation applied), frame rate, colour, range,
     interlacing, audio, length and recording date of one video."""
     r = _run(["ffprobe", "-v", "error", "-show_entries",
-              "stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,field_order,"
+              "stream=codec_type,width,height,sample_aspect_ratio,avg_frame_rate,field_order,channels,"
               "color_transfer,color_primaries,color_space,color_range"
               ":stream_side_data=rotation:stream_tags=rotate:format=duration:format_tags=creation_time",
               "-of", "json", path], 60)
@@ -74,6 +74,8 @@ def facts(path):
                 "full_range": st.get("color_range") == "pc",
                 "interlaced": st.get("field_order") in ("tt", "bb", "tb", "bt"),
                 "audio": any(s.get("codec_type") == "audio" for s in doc["streams"]),
+                "channels": max((int(s.get("channels") or 0) for s in doc["streams"] if s.get("codec_type") == "audio"),
+                                default=0),
                 "dur": float(doc["format"]["duration"]),
                 "created": (doc["format"].get("tags") or {}).get("creation_time")}
     except (ValueError, KeyError, TypeError, StopIteration) as e:
@@ -381,6 +383,17 @@ def preview_group(g, pg, folder=None):
                        "flipped": mirrored[k]} for k in range(len(paths))]}
 
 
+def lost(info, kept):
+    """What the merged video does not hold of one part (`kept`: its colour, None
+    for SDR): such a part is never ticked for the Trash for the user."""
+    kind, out = hdr(info), []
+    if kind and (kept is None or kept[0] != info["colour"][0]):
+        out.append(f"its HDR ({kind}) became SDR")
+    if info["channels"] > 2:
+        out.append(f"its {info['channels']}-channel sound became stereo")
+    return out
+
+
 def _refuse_damaged(paths, damaged, segs):
     """A damaged part plays only where no sound part has the footage: that stretch
     may hold the damage, so the group is not merged."""
@@ -417,14 +430,15 @@ def merge_group(g, pg, phase, folder=None):
         if os.path.exists(tmp):
             trash([tmp])            # never unlinked, even a half-written file of ours
         raise
-    return merged_groups(g, pg, out, [(pos[k], pos[k] + info[k]["dur"], mirrored[k], damaged[k])
+    kept = colour(info, segs)
+    return merged_groups(g, pg, out, [(pos[k], pos[k] + info[k]["dur"], mirrored[k], damaged[k], lost(info[k], kept))
                                       for k in range(len(paths))], codec)
 
 
 def merged_groups(g, pg, out, places, codec):
     """The group as it reads after a merge: the merged video to keep, every part
-    listed beside it with its place in it, all kept until the user ticks them.
-    places: (start, end, mirrored, damage) per part."""
+    listed beside it with its place in it and what the merge lost of it (the app
+    ticks the parts that lost nothing). places: (start, end, mirrored, damage, lost) per part."""
     f = facts(out)
     size = os.path.getsize(out)
     parts = [{"path": g["keep"], "size": g["keep_size"], "info": g["keep_info"], "damage": g["keep_damage"],
@@ -434,8 +448,8 @@ def merged_groups(g, pg, out, places, codec):
           "keep_size": size, "keep_damage": None, "keep_checked": True, "keep_place": None,
           "remove": [{"path": r["path"], "distance": 0.0, "mirrored": m, "cropped": False,
                       "sharper": False, "clip_at": [round(a, 2), round(b, 2)], "sound": None, "damage": bad,
-                      "place": None, "size": r["size"], "info": r["info"]}
-                     for r, (a, b, m, bad) in zip(parts, places)],
+                      "place": None, "size": r["size"], "info": r["info"], "lost": gone}
+                     for r, (a, b, m, bad, gone) in zip(parts, places)],
           "reclaimable": sum(r["size"] for r in parts)}
     pgo = {"kind": "similar", "keep": [out] + [r["path"] for r in parts], "remove": [],
            "sig": dict(pg["sig"], **{out: signature(out)})}

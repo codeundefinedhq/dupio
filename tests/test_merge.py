@@ -58,7 +58,7 @@ class Segments(unittest.TestCase):
 
 
 SDR_PART = {"w": 640, "h": 360, "fps": 25.0, "audio": True, "dur": 60.0,
-            "colour": (None, None, None), "created": None, "full_range": False, "interlaced": False}
+            "colour": (None, None, None), "created": None, "full_range": False, "interlaced": False, "channels": 2}
 HLG_PART = dict(SDR_PART, colour=("arib-std-b67", "bt2020", "bt2020nc"))
 PQ_PART = dict(SDR_PART, colour=("smpte2084", "bt2020", "bt2020nc"))
 FFMPEG_8 = {"encoder=libx265": "Encoder libx265 [libx265 H.265 / HEVC]:", "filter=scale": "intent"}
@@ -205,6 +205,16 @@ class PartsMeetOnOneGround(unittest.TestCase):
         cmd, _ = self.cmd(SDR_PART, SDR_PART)
         self.assertEqual(cmd[cmd.index("-i") - 2:cmd.index("-i")], ["-t", "30.000"])
         self.assertEqual(cmd.count("-ss"), 1)
+
+
+class Lost(unittest.TestCase):
+    def test_what_the_merged_video_does_not_hold_of_a_part(self):
+        hlg = HLG_PART["colour"]
+        self.assertEqual(merge.lost(SDR_PART, None), [])
+        self.assertEqual(merge.lost(HLG_PART, hlg), [])
+        self.assertEqual(merge.lost(HLG_PART, None), ["its HDR (HLG) became SDR"])
+        self.assertEqual(merge.lost(PQ_PART, hlg), ["its HDR (PQ) became SDR"])
+        self.assertEqual(merge.lost(dict(SDR_PART, channels=6), None), ["its 6-channel sound became stereo"])
 
 
 class Preview(unittest.TestCase):

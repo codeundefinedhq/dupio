@@ -16,6 +16,9 @@ interface Removal {
   damage: string | null
   size: number
   info: string
+  /** a merged group's part: what the merged video does not hold of it (HDR, surround
+   * sound); empty: it holds all of it, and the part is ticked for the Trash */
+  lost?: string[]
 }
 
 interface ExactGroup {

@@ -195,6 +195,15 @@ const MIGRATIONS: { needs: (report: Report) => boolean; run: (report: Report) =>
         }
       }),
   },
+  {
+    // what a merge lost of each part (HDR, surround): merges before it was recorded
+    // leave it unknown, so none of their parts is ticked for the user
+    needs: (report) => similar(report).some((g) => g.merged && g.remove.some((r) => r.lost === undefined)),
+    run: (report) =>
+      similar(report).forEach((g) => {
+        if (g.merged) for (const r of g.remove) r.lost ??= ["merged by an older version, what it lost is unknown"]
+      }),
+  },
 ]
 // a length in an info line ("640x360  h264  1:00  6.2 MiB  0.9 Mb/s"), in seconds
 const lengthOf = (info: string) => {
