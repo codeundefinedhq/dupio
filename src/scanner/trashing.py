@@ -5,9 +5,10 @@ import os
 import sys
 
 import fpcache
+import verify
 from exact import digest
 from fpcache import save_cache
-from media import signature
+from media import IMAGE_EXT, signature
 from plan import READABLE_PLANS
 from recycle import trash
 from runtime import human, note, plural, warn
@@ -57,6 +58,14 @@ def apply_plan(path):
             if keeper is None and not wipe:
                 warn(f"skipped a group: the copy to keep is missing or changed: "
                      f"{', '.join(g['keep'][:1])}")
+                skipped += len(g["remove"])
+                continue
+            # mtime can be set back after an edit (touch -r): the damage cache is keyed
+            # by ctime too, so a keeper edited since its check is read again here
+            why = keeper and verify.changed_damage(keeper, os.path.splitext(keeper)[1].lower() in IMAGE_EXT,
+                                                   fpcache.CACHE)
+            if why:
+                warn(f"skipped a group: the copy to keep changed since the scan and is not sound ({why}): {keeper}")
                 skipped += len(g["remove"])
                 continue
             for p in g["remove"]:

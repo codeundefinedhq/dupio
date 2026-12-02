@@ -187,6 +187,26 @@ def check(vs, cache, jobs, progress=None, deep=False):
     return {v["path"]: r for v in vs if (r := _verdict[os.path.abspath(v["path"])])}
 
 
+def changed_damage(path, image, cache):
+    """Why a file whose state (ctime included) has no verdict cached is not sound,
+    read now; None when a verdict for its state is cached (the file is as it was
+    checked, whatever the verdict: the user may have chosen it) or the read is clean."""
+    global _cache
+    if _cache is None:
+        _cache = filecache.FileCache(cache, "verified")
+    ap = os.path.abspath(path)
+    st = filecache.state(ap)
+    if st is None:
+        return "not checked: the file could not be read"
+    if _cached(_cache, ap, st, False) is not filecache.MISSING:
+        return None
+    r, final = damage(command({"path": ap, "image": image}, deep=True))
+    if final:
+        _cache.put(ap, FIELD_DEEP, r, st)
+        _cache.save()
+    return r
+
+
 def known(path):
     """The reason a file this process checked is not proven sound; None if it
     is sound or was never checked (see checked())."""
