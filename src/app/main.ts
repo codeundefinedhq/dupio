@@ -453,11 +453,12 @@ ipcMain.handle("delete", async (_e, choice: Record<number, Split>) => {
 
 // joins overlap groups into one video each (merge.py); the scanner saves the report
 // after every finished merge, so it is read back whatever happened, a Cancel included
-ipcMain.handle("merge", async (_e, groups: number[]): Promise<MergeResult> => {
+const intoArgs = (into: Into) => Object.entries(into).flatMap(([gi, dir]) => ["--into", `${+gi + 1}=${dir}`])
+ipcMain.handle("merge", async (_e, groups: number[], into: Into): Promise<MergeResult> => {
   if (proc) return { error: "already running" }
   if (!scanned) return { error: "scan first" }
   const root = scanned.root
-  const r = await run(["--merge", path.join(path.resolve(root), PLAN_FILE), "--groups", groups.map((g) => g + 1).join(",")], log)
+  const r = await run(["--merge", path.join(path.resolve(root), PLAN_FILE), "--groups", groups.map((g) => g + 1).join(","), ...intoArgs(into)], log)
   scanned = null
   let res: { merged: { group: number }[]; failed: { group: number; why: string }[] } = { merged: [], failed: [] }
   try {
@@ -471,11 +472,11 @@ ipcMain.handle("merge", async (_e, groups: number[]): Promise<MergeResult> => {
   }
 })
 
-ipcMain.handle("mergePreview", async (_e, groups: number[]) => {
+ipcMain.handle("mergePreview", async (_e, groups: number[], into: Into) => {
   if (proc) return { error: "already running" }
   if (!scanned) return { error: "scan first" }
   const plan = path.join(path.resolve(scanned.root), PLAN_FILE)
-  const r = await run(["--merge", plan, "--preview", "--groups", groups.map((g) => g + 1).join(",")], log)
+  const r = await run(["--merge", plan, "--preview", "--groups", groups.map((g) => g + 1).join(","), ...intoArgs(into)], log)
   if (r.code) return { error: r.last || "preview exited " + r.code }
   try {
     return JSON.parse(r.out)

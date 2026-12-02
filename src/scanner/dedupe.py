@@ -102,9 +102,12 @@ def main():
                          "each file against the scan; nothing is scanned")
     ap.add_argument("--merge", metavar="PLAN.json",
                     help="join each group of videos sharing footage (--groups) into one "
-                         "re-encoded video beside its first; the parts are kept; nothing is scanned")
+                         "re-encoded video beside its first (or --into); the parts are kept; nothing is scanned")
     ap.add_argument("--groups", default="",
                     help="with --merge: group numbers from 1, comma-separated, as listed")
+    ap.add_argument("--into", action="append", default=[], metavar="N=FOLDER",
+                    help="with --merge: put group N's merged video in FOLDER instead of beside its "
+                         "first part; repeat for more groups")
     ap.add_argument("--preview", action="store_true",
                     help="with --merge: print what each merge would make, and merge nothing")
     args = ap.parse_args()
@@ -128,7 +131,8 @@ def main():
     if args.merge is not None:      # merging videos that share footage: no scan
         try:
             wanted = [int(x) - 1 for x in args.groups.split(",") if x.strip()]
-            result = (preview_groups if args.preview else merge_groups)(args.merge, wanted)
+            into = {int(n) - 1: folder for n, _, folder in (x.partition("=") for x in args.into)}
+            result = (preview_groups if args.preview else merge_groups)(args.merge, wanted, into)
         except ValueError as e:
             sys.exit(f"cannot merge: {e}")
         if args.json:

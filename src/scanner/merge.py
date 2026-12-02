@@ -42,6 +42,10 @@ class MergeFailed(Exception):
     pass
 
 
+class FolderRefused(MergeFailed):
+    """The folder asked for (--into) is missing or not writable."""
+
+
 def facts(path):
     """Display size (pixel shape and rotation applied), frame rate, colour, range,
     interlacing, audio, length and recording date of one video."""
@@ -306,9 +310,16 @@ def _encode(cmd, total, phase, out):
         raise MergeFailed(f"ffmpeg stopped: {err.strip().splitlines()[-1] if err.strip() else p.returncode}")
 
 
-def target(first):
-    """A new file beside `first`: "<name> (merged).mp4", numbered if taken."""
-    base = os.path.splitext(first)[0] + " (merged)"
+def writable(folder):
+    """Refuse a folder asked for (--into) that is missing or not writable."""
+    if folder is not None and not (os.path.isdir(folder) and os.access(folder, os.W_OK)):
+        raise FolderRefused(f"cannot write into {folder}")
+
+
+def target(first, folder=None):
+    """A new file named after `first` in `folder` (default: beside it):
+    "<name> (merged).mp4", numbered if taken."""
+    base = os.path.join(folder or os.path.dirname(first), os.path.splitext(os.path.basename(first))[0] + " (merged)")
     k, out = 1, base + ".mp4"
     while os.path.exists(out) or os.path.exists(out + ".part.mp4"):
         k += 1
@@ -345,10 +356,11 @@ def _parts(g, pg):
     return paths, info, [m != turn for _, _, m in files], [(pl[0], m) for _, pl, m in files], damaged, rank
 
 
-def preview_group(g, pg):
+def preview_group(g, pg, folder=None):
     """What merging would make, from the scan's places (no join is lined up, so each
     cut may still move by a few frames): output facts and the stretch of every part
     used, in seconds of the merged video."""
+    writable(folder)
     paths, info, mirrored, places, damaged, rank = _parts(g, pg)
     segs, pos = segments(places, [i["dur"] for i in info], lambda i, j, cut, rough: rough, rank)
     _refuse_damaged(paths, damaged, segs)
@@ -359,7 +371,7 @@ def preview_group(g, pg):
     for i, a, b in segs:
         used.append({"part": i, "from": round(t, 2), "to": round(t + b - a, 2)})
         t += b - a
-    return {"out": target(paths[0]), "w": w, "h": h, "fps": round(fps, 3), "sound": sound,
+    return {"out": target(paths[0], folder), "w": w, "h": h, "fps": round(fps, 3), "sound": sound,
             "hdr": keep and HDR[keep[0]],
             "length": round(t, 2), "used": used,
             "parts": [{"path": g["keep"] if k == 0 else g["remove"][k - 1]["path"],
@@ -378,8 +390,9 @@ def _refuse_damaged(paths, damaged, segs):
                               "and no sound part has all of its footage")
 
 
-def merge_group(g, pg, phase):
+def merge_group(g, pg, phase, folder=None):
     """Merge one overlap group; returns (merged report group, plan group)."""
+    writable(folder)
     paths, info, mirrored, places, damaged, rank = _parts(g, pg)
     cache = filecache.FileCache(fpcache.CACHE, "framehashes")
     try:
@@ -389,7 +402,7 @@ def merge_group(g, pg, phase):
     _refuse_damaged(paths, damaged, segs)
     total = sum(b - a for _, a, b in segs)
     codec = "hevc" if colour(info, segs) else "h264"
-    out = target(paths[0])
+    out = target(paths[0], folder)
     tmp = out + ".part.mp4"
     try:
         _encode(command(paths, info, segs, mirrored, tmp), total, phase, out)
@@ -433,7 +446,7 @@ def _overlap(report, gi):
     return 0 <= gi < len(report["groups"]) and report["groups"][gi].get("overlap")
 
 
-def preview_groups(plan_path, wanted):
+def preview_groups(plan_path, wanted, into=None):
     """{"groups": [preview_group() + {group}], "failed": [{group, why}]}, groups
     numbered from 1 as in --groups; nothing is written."""
     plan, report, _ = load_pair(plan_path)
@@ -443,13 +456,13 @@ def preview_groups(plan_path, wanted):
             failed.append({"group": gi + 1, "why": "not a group of videos sharing footage"})
             continue
         try:
-            done.append(dict(preview_group(report["groups"][gi], plan["groups"][gi]), group=gi + 1))
+            done.append(dict(preview_group(report["groups"][gi], plan["groups"][gi], (into or {}).get(gi)), group=gi + 1))
         except MergeFailed as e:
-            failed.append({"group": gi + 1, "why": str(e)})
+            failed.append({"group": gi + 1, "why": str(e), "folder": isinstance(e, FolderRefused)})
     return {"groups": done, "failed": failed}
 
 
-def merge_groups(plan_path, wanted):
+def merge_groups(plan_path, wanted, into=None):
     """Merge the overlap groups numbered `wanted` of a saved scan, one after
     another, saving the report and plan after each, so a Cancel keeps what
     finished. Returns {"merged": [{group, path}], "failed": [{group, why}]},
@@ -463,7 +476,7 @@ def merge_groups(plan_path, wanted):
         g = report["groups"][gi]
         phase = f"Merging {plural(1 + len(g['remove']), 'video')}" + (f" (group {k} of {len(wanted)})" if len(wanted) > 1 else "")
         try:
-            rg, pg = merge_group(g, plan["groups"][gi], phase)
+            rg, pg = merge_group(g, plan["groups"][gi], phase, (into or {}).get(gi))
         except MergeFailed as e:
             warn(f"group {gi + 1} not merged: {e}")
             failed.append({"group": gi + 1, "why": str(e)})

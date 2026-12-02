@@ -764,6 +764,31 @@
         display: flex;
         flex-direction: column;
       }
+      .mwhere {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        margin: 6px 0 2px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .mwhere select {
+        max-width: min(420px, 100%);
+        text-overflow: ellipsis;
+      }
+      .g.flash {
+        animation: flash 2s ease-out;
+      }
+      @keyframes flash {
+        0%,
+        50% {
+          box-shadow: 0 0 0 3px var(--accent);
+        }
+        100% {
+          box-shadow: 0 0 0 3px transparent;
+        }
+      }
       .mname {
         display: flex;
         align-items: center;
@@ -1408,8 +1433,7 @@
         <div id="mbody"></div>
         <div class="mfoot">
           <div class="mnote">
-            Re-encoded into a new video beside the first part. Where parts overlap, the sharpest plays; each cut is lined up to the frame while
-            merging.
+            Re-encoded into a new video in the folder shown. Where parts overlap, the sharpest plays; each cut is lined up to the frame while merging.
             <label class="mtrash"
               ><input id="mtrash" type="checkbox" /> Move the parts to the Trash once merged
               <small>only after the merged video is made and checks out sound</small></label

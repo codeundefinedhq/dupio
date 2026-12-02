@@ -230,6 +230,20 @@ class Preview(unittest.TestCase):
 
 
 class Target(unittest.TestCase):
+    def test_a_chosen_folder_takes_the_merged_video(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(merge.target("/x/parts/a.mov", d), os.path.join(d, "a (merged).mp4"))
+
+    def test_a_folder_that_cannot_take_it_is_refused_before_any_read(self):
+        """A missing or read-only folder failed only after every part was checked and lined up."""
+        g = {"keep": "a", "keep_place": [0.0, 60.0], "keep_damage": None, "remove": []}
+        with mock.patch.object(merge, "_parts", side_effect=AssertionError("read")):
+            for bad in ("/nonexistent/folder", "/"):
+                for call in (lambda: merge.preview_group(g, {"sig": {}}, bad), lambda: merge.merge_group(g, {"sig": {}}, "M", bad)):
+                    with self.assertRaises(merge.FolderRefused):
+                        call()
+
     def test_never_overwrites_an_earlier_merge(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

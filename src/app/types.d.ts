@@ -130,6 +130,9 @@ interface MergePreview {
   }[]
 }
 
+/** group number (from 0) → the folder its merged video goes into; a group left out: beside its first part */
+type Into = Record<number, string>
+
 interface Api {
   /** Node's process.platform: darwin, linux or win32 */
   platform: string
@@ -141,9 +144,12 @@ interface Api {
   del(choice: Record<number, Split>): Promise<{ ok: true; report?: Report; missing?: string[] } | { error: string }>
   /** joins each listed overlap group (numbers from 0) into one video; `report`: the
    * results as saved after it, also after a Cancel (finished merges stay) */
-  merge(groups: number[]): Promise<MergeResult>
+  merge(groups: number[], into: Into): Promise<MergeResult>
   /** what merge() would make of each group, nothing written; groups numbered from 1 in the answer */
-  mergePreview(groups: number[]): Promise<{ groups: MergePreview[]; failed: { group: number; why: string }[] } | { error: string }>
+  mergePreview(
+    groups: number[],
+    into: Into,
+  ): Promise<{ groups: MergePreview[]; failed: { group: number; why: string; folder: boolean }[] } | { error: string }>
   reveal(p: string): Promise<void>
   saveChoices(c: Choices): Promise<void>
   saved(root: string): Promise<SavedResult>

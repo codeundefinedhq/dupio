@@ -1089,6 +1089,21 @@ $("mergeall").onclick = () => askMerge(mergeable())
 const MERGE_OPEN = 2 // more groups than this start folded in the merge dialog: one line each
 const mergeDlg = document.getElementById("mergedlg") as HTMLDialogElement
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p
+const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, "")
+const inside = (p: string, root: string) => p === root || p.startsWith(root.replace(/[\\/]$/, "") + (root.includes("\\") ? "\\" : "/"))
+// where a group's merged video goes: a part's folder (the first part's unless chosen)
+// or any other; the parts' folders are offered first, since they are where the footage lives
+function whereHTML(m: MergePreview) {
+  const dir = dirOf(m.out),
+    home = dirOf(m.parts[0].path),
+    dirs = [...new Set(m.parts.map((p) => dirOf(p.path)))]
+  const notes = [
+    dirs.length > 1 && `its parts are in ${dirs.length} folders`,
+    scanRoot && !inside(dir, scanRoot) && "outside the scanned folder: a new scan of it will not list the merged video",
+  ].filter(Boolean)
+  const opts = [...new Set([...dirs, dir])].map((d) => `<option value="${esc(d)}"${d === dir ? " selected" : ""}>${esc(d)}</option>`)
+  return `<div class="mwhere">Saved in <select data-into="${m.group - 1}" data-home="${esc(home)}" title="${esc(dir)}">${opts.join("")}<option value="">Another folder…</option></select>${notes.map((n) => `<small>${n}</small>`).join("")}</div>`
+}
 function secs(s: number) {
   const t = Math.round(s)
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`
@@ -1118,7 +1133,7 @@ function previewHTML(m: MergePreview, many: boolean, open: boolean) {
   return `<details class="mg" ${open ? "open" : ""}><summary class="mhead">${many ? `<input type="checkbox" data-mg="${m.group - 1}" checked>` : `<input type="hidden" data-mg="${m.group - 1}">`}
       <b title="${esc(m.out)}">${esc(baseName(m.out))}</b>
       <small>${secs(m.length)} · ${m.w}×${m.h} · ${+m.fps.toFixed(2)} fps${m.hdr ? ` · HDR (${m.hdr})` : ""} · ${m.sound ? "sound" : "no sound"}</small></summary>
-    <div class="tl mres">${bar.join("")}</div>${rows.join("")}</details>`
+    ${whereHTML(m)}<div class="tl mres">${bar.join("")}</div>${rows.join("")}</details>`
 }
 // groups going: every checked box, and the one group of a single merge (no box)
 const mergePicked = () =>
@@ -1130,13 +1145,43 @@ function mergeCount() {
   $("mgo").disabled = !n
   $("mgo").textContent = n > 1 ? `Merge ${n} groups` : "Merge"
 }
-let asking = false
+let asking = false,
+  mergeAsked: number[] = []
+const mergeInto = new Map<number, string>() // a group's chosen folder; absent: beside its first part
+const intoOf = (gs: number[]): Into => Object.fromEntries(gs.flatMap((gi) => (mergeInto.has(gi) ? [[gi, mergeInto.get(gi) ?? ""]] : [])))
 async function askMerge(gs: number[]) {
   if (busy || asking || !gs.length) return
+  mergeAsked = gs
+  mergeInto.clear()
+  if (!(await drawMergeDialog())) return
+  mergeDlg.returnValue = ""
+  mergeDlg.showModal()
+}
+// the preview again after a folder changed: the boxes unticked and the cards opened stay so
+async function drawMergeDialog() {
+  const gs = mergeAsked,
+    unticked = new Set(
+      $$("#mbody input[type=checkbox][data-mg]")
+        .filter((el) => !el.checked)
+        .map((el) => el.dataset.mg),
+    ),
+    opened = [...document.querySelectorAll<HTMLDetailsElement>("#mbody details.mg")].map(
+      (d) => [d.querySelector<HTMLElement>("[data-mg]")?.dataset.mg, d.open] as const,
+    )
   asking = true
-  const res = await api.mergePreview(gs)
+  let res = await api.mergePreview(gs, intoOf(gs))
+  // a folder that cannot take the video: back to the default, the folder list stays to pick again
+  const refused = "error" in res ? [] : res.failed.filter((f) => f.folder)
+  if (refused.length) {
+    for (const f of refused) mergeInto.delete(f.group - 1)
+    toast(`Cannot use that folder: ${refused[0].why}`)
+    res = await api.mergePreview(gs, intoOf(gs))
+  }
   asking = false
-  if ("error" in res) return toast(res.error)
+  if ("error" in res) {
+    toast(res.error)
+    return false
+  }
   const many = gs.length > 1
   $("mtitle").textContent = many
     ? `Merge ${gs.length} groups, each into one video`
@@ -1144,7 +1189,6 @@ async function askMerge(gs: number[]) {
   $("mbody").innerHTML =
     res.groups.map((m) => previewHTML(m, many, res.groups.length <= MERGE_OPEN)).join("") +
     res.failed.map((f) => `<section class="mg off"><b>Group ${f.group}</b> <small>Cannot merge: ${esc(f.why)}</small></section>`).join("")
-  mergeCount()
   for (const el of $$(".mthumb", $("mbody"))) {
     const p = (el.closest(".mrow") as HTMLElement | null)?.dataset.path ?? ""
     if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p))
@@ -1152,10 +1196,27 @@ async function askMerge(gs: number[]) {
       if (t) el.style.backgroundImage = `url("file://${encodeURI(t)}")`
     })
   }
-  mergeDlg.returnValue = ""
-  mergeDlg.showModal()
+  for (const el of $$("#mbody input[type=checkbox][data-mg]")) if (unticked.has(el.dataset.mg)) el.checked = false
+  for (const [g, open] of opened) {
+    const d = $("mbody").querySelector(`[data-mg="${g}"]`)?.closest("details")
+    if (d) d.open = open
+  }
+  mergeCount()
+  return true
 }
-$("mbody").onchange = mergeCount
+$("mbody").onchange = async (e) => {
+  const sel = (e.target as Element).closest("select[data-into]") as HTMLSelectElement | null
+  if (!sel) return mergeCount()
+  const gi = +(sel.dataset.into ?? -1),
+    dir = sel.value || (await api.pick())
+  if (!dir) {
+    sel.value = sel.title // "Another folder…" cancelled: back to the folder it was
+    return
+  }
+  if (dir === sel.dataset.home) mergeInto.delete(gi)
+  else mergeInto.set(gi, dir)
+  await drawMergeDialog()
+}
 // a part's row works like a tile: the thumbnail and a double-click open it, and Open, Finder and Copy
 function partAction(a: string | undefined, p: string) {
   if (a === "open") api.open(p)
@@ -1197,18 +1258,34 @@ async function mergeGroups(gs: number[], thenTrash: boolean) {
   // the saved report is rewritten by the scanner: what is on screen goes into it first
   clearTimeout(saveT)
   await api.saveChoices(currentChoices())
-  const res = await api.merge(gs)
+  const res = await api.merge(gs, intoOf(gs))
   setBusy(false)
   if ("error" in res) return toast(res.error)
   if (res.report) {
     missing = new Set(res.missing || [])
+    for (const gi of res.merged) folds.delete(gi)
     show(res.report, "")
   }
   const why = res.failed.length ? ` · ${res.failed.length} not merged: ${res.failed[0].why}` : ""
-  const n = res.merged.length
-  toast((res.cancelled ? "Merging cancelled" : `Merged ${n} group${n === 1 ? "" : "s"}`) + why)
+  const n = res.merged.length,
+    made = n === 1 && res.report ? keepOf(res.report.groups[res.merged[0]])[0] : ""
+  toast(
+    (res.cancelled ? "Merging cancelled" : made ? `Merged into ${baseName(made)}, in ${dirOf(made)}` : `Merged ${n} group${n === 1 ? "" : "s"}`) +
+      why,
+  )
+  landOn(res.merged[0])
   // Cancel removes nothing, even the parts of merges that finished before it
   if (thenTrash && n && !res.cancelled) await trashParts(res.merged)
+}
+
+// a merged group sorts with the groups that have nothing left to clean up, often far
+// down: the list goes to it and marks it for a moment
+function landOn(gi: number | undefined) {
+  const sec = gi === undefined ? null : (document.querySelector(`.g[data-g="${gi}"]`) as HTMLElement | null)
+  if (!sec) return
+  sec.scrollIntoView({ block: "center" })
+  sec.classList.add("flash")
+  setTimeout(() => sec.classList.remove("flash"), 2000)
 }
 
 // merged groups: the merged video stays and its parts go, through the usual Trash
