@@ -37,6 +37,38 @@ class CachedUnreadableVideo(unittest.TestCase):
         self.assertFalse(any("more" in line for line in logged))
 
 
+class CtimeInTheKey(unittest.TestCase):
+    def scan(self, d, entry):
+        import filecache
+        path = os.path.join(d, "a.mp4")
+        with open(path, "wb") as f:
+            f.write(b"x" * 64)
+        cache = {path: dict(entry(path), fp=None)}
+        args = argparse.Namespace(clips=False, cropped_clips=False, jobs=1)
+        with mock.patch.object(library, "load_cache", return_value=cache), \
+                mock.patch.object(library, "prune_cache", return_value=[]), \
+                mock.patch.object(library, "save_cache") as saved, \
+                mock.patch.object(library, "note") as note:
+            library.fingerprint_all(d, args, [(64, path)])
+        logged = " ".join(c.args[0] for c in note.call_args_list)
+        return cache[path], logged, saved, path, filecache.ctime(path)
+
+    def test_an_entry_from_before_ctime_is_taken_once_and_given_it(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            entry, logged, saved, path, ct = self.scan(d, lambda p: {"sig": library.signature(p)})
+        self.assertIn("Nothing to read", logged)
+        self.assertEqual(entry["ctime"], ct)
+        self.assertIn(path, saved.call_args.args[1])
+
+    def test_an_edit_with_its_mtime_set_back_is_read_again(self):
+        """The key was size, mtime and inode: such an edit reused a stale fingerprint."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            entry, logged, _, _, ct = self.scan(d, lambda p: {"sig": library.signature(p), "ctime": 1})
+        self.assertIn("Reading 1 file", logged)
+
+
 class WhyRead(unittest.TestCase):
     def test_each_reason_is_counted(self):
         def item(ap, need_fp):

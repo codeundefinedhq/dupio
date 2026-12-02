@@ -38,12 +38,19 @@ def fingerprint_all(root, args, listing):
     want_snd = args.clips and args.cropped_clips   # sound places cropped clips
     gap = kf_max_gap(CLIP_TOLERANCE)
     todo, ready, seen, unsure = [], [], set(), []
+    changed, outdated, ctimes = set(), set(), {}
     for size, p in paths:
         ap = os.path.abspath(p)
         seen.add(ap)
         sig = signature(ap)
+        ctimes[ap] = filecache.ctime(ap)
         hit = cache.get(ap)
-        if not (hit and hit.get("sig") == sig):
+        if hit and hit.get("sig") == sig and "ctime" not in hit:
+            # cached before ctime was kept: taken as it is, once, and given its ctime
+            hit = cache[ap] = dict(hit, ctime=ctimes[ap])
+            changed.add(ap)
+        # ctime too: an edit with its mtime set back (touch -r) reused a stale fingerprint
+        if not (hit and hit.get("sig") == sig and hit.get("ctime") == ctimes[ap]):
             hit = None
         need_fp = hit is None
         is_video = os.path.splitext(p)[1].lower() in VIDEO_EXT
@@ -58,7 +65,6 @@ def fingerprint_all(root, args, listing):
             todo.append((size, p, ap, sig, need_fp, need_dense, need_snd))
         else:
             ready.append((size, p, ap, sig))
-    changed, outdated = set(), set()
     if unsure:
         # fingerprints cached before frames were sampled after the lead-in (and
         # .ts seeks made exact): only files where that changes anything are read again
@@ -116,7 +122,7 @@ def fingerprint_all(root, args, listing):
                 size, p, ap, sig, need_fp, need_dense, need_snd = futures[fut]
                 fp, dense, snd = res
                 entry = cache.get(ap) if not need_fp else None
-                entry = dict(entry) if entry else {"sig": sig, "fp": fp}
+                entry = dict(entry) if entry else {"sig": sig, "ctime": ctimes[ap], "fp": fp}
                 if need_snd:
                     entry["snd"] = snd
                 if need_dense and dense is not None:

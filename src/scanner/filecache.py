@@ -94,6 +94,14 @@ def plain(x):
     return x
 
 
+def ctime(path):
+    """The file's ctime (see state()); None when it cannot be read."""
+    try:
+        return os.stat(path).st_ctime_ns
+    except OSError:
+        return None
+
+
 def state(path):
     """Size, mtime, ctime and inode. ctime moves on every write and can't be set
     back by a tool, so a file edited in place never reuses a stale result (not on
