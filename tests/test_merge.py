@@ -240,7 +240,9 @@ class Target(unittest.TestCase):
         """A missing or read-only folder failed only after every part was checked and lined up."""
         g = {"keep": "a", "keep_place": [0.0, 60.0], "keep_damage": None, "remove": []}
         with mock.patch.object(merge, "_parts", side_effect=AssertionError("read")):
-            for bad in ("/nonexistent/folder", "/"):
+            # Windows reports every folder writable (it ignores a folder's read-only flag):
+            # there ffmpeg's own failure to write refuses it, later
+            for bad in ("/nonexistent/folder",) + (() if sys.platform == "win32" else ("/",)):
                 for call in (lambda: merge.preview_group(g, {"sig": {}}, bad), lambda: merge.merge_group(g, {"sig": {}}, "M", bad)):
                     with self.assertRaises(merge.FolderRefused):
                         call()
