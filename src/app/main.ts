@@ -309,7 +309,7 @@ ipcMain.handle("open", (_e, p) => shell.openPath(p))
 ipcMain.handle("copy", (_e, t) => clipboard.writeText(t))
 
 // Thumbnails: Quick Look (qlmanage) on macOS, which previews anything Finder can;
-// elsewhere ffmpeg, so videos and images only. Cached by path+size+mtime; 4 at once.
+// elsewhere ffmpeg, so videos and images only. Cached by path+size+mtime+ctime; 4 at once.
 const THUMBS = path.join(app.getPath("temp"), "dedupe-thumbs")
 let running = 0
 const waiting: (() => void)[] = []
@@ -341,7 +341,7 @@ ipcMain.handle("thumb", async (_e, p) => {
   } catch {
     return null
   }
-  const key = crypto.createHash("sha1").update(`${p}|${st.size}|${st.mtimeMs}`).digest("hex")
+  const key = crypto.createHash("sha1").update(`${p}|${st.size}|${st.mtimeMs}|${st.ctimeMs}`).digest("hex")
   const out = path.join(THUMBS, key + ".png")
   if (fs.existsSync(out)) return out
   await slot()

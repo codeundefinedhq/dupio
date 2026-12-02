@@ -75,5 +75,5 @@ sequenceDiagram
 
 ## Thumbnails
 
-- `src/app/main.ts` makes them with `qlmanage -t` (Quick Look) on macOS and with ffmpeg elsewhere (videos and images only), 4 at a time, **newest request first**, cached on disk by path + size + mtime.
+- `src/app/main.ts` makes them with `qlmanage -t` (Quick Look) on macOS and with ffmpeg elsewhere (videos and images only), 4 at a time, **newest request first**, cached on disk by path + size + mtime + ctime.
 - The page asks only for tiles within 300 px of the visible area (IntersectionObserver rooted on `#out`), caches each file's answer for the session, and drops the image again when a tile is more than 3,000 px away.
