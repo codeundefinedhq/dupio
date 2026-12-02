@@ -172,7 +172,8 @@ def check(vs, cache, jobs, progress=None, deep=False):
                     progress("Checking kept copies for damage", done[0], len(todo), v["path"])
                 _verdict[ap] = r
             if final:
-                verdicts.put(ap, FIELD_DEEP if cmd != command(v) else FIELD, r, states[ap])
+                # a read that decodes every frame in both modes answers a deep check too
+                verdicts.put(ap, FIELD_DEEP if cmd == command(v, deep=True) else FIELD, r, states[ap])
         try:
             with ThreadPoolExecutor(max_workers=min(jobs, len(todo))) as ex:
                 list(ex.map(one, todo))
