@@ -11,7 +11,7 @@ from plan import REPORT_FILE, load_pair, save_pair
 from runtime import note, plural, warn
 
 # every filecache.FileCache a scan writes; a trashed file's entries are dead weight
-PER_FILE_CACHES = ("hashes", "verified", "clipchecks", "soundchecks", "framehashes")
+PER_FILE_CACHES = ("hashes", "verified", "clipchecks", "soundchecks", "framehashes", "mergefacts")
 
 
 def forget_cached(gone):

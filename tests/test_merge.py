@@ -324,6 +324,25 @@ class BestOffset(unittest.TestCase):
 
 
 
+class FactsCache(unittest.TestCase):
+    def test_a_preview_and_its_merge_probe_each_part_once(self):
+        """facts() ran ffprobe again for every part on every preview and merge."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "a.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=1", video], check=True)
+            calls = []
+            real = merge._probe
+            with mock.patch.object(merge.fpcache, "CACHE", os.path.join(d, "videos.marshal")), \
+                    mock.patch.object(merge, "_facts_cache", None), \
+                    mock.patch.object(merge, "_probe", lambda p: calls.append(p) or real(p)):
+                first = merge.facts(video)
+                again = merge.facts(video)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(first, again)
+            self.assertIsInstance(again["colour"], tuple)
+
+
 class JoinFrameCache(unittest.TestCase):
     def test_a_join_read_once_is_not_read_again(self):
         """A merge tried again (cancelled, a failed encode) decoded every join's frames again."""

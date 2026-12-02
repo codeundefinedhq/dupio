@@ -13,6 +13,7 @@ import numpy as np
 
 import filecache
 import fpcache
+import scancache
 import verify
 from media import MATCH, bars, signature, timed_frames
 from plan import load_pair, save_pair
@@ -49,7 +50,30 @@ class FolderRefused(MergeFailed):
     """The folder asked for (--into) is missing or not writable."""
 
 
+_facts_cache = None
+
+
 def facts(path):
+    """_probe(), kept in mergefacts.marshal per file state: a preview and its merge
+    probe each part once. The field is a digest of this module, so a fact added to
+    _probe() is never missing from an answer cached before it."""
+    global _facts_cache
+    code = scancache.key(("merge.py",), ())
+    if code is None:
+        return _probe(path)
+    if _facts_cache is None:
+        _facts_cache = filecache.FileCache(fpcache.CACHE, "mergefacts")
+    st, field = filecache.state(path), "facts|" + code
+    hit = _facts_cache.get(path, field, st)
+    if hit is not filecache.MISSING:
+        return dict(hit, colour=tuple(hit["colour"]))
+    got = _probe(path)
+    _facts_cache.put(path, field, got, st)
+    _facts_cache.save()
+    return got
+
+
+def _probe(path):
     """Display size (pixel shape and rotation applied), frame rate, colour, range,
     interlacing, audio, length and recording date of one video."""
     r = _run(["ffprobe", "-v", "error", "-show_entries",
