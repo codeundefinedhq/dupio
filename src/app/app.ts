@@ -190,10 +190,10 @@ function setBusy(b: boolean) {
     $("pfill").style.width = "0"
     $("pfill").classList.add("indet")
   }
-  $("scan").disabled = b
-  $("cancel").disabled = !b
-  $("cancel").hidden = !b
-  $("cancel").textContent = "Cancel"
+  // one button: Scan, or Cancel while a scan, merge or Trash step runs
+  $("scan").disabled = false
+  $("scan").textContent = b ? "Cancel" : "Scan"
+  $("scan").classList.toggle("primary", !b)
   $("pick").disabled = b
   // a scan runs with the options it started with: changing one mid-scan would show
   // settings the results were not made with. inert, not disabled, so each control
@@ -272,12 +272,6 @@ $("pick").onclick = async () => {
   }
 }
 $("root").addEventListener("change", () => chose($("root").value.trim()))
-// one click is enough: the button waits while the scan saves what it has
-$("cancel").onclick = () => {
-  $("cancel").disabled = true
-  $("cancel").textContent = "Stopping…"
-  api.cancel()
-}
 
 function show(rep: Report | null, msg: string) {
   report = rep
@@ -298,7 +292,13 @@ function show(rep: Report | null, msg: string) {
   if (report.ticks) restoreTicks(report.ticks)
 }
 
-$("scan").onclick = () => scan()
+// one click is enough to cancel: the button waits while the scan saves what it has
+$("scan").onclick = () => {
+  if (!busy) return scan()
+  $("scan").disabled = true
+  $("scan").textContent = "Stopping…"
+  api.cancel()
+}
 async function scan() {
   let root = $("root").value.trim()
   // no folder yet: Scan asks for one, then scans it (unless its saved results

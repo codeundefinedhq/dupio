@@ -70,7 +70,7 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
     const { done, busy, line, shown, locked, scrolls } = JSON.parse(s)
     if (done || !busy) break
     if (!scrolls) {
-      await ev(`$("cancel").click()`)
+      await ev(`$("scan").click()`)
       return {
         secs: (Date.now() - t0) / 1000,
         groups: "",
@@ -83,7 +83,7 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
       }
     }
     if (!locked) {
-      await ev(`$("cancel").click()`)
+      await ev(`$("scan").click()`)
       return {
         secs: (Date.now() - t0) / 1000,
         groups: "",
@@ -105,7 +105,7 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
       since = Date.now()
     }
     if (Date.now() - t0 > SCAN_LIMIT) {
-      await ev(`$("cancel").click()`)
+      await ev(`$("scan").click()`)
       return {
         secs: (Date.now() - t0) / 1000,
         groups: "",
@@ -118,7 +118,7 @@ async function scanOnce(ev: (e: string) => Promise<any>): Promise<Run> {
       }
     }
     if (line === last && Date.now() - since > STILL_LIMIT) {
-      await ev(`$("cancel").click()`)
+      await ev(`$("scan").click()`)
       return {
         secs: (Date.now() - t0) / 1000,
         groups: "",

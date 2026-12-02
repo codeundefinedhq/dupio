@@ -155,6 +155,9 @@
         opacity: 0.45;
         cursor: default;
       }
+      #scan {
+        min-width: 7.5em; /* Scan, Cancel and Stopping… take the same room: the header never shifts */
+      }
       .btn.primary {
         background: var(--accent);
         border-color: var(--accent);
@@ -1312,7 +1315,6 @@
         <button class="btn ghost" id="optbtn" title="Scan options">Options</button>
         <button class="btn ghost" id="logbtn" title="Show the scan log">Log</button>
         <button class="btn primary" id="scan">Scan</button>
-        <button class="btn" id="cancel" disabled hidden>Cancel</button>
       </div>
       <div id="opts" hidden>
         <section class="osec">
