@@ -501,7 +501,7 @@ function tile(gi: number, fi: number) {
       <div class="tags">${gone ? '<span class="badge b-gone">Missing</span>' : ""}${bad}${f.best && !sim?.hold && !damage && !unchecked ? '<span class="badge b-keep" title="The copy we recommend keeping">Recommended</span>' : ""}${f.best && sim?.merged ? '<span class="badge b-ok" title="Made from the other videos in this group. Only this keeps it and ticks them for the Trash">Merged</span>' : ""}${f.best && sim?.hold && !sim.overlap && !sim.merged ? '<span class="badge b-ok" title="The full-length video">Full video</span>' : ""}${r?.sharper ? '<span class="badge b-ok" title="Higher resolution, or a clearly higher bitrate, than the full video: the better copy of this part">Sharper</span>' : ""}${snd}${clip}${place ? `<span class="badge b-dist" title="Where this video sits in the footage the group shares, in seconds from the earliest start">at ${place[0].toFixed(0)}–${place[1].toFixed(0)}s</span>` : ""}</div>${cb}${dist}</div>
     <div class="meta">
       <div class="name" title="${esc(p)}">${esc(rel(p))}</div>
-      ${place && sim ? timeline(sim, place) : ""}
+      ${sim ? timeline(sim, f.best ? null : r) : ""}
       <div class="info">${[info ? (g.kind === "exact" ? esc(info) : infoHTML(g, info, p, f.size)) : "", ...extra.map(([t, why]) => `<span title="${esc(why)}">${esc(t)}</span>`)].filter(Boolean).join(" · ")}</div>
     </div>
     <div class="acts">
@@ -661,10 +661,13 @@ function calibrate() {
   if (holding) keepAnchor()
 }
 
-// the video's stretch drawn on a bar as long as the group's shared footage
-function timeline(g: SimilarGroup, place: [number, number]) {
-  const end = Math.max(g.keep_place?.[1] ?? 0, ...g.remove.map((r) => r.place?.[1] ?? 0))
-  if (!(end > 0)) return ""
+// the video's stretch drawn on a bar as long as the group's shared footage; in a
+// merged group the bar is the merged video: full on it, each part's stretch on the parts
+function timeline(g: SimilarGroup, r: Removal | null) {
+  const span = (x: Removal) => (g.merged ? x.clip_at : x.place)
+  const end = Math.max(g.merged ? 0 : (g.keep_place?.[1] ?? 0), ...g.remove.map((x) => span(x)?.[1] ?? 0))
+  const place = r ? span(r) : g.merged ? ([0, end] as [number, number]) : g.keep_place
+  if (!place || !(end > 0)) return ""
   const pct = (s: number) => ((100 * s) / end).toFixed(1) + "%"
   return `<div class="tl"><i style="--a:${pct(place[0])};--w:${pct(place[1] - place[0])}"></i></div>`
 }
