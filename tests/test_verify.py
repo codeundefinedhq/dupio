@@ -13,7 +13,7 @@ class Verdicts(unittest.TestCase):
     def test_sound_hevc_with_b_frames_reads_sound_by_keyframes(self):
         """The null muxer's dts complaint about the keyframe-only output was read as
         damage: a sound libx265 file lost to a worse copy."""
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # Windows: ffmpeg's handle lingers
             f = os.path.join(d, "a.mov")
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=12",
                             "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1", f], check=True)
@@ -22,7 +22,7 @@ class Verdicts(unittest.TestCase):
     def test_a_full_read_answers_a_deep_check_from_the_cache(self):
         """Files read in full in both modes (AVI, .ts, images) were stored as keyframe
         verdicts, so every deep check read them again."""
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # Windows: ffmpeg's handle lingers
             f = os.path.join(d, "a.avi")
             open(f, "wb").write(b"x" * 10)
             cache = os.path.join(d, "videos.marshal")
@@ -53,7 +53,7 @@ class StreamEdges(unittest.TestCase):
     def test_damage_in_the_first_or_last_gop_of_a_ts_is_not_proven_sound(self):
         """Errors there were ignored (as a recording joined or stopped mid-stream), so a
         damaged .ts read as sound and was kept over a sound copy, which was auto-ticked."""
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # Windows: ffmpeg's handle lingers
             for at in (0.03, 0.97):
                 f = self.ts(d, f"{at}.ts")
                 blot(f, at)
@@ -62,7 +62,7 @@ class StreamEdges(unittest.TestCase):
                 self.assertTrue(final)
 
     def test_a_clean_ts_and_mid_file_damage_read_as_before(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # Windows: ffmpeg's handle lingers
             f = self.ts(d, "a.ts")
             self.assertEqual(verify.damage(verify.command({"path": f, "codec": "h264"})), (None, True))
             blot(f, 0.5)

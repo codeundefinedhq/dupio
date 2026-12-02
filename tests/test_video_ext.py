@@ -13,7 +13,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 class VideoExtensions(unittest.TestCase):
     def test_the_app_and_the_scanner_list_the_same_videos(self):
         """.f4v, .asf, .mxf, .3g2 and .m2t (named in verify.STREAM) were never scanned."""
-        src = open(os.path.join(ROOT, "src", "app", "app.ts")).read()
+        src = open(os.path.join(ROOT, "src", "app", "app.ts"), encoding="utf-8").read()
         m = re.search(r"/\\\.\(([a-z0-9?|]+)\)\$/i\.test", src)
         assert m, "the app's video pattern moved"
         alts = m.group(1).replace("mpe?g", "mpg|mpeg")

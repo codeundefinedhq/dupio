@@ -96,7 +96,8 @@ def plain(x):
 
 def state(path):
     """Size, mtime, ctime and inode. ctime moves on every write and can't be set
-    back by a tool, so a file edited in place never reuses a stale result."""
+    back by a tool, so a file edited in place never reuses a stale result (not on
+    Windows, where st_ctime is the creation time: docs/architecture.md)."""
     try:
         st = os.stat(path)
     except OSError:

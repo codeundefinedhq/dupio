@@ -37,6 +37,7 @@ class KeeperChangedSinceTheScan(unittest.TestCase):
             trashing.apply_plan(plan)
         return trashed
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has no change time in os.stat: st_ctime is the creation time")
     def test_a_keeper_damaged_with_its_mtime_set_back_saves_the_group(self):
         """The plan's signature (size, mtime, inode) passed it, and the only sound copy was trashed."""
         def damage(p):

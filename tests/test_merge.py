@@ -215,7 +215,8 @@ class Preview(unittest.TestCase):
         pg = {"sig": {os.path.abspath(p): ["s"] for p in info}}
         with mock.patch.object(merge, "facts", lambda p: info[os.path.basename(p)]), \
                 mock.patch.object(merge, "signature", lambda p: ["s"]), \
-                mock.patch.object(merge.verify, "check", lambda *a, **k: {}):
+                mock.patch.object(merge.verify, "check", lambda *a, **k: {}), \
+                mock.patch.object(merge, "_ffmpeg_help", lambda topic: FFMPEG_8.get(topic, "")):
             m = merge.preview_group(g, pg)
         self.assertEqual((m["w"], m["h"], m["fps"], m["sound"], m["length"]), (1280, 720, 30.0, True, 100.0))
         # b is sharper: it takes over 4 s into the shared 40-60, not mid-way

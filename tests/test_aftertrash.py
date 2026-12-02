@@ -11,6 +11,11 @@ import filecache  # noqa: E402
 import fpcache  # noqa: E402
 
 
+def P(name):
+    """A test path as the scanner writes them: absolute (on Windows, D:\\r\\x)."""
+    return os.path.abspath(os.path.join(os.sep, "r", name))
+
+
 def similar(keep, removes, hold=False):
     return {"kind": "similar", "media": "video", "hold": hold, "overlap": False, "keep": keep,
             "keep_info": "", "keep_size": 10, "keep_damage": None, "keep_checked": True,
@@ -25,18 +30,18 @@ class AfterTrash(unittest.TestCase):
         p = mock.patch.object(fpcache, "CACHE", os.path.join(d.name, "cache", "videos.marshal"))
         p.start()
         self.addCleanup(p.stop)
-        self.report = {"root": "/r", "files_scanned": 9, "reclaimable_bytes": 0, "groups": [
-            {"kind": "exact", "size": 5, "count": 3, "reclaimable": 10, "keep": ["/r/a"], "remove": ["/r/b", "/r/c"]},
-            {"kind": "exact", "size": 5, "count": 2, "reclaimable": 5, "keep": ["/r/d"], "remove": ["/r/e"]},
-            similar("/r/x", ["/r/y", "/r/z"]),
-            similar("/r/v", ["/r/w"]),
-        ], "ticks": {"/r/b": True, "/r/a": False, "/r/w": False}, "folds": {"all": False, "flip": [1, 3]}}
-        sig = {p: [10, 0, 0] for p in ("/r/x", "/r/y", "/r/z", "/r/v", "/r/w")}
-        self.plan = {"tool": "dedupe.py", "version": 2, "root": "/r", "reclaimable_bytes": 0, "groups": [
-            {"kind": "exact", "size": 5, "hash": "h", "keep": ["/r/a"], "remove": ["/r/b", "/r/c"]},
-            {"kind": "exact", "size": 5, "hash": "h", "keep": ["/r/d"], "remove": ["/r/e"]},
-            {"kind": "similar", "keep": ["/r/x"], "remove": ["/r/y", "/r/z"], "sig": sig},
-            {"kind": "similar", "keep": ["/r/v"], "remove": ["/r/w"], "sig": sig},
+        self.report = {"root": P(""), "files_scanned": 9, "reclaimable_bytes": 0, "groups": [
+            {"kind": "exact", "size": 5, "count": 3, "reclaimable": 10, "keep": [P("a")], "remove": [P("b"), P("c")]},
+            {"kind": "exact", "size": 5, "count": 2, "reclaimable": 5, "keep": [P("d")], "remove": [P("e")]},
+            similar(P("x"), [P("y"), P("z")]),
+            similar(P("v"), [P("w")]),
+        ], "ticks": {P("b"): True, P("a"): False, P("w"): False}, "folds": {"all": False, "flip": [1, 3]}}
+        sig = {p: [10, 0, 0] for p in (P("x"), P("y"), P("z"), P("v"), P("w"))}
+        self.plan = {"tool": "dedupe.py", "version": 2, "root": P(""), "reclaimable_bytes": 0, "groups": [
+            {"kind": "exact", "size": 5, "hash": "h", "keep": [P("a")], "remove": [P("b"), P("c")]},
+            {"kind": "exact", "size": 5, "hash": "h", "keep": [P("d")], "remove": [P("e")]},
+            {"kind": "similar", "keep": [P("x")], "remove": [P("y"), P("z")], "sig": sig},
+            {"kind": "similar", "keep": [P("v")], "remove": [P("w")], "sig": sig},
         ]}
         self.pp = os.path.join(self.dir, "dedupe-plan.json")
         self.rp = os.path.join(self.dir, "dedupe-report.json")
@@ -52,20 +57,20 @@ class AfterTrash(unittest.TestCase):
         # a: the exact keeper went, b and c are still copies; e: d is left alone;
         # y: x and z stay; v (a lead) went: w was only measured against it
         with mock.patch.object(aftertrash, "note"):
-            self.assertTrue(aftertrash.drop_trashed(self.pp, {"/r/a", "/r/e", "/r/y", "/r/v"}))
+            self.assertTrue(aftertrash.drop_trashed(self.pp, {P("a"), P("e"), P("y"), P("v")}))
         rep, plan = self.load(self.rp), self.load(self.pp)
         self.assertEqual(len(rep["groups"]), 2)
         self.assertEqual(len(plan["groups"]), 2)
-        self.assertEqual(rep["groups"][0]["keep"], ["/r/b"])
-        self.assertEqual(rep["groups"][0]["remove"], ["/r/c"])
+        self.assertEqual(rep["groups"][0]["keep"], [P("b")])
+        self.assertEqual(rep["groups"][0]["remove"], [P("c")])
         self.assertEqual(rep["groups"][0]["count"], 2)
-        self.assertEqual([r["path"] for r in rep["groups"][1]["remove"]], ["/r/z"])
+        self.assertEqual([r["path"] for r in rep["groups"][1]["remove"]], [P("z")])
         self.assertEqual(plan["groups"][0]["keep"], [])
-        self.assertEqual(plan["groups"][0]["remove"], ["/r/b", "/r/c"])
-        self.assertEqual(sorted(plan["groups"][1]["sig"]), ["/r/w", "/r/x", "/r/z"])
+        self.assertEqual(plan["groups"][0]["remove"], [P("b"), P("c")])
+        self.assertEqual(sorted(plan["groups"][1]["sig"]), [P("w"), P("x"), P("z")])
         self.assertEqual(rep["reclaimable_bytes"], 5 + 10)
         self.assertEqual(plan["reclaimable_bytes"], 10 + 10)
-        self.assertEqual(rep["ticks"], {"/r/b": True, "/r/w": False})
+        self.assertEqual(rep["ticks"], {P("b"): True, P("w"): False})
         self.assertEqual(rep["folds"]["flip"], [])   # groups 1 and 3 went
 
     def test_mismatched_report_changes_nothing(self):
@@ -73,7 +78,7 @@ class AfterTrash(unittest.TestCase):
         with open(self.rp, "w") as f:
             json.dump(self.report, f)
         with mock.patch.object(aftertrash, "warn"):
-            self.assertFalse(aftertrash.drop_trashed(self.pp, {"/r/a"}))
+            self.assertFalse(aftertrash.drop_trashed(self.pp, {P("a")}))
         self.assertEqual(self.load(self.pp), self.plan)
         self.assertEqual(self.load(self.rp), self.report)
 
