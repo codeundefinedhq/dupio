@@ -13,7 +13,7 @@ import filecache
 # length (MP4-family and Matroska). In .ts, .mpg or .avi they use start codes and,
 # like mpeg4, msmpeg4, mpeg2 and wmv, need every frame decoded.
 PARSED = {"h264", "hevc"}
-LENGTH_PREFIXED = {".mp4", ".m4v", ".mov", ".3gp", ".mkv", ".webm", ".flv"}
+LENGTH_PREFIXED = {".mp4", ".m4v", ".mov", ".3gp", ".3g2", ".mkv", ".webm", ".flv", ".f4v"}
 KEYS_ONLY = ["-skip_frame", "nokey", "-skip_loop_filter", "all", "-flags2", "fast"]
 # 1/8 size, no IDCT: the bitstream is still read in full, where the errors are
 SMALL = ["-skip_loop_filter", "all", "-flags2", "fast", "-skip_idct", "all", "-lowres", "3"]

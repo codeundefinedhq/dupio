@@ -30,8 +30,8 @@ from runtime import INTERRUPTED, Killed, _run, picturehash, popcount, soundclip
 # the video's keyframes (the full pictures it stores every few seconds), read
 # without rebuilding the frames in between, each with its time.
 
-VIDEO_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".webm",
-             ".mpg", ".mpeg", ".3gp", ".ts", ".mts", ".m2ts", ".vob", ".ogv"}
+VIDEO_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".avi", ".wmv", ".asf", ".flv", ".f4v", ".webm",
+             ".mpg", ".mpeg", ".3gp", ".3g2", ".ts", ".mts", ".m2ts", ".m2t", ".vob", ".ogv", ".mxf"}
 FRAMES = 12            # frames sampled per video
 GRID = 64              # each frame is read from ffmpeg as 64x64 greyscale
 DARK = 40              # a bar row/column never gets brighter than this

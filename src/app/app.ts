@@ -28,7 +28,7 @@ const human = (n: number) => {
   return (i ? n.toFixed(1) : n) + " " + u[i]
 }
 const ICON = (p: string) =>
-  /\.(mp4|m4v|mov|mkv|avi|wmv|flv|webm|mpe?g|3gp|ts|mts|m2ts|vob|ogv)$/i.test(p)
+  /\.(mp4|m4v|mov|mkv|avi|wmv|asf|flv|f4v|webm|mpe?g|3gp|3g2|ts|mts|m2ts|m2t|vob|ogv|mxf)$/i.test(p)
     ? "🎬"
     : /\.(jpe?g|png|gif|bmp|webp|tiff?|heic|heif|avif)$/i.test(p)
       ? "🖼"
