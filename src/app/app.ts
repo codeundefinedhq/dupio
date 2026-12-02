@@ -487,7 +487,7 @@ function tile(gi: number, fi: number) {
   const damage = f.best ? sim?.keep_damage : r?.damage
   const unchecked = f.best && sim && !sim.hold && !sim.keep_checked
   const bad = damage
-    ? `<span class="badge b-bad" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">Damaged</span>`
+    ? `<span class="badge ${/^not (proven sound|checked)/.test(damage) ? "b-low" : "b-bad"}" title="Not proven sound: “${esc(damage)}”. It may not play to the end or may show glitches">${/^not (proven sound|checked)/.test(damage) ? "Not proven sound" : "Damaged"}</span>`
     : unchecked
       ? '<span class="badge b-low" title="This copy was never checked for damage (an older scan), so nothing here is ticked for you. Scan again to check it">Not checked</span>'
       : ""

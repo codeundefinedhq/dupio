@@ -19,7 +19,7 @@ Never tick unless sure:
 
 - **Identical bytes**: always.
 - **Similar**: only when match ≥ the _Auto-tick match_ box (default 90%), sound ≥ the _sound_ box (default 0.8) when there is sound, not mirrored, not a cropped clip (badge "cropped": its edges were cut off, maybe on purpose), and not a sharper clip.
-- **Kept copy not proven sound** (`keep_damage` set, or `keep_checked` false, as in a report from before the check): nothing in the group is ticked, and it shows Damaged or Not checked instead of Recommended. The scanner keeps such a copy only when no copy is proven sound. Fail safe: see docs/architecture.md. A damaged copy beside a sound keeper is ticked by the usual rule: trashing it loses nothing.
+- **Kept copy not proven sound** (`keep_damage` set, or `keep_checked` false, as in a report from before the check): nothing in the group is ticked, and it shows Damaged, Not proven sound (a reason starting "not proven sound" or "not checked": a .ts broken only at its ends, or a check that could not run) or Not checked instead of Recommended. The scanner keeps such a copy only when no copy is proven sound. Fail safe: see docs/architecture.md. A damaged copy beside a sound keeper is ticked by the usual rule: trashing it loses nothing.
 - Every group keeps at least one copy; if the best copy is missing, the best one still there is kept.
 - **Tick all** ticks every suggested removal; it still leaves the keeper and every file in a keep-both group (a sharper clip, videos sharing footage) alone. **Untick all** clears everything.
 - Per group: **Auto** (the rule above), **Skip** (nothing), **Trash all** (everything; the group turns red and the confirm warns).
@@ -27,7 +27,7 @@ Never tick unless sure:
 ## Tiles
 
 - Click the tile to toggle Keep/Trash; click the **thumbnail** to open the file in its default app; Space toggles, Enter opens, ←/→ move between tiles (folded groups skipped).
-- **Chips** on the thumbnail, small text, informational only; the Keep/Trash pill is top-left. Top-right: match %. Bottom-left: diff (picture difference in bits), shown only when above 0.0, since 0.0 says nothing the match % doesn't. Bottom-right: Damaged or Not checked (the reason in its tooltip), Recommended (never on a copy not proven sound), Full video, Sharper, sound, and the clip's place in the longer video (`clip 10–22s`).
+- **Chips** on the thumbnail, small text, informational only; the Keep/Trash pill is top-left. Top-right: match %. Bottom-left: diff (picture difference in bits), shown only when above 0.0, since 0.0 says nothing the match % doesn't. Bottom-right: Damaged, Not proven sound or Not checked (the reason in its tooltip), Recommended (never on a copy not proven sound), Full video, Sharper, sound, and the clip's place in the longer video (`clip 10–22s`).
 - **Details line** (`infoHTML()`): fields that differ between a group's copies are highlighted and moved first, most noticeable first: length, resolution, size, format, codec, bitrate. Bitrate is highlighted only when it is the only difference. When sizes round to the same text, more digits are shown until they differ.
 
 ## Toolbar and Footer

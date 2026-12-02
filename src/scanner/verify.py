@@ -79,7 +79,7 @@ def damage(cmd):
     timer.start()
     video = "-vf" in cmd
     stream = video and os.path.splitext(cmd[cmd.index("-i") + 1])[1].lower() in STREAM
-    keys, found, pending, since = 0, None, None, 0
+    keys, found, pending, since, edge = 0, None, None, 0, None
     assert p.stderr is not None     # stderr=PIPE
     try:
         for line in p.stderr:
@@ -98,9 +98,10 @@ def damage(cmd):
                 continue
             if video and keys < 2 and JOINED.search(line):
                 continue
-            if stream and keys < 2:
-                continue            # a recording joined mid-stream: its first GOP is half there
             why = re.sub(r"\[[^\]]*@ 0x[0-9a-f]+\] |\[(error|fatal|warning)\] ", "", line).strip()
+            if stream and keys < 2:
+                edge = edge or why  # a recording joined mid-stream, or damage: no way to tell
+                continue
             if stream and "[fatal]" not in line:
                 if not pending:
                     pending, since = why, keys
@@ -124,6 +125,10 @@ def damage(cmd):
         return f"ffmpeg stopped with code {rc}", True
     if video and not keys:
         return "no picture could be decoded", True
+    # a recording joined or stopped mid-stream breaks there too, but so does damage
+    # there: either way the file is not proven sound, and a proven copy is kept first
+    if edge or pending:
+        return f"not proven sound, broken in its first or last seconds: {edge or pending}", True
     return None, True
 
 

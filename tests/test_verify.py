@@ -37,5 +37,38 @@ class Verdicts(unittest.TestCase):
             self.assertEqual(len(reads), 1)
 
 
+def blot(path, at, n=3000):
+    with open(path, "r+b") as f:
+        f.seek(int(os.path.getsize(path) * at))
+        f.write(b"\xff" * n)
+
+
+class StreamEdges(unittest.TestCase):
+    def ts(self, d, name):
+        f = os.path.join(d, name)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20",
+                        "-c:v", "libx264", "-g", "50", "-f", "mpegts", f], check=True)
+        return f
+
+    def test_damage_in_the_first_or_last_gop_of_a_ts_is_not_proven_sound(self):
+        """Errors there were ignored (as a recording joined or stopped mid-stream), so a
+        damaged .ts read as sound and was kept over a sound copy, which was auto-ticked."""
+        with tempfile.TemporaryDirectory() as d:
+            for at in (0.03, 0.97):
+                f = self.ts(d, f"{at}.ts")
+                blot(f, at)
+                why, final = verify.damage(verify.command({"path": f, "codec": "h264"}))
+                self.assertTrue(why and why.startswith("not proven sound"), (at, why))
+                self.assertTrue(final)
+
+    def test_a_clean_ts_and_mid_file_damage_read_as_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.ts(d, "a.ts")
+            self.assertEqual(verify.damage(verify.command({"path": f, "codec": "h264"})), (None, True))
+            blot(f, 0.5)
+            why, _ = verify.damage(verify.command({"path": f, "codec": "h264"}))
+            self.assertTrue(why and not why.startswith("not proven"), why)
+
+
 if __name__ == "__main__":
     unittest.main()
