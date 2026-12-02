@@ -46,6 +46,8 @@ function toast(msg: string) {
   const t = $("toast")
   t.textContent = msg
   t.hidden = false
+  t.hidePopover() // shown again on top: above a dialog opened since
+  t.showPopover()
   clearTimeout(toastT)
   toastT = setTimeout(() => (t.hidden = true), 3500)
 }
@@ -1076,12 +1078,7 @@ $("out").addEventListener("click", (e) => {
     for (let fi = 0; fi < nFiles(g); fi++) ticks.set(key(gi, fi), fi !== +(t.dataset.f ?? -1) && usable(gi, fi))
     return changed(gi)
   }
-  if (a === "open") api.open(p)
-  if (a === "reveal") api.reveal(p)
-  if (a === "copy") {
-    api.copy(p)
-    toast("Copied: " + p)
-  }
+  partAction(a, p)
 })
 
 // overlap groups that can be merged now: the ones shown whole
@@ -1111,8 +1108,9 @@ function previewHTML(m: MergePreview, many: boolean, open: boolean) {
       used.length && (p.w !== m.w || p.h !== m.h) && `${p.w}×${p.h}: scaled to fit`,
       used.length && p.hdr && !m.hdr && `HDR (${p.hdr}): converted to SDR`,
     ].filter(Boolean)
-    return `<div class="mrow p${k % 6}"><span class="mthumb" data-mthumb="${esc(p.path)}"></span>
-      <div class="mtxt"><b title="${esc(p.path)}">${esc(baseName(p.path))}</b>
+    return `<div class="mrow p${k % 6}" data-path="${esc(p.path)}"><button type="button" class="mthumb" data-ma="open" title="Click to open"></button>
+      <div class="mtxt"><div class="mname"><b title="${esc(p.path)}">${esc(baseName(p.path))}</b>
+        <span class="acts"><button type="button" data-ma="open">Open</button><button type="button" data-ma="reveal">${FILES}</button><button type="button" data-ma="copy" title="Copy the full path">Copy</button></span></div>
         <small>${secs(p.end - p.start)} at ${secs(p.start)}–${secs(p.end)}${notes.map((n) => ` · <em>${n}</em>`).join("")}</small>
         <div class="tl mtl">${span(p.start, p.end, "all")}${used.map((u) => span(u.from, u.to, "u")).join("")}</div></div></div>`
   })
@@ -1147,8 +1145,8 @@ async function askMerge(gs: number[]) {
     res.groups.map((m) => previewHTML(m, many, res.groups.length <= MERGE_OPEN)).join("") +
     res.failed.map((f) => `<section class="mg off"><b>Group ${f.group}</b> <small>Cannot merge: ${esc(f.why)}</small></section>`).join("")
   mergeCount()
-  for (const el of $$("[data-mthumb]", $("mbody"))) {
-    const p = el.dataset.mthumb ?? ""
+  for (const el of $$(".mthumb", $("mbody"))) {
+    const p = (el.closest(".mrow") as HTMLElement | null)?.dataset.path ?? ""
     if (!thumbOf.has(p)) thumbOf.set(p, api.thumb(p))
     thumbOf.get(p)?.then((t) => {
       if (t) el.style.backgroundImage = `url("file://${encodeURI(t)}")`
@@ -1158,6 +1156,24 @@ async function askMerge(gs: number[]) {
   mergeDlg.showModal()
 }
 $("mbody").onchange = mergeCount
+// a part's row works like a tile: the thumbnail and a double-click open it, and Open, Finder and Copy
+function partAction(a: string | undefined, p: string) {
+  if (a === "open") api.open(p)
+  if (a === "reveal") api.reveal(p)
+  if (a === "copy") {
+    api.copy(p)
+    toast("Copied: " + p)
+  }
+}
+$("mbody").addEventListener("click", (e) => {
+  const b = up(e, "[data-ma]")
+  if (b?.classList.contains("mthumb") && (e as MouseEvent).detail > 1) return // opened on the first click, as a tile's
+  if (b) partAction(b.dataset.ma, up(e, ".mrow")?.dataset.path ?? "")
+})
+$("mbody").addEventListener("dblclick", (e) => {
+  const row = up(e, ".mrow")
+  if (row && !up(e, "button")) partAction("open", row.dataset.path ?? "")
+})
 // the parts go only when the user ticked this box in the dialog; it is remembered
 // for the next merge, never on by default
 try {

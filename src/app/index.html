@@ -423,6 +423,9 @@
       }
       #toast {
         position: fixed;
+        inset: auto;
+        margin: 0;
+        border: 0;
         left: 50%;
         transform: translateX(-50%);
         bottom: 84px;
@@ -745,9 +748,15 @@
         flex: none;
         width: 64px;
         height: 40px;
+        padding: 0;
+        border: 0;
         border-radius: 5px;
         border-left: 4px solid var(--c);
         background: var(--chip) center / cover no-repeat;
+        cursor: pointer;
+      }
+      .mthumb:hover {
+        filter: brightness(1.06);
       }
       .mtxt {
         flex: 1;
@@ -755,11 +764,22 @@
         display: flex;
         flex-direction: column;
       }
-      .mtxt b {
+      .mname {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .mname b {
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         font-weight: 500;
+      }
+      .mname .acts {
+        padding: 0;
       }
       .tl.mtl i.all {
         background: color-mix(in srgb, var(--c) 30%, transparent);
@@ -1357,7 +1377,7 @@
       </div>
     </header>
     <main id="out"><div class="empty">Choose a folder and press Scan.</div></main>
-    <div id="toast" hidden></div>
+    <div id="toast" popover="manual" hidden></div>
     <div id="prog" hidden>
       <div class="prog-top"><span id="pphase"></span><span id="pcount"></span><span id="pstep"></span></div>
       <div id="pbar"><div id="pfill"></div></div>
