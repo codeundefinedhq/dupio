@@ -132,6 +132,11 @@ async function drive() {
   })
   const live = `[$("notice").hidden ? "" : $("noticetext").textContent + ($("noticex").hidden ? "" : " [×]"), $("foot").hidden ? "no footer" : "footer"].join(" | ")`
   const batch = (from: number, to?: number) => `preview.push(...${full.replace(/`/g, "")}.groups.slice(${from}, ${to ?? ""})); drawPreview()`
+  // the notice warned about results over "Scanning…" and a scan that found nothing
+  await step(
+    "preview: no notice before the first group",
+    `(()=>{$("toast").hidden=true; setBusy(true); setIncomplete("scanning"); report=null; preview=[]; return ${live}})()`,
+  )
   await step(
     "preview: first batch",
     `(()=>{$("toast").hidden=true; scanRoot=${fix}; setBusy(true); setIncomplete("scanning"); report=null; preview=[]; ${batch(0, 2)}; return ${live}})()`,

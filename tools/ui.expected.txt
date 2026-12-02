@@ -56,6 +56,8 @@
 {"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","acts":"","empty":"No duplicates found.","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":""}
 ## start fresh keeps the settings  -> 7 · Folder ready · your current settings
 {"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","acts":"","empty":"Folder ready. Adjust the options if you like, then press Scan.","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":"Folder ready · your current settings"}
+## preview: no notice before the first group  ->  | no footer
+{"groups":null,"order":"","tiles":"","titles":[],"info":[],"badges":"","acts":"","empty":"Folder ready. Adjust the options if you like, then press Scan.","sum":"","del":"Move 4 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":""}
 ## preview: first batch  -> Scan in progress: these results may change and more groups may appear as it goes on. Moving to the Trash opens when it finishes. | footer
 {"groups":["011","000"],"order":"0,1","tiles":"KTTKKK","titles":["▾#1 Identical files · 3 files · frees up to 9.7 MB · match 100% Whole group goes to Trash AutoSkipTrash all","▾#2 Similar images · 3 files · frees up to 3.6 MB · match 71% Whole group goes to Trash AutoSkipTrash all"],"info":["4.9 MB","4.9 MB","4.9 MB","2400x1800 · 1837.7 KiB · jpg","2400x1800 · 1835.7 KiB · jpg · mirrored","1200x900 · 1874.4 KiB · png"],"badges":"Recommended,Recommended,match 100%,match 71%,diff 2.0","acts":"OpenFinderCopy Only this","empty":"","sum":"2 groups · 2 of 6 files ticked","del":"Move 2 files to Trash (off)","sort":"conf","sure":"99","fold":"Collapse all","toast":""}
 ## preview: click tile 0:1

@@ -145,6 +145,7 @@ function drawPreview() {
   report = { root: scanRoot, files_scanned: 0, groups: preview, reclaimable_bytes: preview.reduce((n, g) => n + g.reclaimable, 0) }
   render(true)
   restoreTicks(Object.fromEntries(touched))
+  $("notice").hidden = false
 }
 const NOTICE = {
   scanning: "Scan in progress: these results may change and more groups may appear as it goes on. Moving to the Trash opens when it finishes.",
@@ -153,7 +154,7 @@ const NOTICE = {
 }
 function setIncomplete(s: typeof incomplete) {
   incomplete = s
-  $("notice").hidden = !s
+  $("notice").hidden = !s || (s === "scanning" && !preview.length)
   if (s) $("noticetext").textContent = NOTICE[s]
   $("noticex").hidden = s === "scanning" // stays up until the scan ends
   updateSum()
