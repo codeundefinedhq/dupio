@@ -91,6 +91,8 @@ def damage(cmd):
                     found = pending
                     break
                 continue
+            if line.startswith("[null @"):
+                continue    # the output side: HEVC with B-frames trips its dts check, not damage
             hard = "[error]" in line or "[fatal]" in line or bool(CONCEAL.search(line))
             if not (hard or ("[warning]" in line and BROKEN.search(line))):
                 continue
